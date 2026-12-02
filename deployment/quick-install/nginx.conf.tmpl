@@ -6,7 +6,33 @@ server {
     listen 80;
     server_name __ORION_DOMAIN__;
 
-    client_max_body_size 20M;
+    # CE PLAFOND RENDAIT INOPERANTES TROIS EXEMPTIONS DE DJANGO.
+    #
+    # Il valait 20M, et nginx refuse AVANT que Django ne voie la requete :
+    # un corps plus gros repart en 413 sans jamais atteindre
+    # `apps/core/upload_guard.py`. Or celui-ci exempte expressement trois
+    # usages qui televersent de gros fichiers --
+    #
+    #   /sauvegardes/   import d'une sauvegarde portable (base + medias)
+    #   /backups/       le second centre de sauvegarde
+    #   /orion-admin/application-pc/   l'installeur Windows (~169 Mo)
+    #
+    # -- et ces exemptions ne servaient a rien ici : le plafond du serveur
+    # web se refermait en amont. C'est le meme motif que la politique de
+    # /media/ contournee par un « alias » : un controle juste, et le chemin
+    # reel des octets qui le contredit.
+    #
+    # 2G aligne cette installation sur le gabarit proxmox, qui porte deja
+    # cette valeur. Le plafond REEL par usage reste celui de
+    # `upload_guard.py`, en Django, ou il est lisible et modifiable depuis
+    # le code plutot que par une edition de /etc/nginx.
+    #
+    # ATTENTION : un domaine servi par le tunnel Cloudflare subit EN PLUS
+    # le plafond de corps de requete de Cloudflare, tres en dessous de
+    # 169 Mo sur les offres courantes. Pour l'installeur, le champ
+    # « url_externe » de VersionApplicationBureau existe precisement pour
+    # cela.
+    client_max_body_size 2G;
 
     access_log /var/log/nginx/orion_access.log;
     error_log  /var/log/nginx/orion_error.log warn;

@@ -30,13 +30,19 @@ et on s'en apercevrait en recevant l'appel de quelqu'un qui vient d'installer
 la version qu'on croyait écartée.
 """
 
+import logging
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 
+from apps.core import televersement_morceaux
 from apps.core.models import VersionApplicationBureau
 from apps.orion_ai.permissions import user_is_super_admin
+
+journal = logging.getLogger('orion')
 
 
 @login_required
@@ -58,6 +64,38 @@ def publier_application(request):
         # ailleurs dans cet ERP, plusieurs fois.
         if not version:
             messages.error(request, 'Indiquez le numéro de version.')
+        # ─── LE FICHIER DÉPOSÉ PAR MORCEAUX ────────────────────────────
+        #
+        # Un installeur de 169 Mo ne peut pas arriver en une requête :
+        # Cloudflare plafonne le corps à 100 Mo sur les offres courantes et
+        # répond 413 avant que la machine ne voie quoi que ce soit. Le
+        # navigateur l'a donc découpé et envoyé morceau par morceau à
+        # `recevoir_morceau`, et nous donne ici l'identifiant de l'envoi.
+        #
+        # ESSAYÉ AVANT `fichier` : les deux ne coexistent pas dans le
+        # formulaire — le script retire l'attribut `name` du champ de
+        # fichier dès qu'il prend la main — mais si les deux arrivaient, le
+        # fichier assemblé est celui que l'exploitant a vu monter.
+        morceaux_id = (request.POST.get('televersement_id') or '').strip()
+        morceaux_total = (request.POST.get('televersement_total') or '').strip()
+        morceaux_nom = (request.POST.get('televersement_nom') or '').strip()
+        erreur_morceaux = ''
+
+        if morceaux_id and not fichier:
+            try:
+                fichier = televersement_morceaux.assembler(
+                    morceaux_id, morceaux_total, morceaux_nom)
+            except televersement_morceaux.ErreurDeMorceau as exc:
+                erreur_morceaux = str(exc)
+            except Exception as exc:
+                journal.warning('Assemblage du televersement %s : %s',
+                                morceaux_id[:8], exc)
+                erreur_morceaux = (
+                    'Le fichier n’a pas pu être réassemblé. Réessayez '
+                    'l’envoi.')
+
+        if erreur_morceaux:
+            messages.error(request, erreur_morceaux)
         elif not fichier and not url_externe:
             messages.error(
                 request, 'Choisissez un fichier d’installation, ou collez le '
@@ -69,6 +107,17 @@ def publier_application(request):
                 url_externe=url_externe, notes=notes,
                 deposee_par=request.user,
             )
+            # LES MORCEAUX SONT EFFACÉS APRÈS L'ENREGISTREMENT, et pas
+            # avant : un échec en base aurait sinon détruit ce qu'il
+            # faudrait renvoyer, et l'exploitant devrait téléverser
+            # 169 Mo une seconde fois.
+            if morceaux_id:
+                try:
+                    fichier.close()
+                except Exception:
+                    pass
+                televersement_morceaux.oublier(morceaux_id)
+
             messages.success(
                 request, f'Version {version} publiée. Le bouton de '
                          'téléchargement est actif pour tous les utilisateurs.')
@@ -79,6 +128,53 @@ def publier_application(request):
         'versions': VersionApplicationBureau.objects.all()[:20],
         'courante': VersionApplicationBureau.courante(),
     })
+
+
+@login_required
+@require_POST
+def recevoir_morceau(request):
+    """Reçoit un morceau de fichier. Rend du JSON.
+
+    POURQUOI CETTE VUE EXISTE. Cloudflare refuse un corps de requête de
+    plus de 100 Mo sur les offres courantes, et l'installeur de
+    l'application PC en pèse 169. Le navigateur le découpe donc en
+    tranches de 16 Mo, que cette vue écrit une par une — voir
+    `apps/core/televersement_morceaux.py` pour les bornes et pour la
+    validation des noms.
+
+    RÉSERVÉE AU SUPER-ADMINISTRATEUR, comme le dépôt lui-même. C'est un
+    point d'entrée qui écrit sur le disque : l'ouvrir plus largement serait
+    donner l'écriture de fichiers à tout compte connecté.
+
+    EN POST SEULEMENT, et le refus est un 405 et non une redirection : un
+    appel programmatique doit recevoir une réponse qu'il sait lire.
+
+    LE JSON PORTE LE MOTIF DU REFUS. Un 400 nu obligerait le script à
+    inventer un message, et l'exploitant lirait « erreur » sans savoir si
+    son fichier est trop gros, son envoi interrompu, ou son nom refusé.
+    """
+    if not user_is_super_admin(request.user):
+        return JsonResponse(
+            {'ok': False,
+             'motif': 'Seul un super-administrateur peut déposer une version.'},
+            status=403)
+
+    try:
+        recus = televersement_morceaux.recevoir_un_morceau(
+            identifiant=request.POST.get('id'),
+            index=request.POST.get('index'),
+            total=request.POST.get('total'),
+            morceau=request.FILES.get('morceau'),
+        )
+    except televersement_morceaux.ErreurDeMorceau as exc:
+        return JsonResponse({'ok': False, 'motif': str(exc)}, status=400)
+    except Exception as exc:
+        journal.warning('Reception d_un morceau en echec : %s', exc)
+        return JsonResponse(
+            {'ok': False, 'motif': 'Le morceau n’a pas pu être enregistré.'},
+            status=500)
+
+    return JsonResponse({'ok': True, 'recus': recus})
 
 
 @login_required
