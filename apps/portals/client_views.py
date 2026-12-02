@@ -93,30 +93,127 @@ def _require_portal_login(request):
 # ─── AUTH PORTAIL ─────────────────────────────────────────────────────────────
 
 def portal_login(request):
-    company = _get_company(request)
+    """La connexion a l'espace client, aux couleurs du site visite.
+
+    L'HABILLAGE. Cette page est UNE SEULE page pour tous les clients de
+    toutes les entreprises servies par cette installation. Elle portait son
+    propre dessin, qui ne ressemblait a aucun site vitrine : un client de
+    Sparkling Peace cliquait sur « Espace client » depuis s-peace.com et
+    arrivait sur une page sans ses couleurs, sans son logo, sans son
+    en-tete. Le dessin est desormais DEDUIT du site resolu par le nom
+    d'hote -- voir `apps.portals.habillage`. Un habillage ecrit en dur
+    aurait habille tout le monde en electricien, SIECLE et LUNEA comprises.
+
+    TROIS DEFAUTS CORRIGES AU PASSAGE, tous sur le chemin de cette page :
+
+    1. `User.objects.get(email=...)` PLANTAIT. `User.email` n'est pas
+       unique dans Django -- verifie, pas suppose -- donc deux comptes
+       partageant une adresse levaient `MultipleObjectsReturned`, c'est-a-
+       dire une erreur 500 sur la seule porte d'entree des clients. On
+       filtre et on prend le premier.
+
+    2. LES MESSAGES DISTINGUAIENT « aucun compte avec cet email » de
+       « identifiants incorrects ». C'est un oracle : on apprend quelles
+       adresses ont un compte en les essayant une par une. Le deuxieme
+       audit de securite a ferme exactement cela sur la connexion de
+       l'ERP ; la meme faute vivait ici. Un seul message desormais.
+
+    3. AUCUNE LIMITATION D'ESSAIS. La connexion de l'ERP en a depuis le
+       deuxieme audit ; celle-ci n'en avait pas -- et ce bouton la rend
+       maintenant visible depuis la page d'accueil du site. On reutilise
+       `apps.accounts.anti_force_brute`, le meme module, plutot que d'en
+       ecrire un second qui finirait par ne plus dire la meme chose.
+    """
+    from apps.accounts import anti_force_brute
+    from apps.portals.habillage import habillage_du_site
+
+    company = _get_company(request) or getattr(request, 'website_company', None)
     portal_settings = ClientPortalSettings.get_for_company(company)
 
-    if request.method == 'POST':
-        email = request.POST.get('email', '')
-        password = request.POST.get('password', '')
-        try:
-            user_obj = User.objects.get(email=email)
-            user = authenticate(request, username=user_obj.username, password=password)
-            if user and hasattr(user, 'portal_account'):
-                login(request, user)
-                acc = user.portal_account
-                acc.last_login = timezone.now()
-                acc.save(update_fields=['last_login'])
-                return redirect('client_portal:dashboard')
-            else:
-                messages.error(request, 'Identifiants incorrects ou compte non autorisé.')
-        except User.DoesNotExist:
-            messages.error(request, 'Aucun compte avec cet email.')
+    email_saisi = ''
 
-    return render(request, 'client_portal/login.html', {
+    if request.method == 'POST':
+        email_saisi = (request.POST.get('email') or '').strip()
+        password = request.POST.get('password') or ''
+
+        # LE COMPTE EST CHERCHE D'ABORD, MAIS SANS VERIFIER LE MOT DE PASSE.
+        #
+        # `.filter().first()` et non `.get()` : voir le point 1 de la
+        # docstring. `order_by('pk')` pour que deux requetes identiques
+        # designent le meme compte.
+        user_obj = User.objects.filter(
+            email__iexact=email_saisi).order_by('pk').first()
+
+        # L'IDENTIFIANT DU VERROU EST LE NOM D'UTILISATEUR, PAS L'ADRESSE.
+        #
+        # `anti_force_brute._profil` cherche par `user__username__iexact` :
+        # lui passer une adresse ne trouve rien, et le verrou PAR COMPTE --
+        # cinq echecs -- ne s'appliquerait jamais au portail. Seul le
+        # compteur par adresse IP jouerait, vingt fois plus permissif.
+        #
+        # Cette recherche ne revele rien : le message de refus est le meme
+        # que le compte existe ou non.
+        identifiant = user_obj.username if user_obj else email_saisi
+
+        # LE VERROU EST CONSULTE AVANT LE HACHAGE DU MOT DE PASSE. Repondre
+        # vite a un essai refuse est la moitie de l'interet d'une
+        # limitation ; une recherche indexee ne coute rien, un hachage si.
+        #
+        # `est_verrouille` REND UN TUPLE (verrouille, message), et le
+        # message est DEJA REDIGE -- avec le delai restant substitue. Une
+        # premiere version de ce code lisait le tuple comme un booleen : un
+        # tuple non vide etant toujours vrai, TOUTE connexion etait refusee,
+        # et le gabarit brut du message s'affichait avec son « {delai} »
+        # litteral. Trois tests l'ont dit.
+        verrouille, message_du_verrou = anti_force_brute.est_verrouille(
+            request, identifiant)
+
+        if verrouille:
+            messages.error(request, message_du_verrou)
+        else:
+            utilisateur = None
+            if user_obj is not None:
+                utilisateur = authenticate(
+                    request, username=user_obj.username, password=password)
+
+            if utilisateur is not None and hasattr(utilisateur,
+                                                   'portal_account'):
+                anti_force_brute.effacer_les_echecs(request, identifiant)
+                login(request, utilisateur)
+                compte = utilisateur.portal_account
+                compte.last_login = timezone.now()
+                compte.save(update_fields=['last_login'])
+                return redirect('client_portal:dashboard')
+
+            # UN SEUL MESSAGE POUR TOUS LES REFUS : adresse inconnue, mot
+            # de passe faux, compte sans espace client. Les distinguer
+            # apprendrait a un inconnu quelles adresses ont un compte.
+            #
+            # `enregistrer_un_echec` rend le message du verrou s'il vient de
+            # se poser, sinon une chaine vide -- et ce message est, lui
+            # aussi, le meme pour tous les comptes.
+            message_pose = anti_force_brute.enregistrer_un_echec(
+                request, identifiant)
+            messages.error(
+                request,
+                message_pose or 'Identifiants incorrects, ou ce compte n’a '
+                                'pas d’espace client.')
+
+    contexte = {
         'company': company,
         'portal_settings': portal_settings,
-    })
+        'email_saisi': email_saisi,
+    }
+
+    habillage = habillage_du_site(request)
+    if habillage:
+        contexte.update(habillage)
+        # L'habillage l'emporte sur le `company` devine plus haut : c'est
+        # celui du site reellement visite.
+        contexte['company'] = habillage.get('site').company
+        return render(request, 'client_portal/habille/login.html', contexte)
+
+    return render(request, 'client_portal/login.html', contexte)
 
 
 def portal_logout(request):

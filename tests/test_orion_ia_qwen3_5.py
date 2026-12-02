@@ -410,10 +410,28 @@ def _bash_utilisable():
 
 @pytest.mark.skipif(not _bash_utilisable(), reason='aucun shell POSIX')
 def test_les_scripts_restent_syntaxiquement_valides():
+    """Les scripts livrés doivent au moins s'analyser sans erreur.
+
+    LE CHEMIN EST PASSÉ EN RELATIF, et c'est une correction. Le chemin
+    absolu de Windows était transmis tel quel à `bash -n`, qui lit les
+    antislashs comme des échappements : « c:\\Users\\jessy\\… » lui arrivait
+    en « c:UsersjessyDownloads… », et il répondait « No such file or
+    directory ». Le test accusait donc le script d'une faute de syntaxe
+    qu'il n'avait pas — vérifié à la main, `bash -n` sur ce même script
+    depuis un chemin POSIX ne dit rien.
+
+    Le défaut dormait tant que `bash` manquait de la machine d'exécution :
+    le test se SAUTAIT, et personne ne voyait que sa seule exécution
+    possible était fausse. Un test qui ne tourne jamais ne dit rien de plus
+    qu'un test absent.
+    """
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for chemin in (SCRIPT_IA, SCRIPT_VERIF):
+        relatif = os.path.relpath(chemin, racine).replace(os.sep, '/')
         verdict = subprocess.run(
-            ['bash', '-n', chemin], capture_output=True, text=True)
-        assert verdict.returncode == 0, (chemin, verdict.stderr)
+            ['bash', '-n', relatif], cwd=racine,
+            capture_output=True, text=True)
+        assert verdict.returncode == 0, (relatif, verdict.stderr)
 
 
 # ─── Réglable depuis l'interface, et non par la console ─────────────────────

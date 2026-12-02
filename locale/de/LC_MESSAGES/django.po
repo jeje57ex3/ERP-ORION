@@ -1349,3 +1349,29 @@ msgstr "Nur-Lese-Berechtigungen angewendet."
 
 msgid "Espace client — se connecter"
 msgstr "Kundenbereich — anmelden"
+
+# ─── Page de connexion a l'espace client (habillee) ─────────────────
+
+msgid "Connectez-vous"
+msgstr "Anmelden"
+
+msgid "Suivez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe."
+msgstr "Verfolgen Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre Termine und Ihren Austausch mit dem Team."
+
+msgid "Adresse de courriel"
+msgstr "E-Mail-Adresse"
+
+msgid "Mot de passe"
+msgstr "Passwort"
+
+msgid "Première connexion ? Saisissez le code provisoire reçu par courriel."
+msgstr "Erste Anmeldung? Geben Sie den per E-Mail erhaltenen vorläufigen Code ein."
+
+msgid "Pas encore d'accès ?"
+msgstr "Noch kein Zugang?"
+
+msgid "Demandez-le ici"
+msgstr "Hier anfordern"
+
+msgid "Identifiants incorrects, ou ce compte n’a pas d’espace client."
+msgstr "Falsche Anmeldedaten, oder dieses Konto hat keinen Kundenbereich."

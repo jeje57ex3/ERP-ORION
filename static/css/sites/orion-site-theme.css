@@ -347,6 +347,43 @@ body.orion-site {
 .site-field.is-valid input { border-color: var(--site-success); }
 .site-field.is-invalid input { border-color: var(--site-danger); }
 .site-field.is-invalid .site-error-msg { display: block; }
+
+/* ── Messages de serveur dans un formulaire public ──────────────────────── */
+/*
+ * AJOUTEES POUR LA CONNEXION A L'ESPACE CLIENT, et posees dans la feuille
+ * PARTAGEE a dessein : cette page sert les quatre familles de vitrines, et
+ * ses classes ne peuvent donc vivre dans la feuille d'un seul site.
+ *
+ * « .site-error-msg » ne convenait pas : il est en « display: none » tant
+ * que son champ ne porte pas « .is-invalid » -- il sert la validation faite
+ * dans le navigateur, pas un refus venu du serveur. Un message de refus
+ * rendu avec cette classe ne se serait jamais affiche.
+ */
+.site-form-alerte {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  padding: .7rem .9rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--site-danger) 32%, transparent);
+  background: color-mix(in srgb, var(--site-danger) 10%, transparent);
+  color: var(--site-danger);
+  font-size: .85rem;
+  line-height: 1.45;
+}
+
+/* Le pied d'un formulaire : « pas encore d'acces ? ». Discret, et son lien
+ * garde la couleur d'accent du site plutot que le bleu du navigateur. */
+.site-form-pied {
+  font-size: .82rem;
+  color: var(--site-muted);
+}
+
+.site-form-pied a {
+  color: var(--site-primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
 .site-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 @media (max-width: 600px) { .site-field-row { grid-template-columns: 1fr; } }
 
