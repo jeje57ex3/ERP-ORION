@@ -45,15 +45,44 @@
             Django, et le message viendrait de Cloudflare, pas de nous.
           {% endcomment %}
           <div class="mb-3">
-            <label class="form-label">{% trans "Fichier d’installation" %}</label>
-            <input type="file" name="fichier" class="form-control">
+            <label class="form-label" for="fichier-installeur">{% trans "Fichier d’installation" %}</label>
+            <input type="file" name="fichier" id="fichier-installeur"
+                   class="form-control" accept=".exe,.msi,.zip">
             <div class="form-text">
-              {% trans "Django accepte un fichier de n’importe quelle taille ici : la limite de 20 Mo des réglages ne compte que les champs texte, pas les fichiers." %}
+              {% blocktrans %}Un fichier de plus de 16 Mo est découpé dans votre navigateur et
+              envoyé par morceaux : chaque requête reste donc sous la limite de 100 Mo du
+              tunnel Cloudflare, et un installeur de plusieurs centaines de méga-octets
+              passe sans rien régler.{% endblocktrans %}
               <br>
-              <strong>{% trans "C’est le tunnel Cloudflare qui bloque à 100 Mo." %}</strong>
-              {% trans "Pour un installeur plus lourd, deux solutions : ouvrir cet écran par l’adresse locale du serveur (hors tunnel), ou coller le lien ci-dessous." %}
+              {% trans "Ne fermez pas l’onglet pendant l’envoi : les morceaux déjà reçus sont conservés 24 h, mais l’envoi reprendrait du début." %}
+            </div>
+
+            {% comment %}
+              L'AVANCEMENT, ET POURQUOI IL EST INDISPENSABLE ICI. Un envoi
+              de 169 Mo prend des minutes. Sans rien a l'ecran, on croit la
+              page figee et on la recharge -- ce qui perd l'envoi. La barre
+              n'est pas un ornement : elle est ce qui empeche d'annuler.
+            {% endcomment %}
+            <div id="avancement-bloc" class="mt-2" hidden>
+              <div class="progress" style="height:18px">
+                <div id="avancement-barre" class="progress-bar" role="progressbar"
+                     style="width:0%" aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="0">0 %</div>
+              </div>
+              <div id="avancement-texte" class="form-text" aria-live="polite"></div>
             </div>
           </div>
+
+          {% comment %}
+            Ce que le script remplit avant de soumettre, quand il a pris la
+            main sur l'envoi. Vides sinon : la vue essaie `televersement_id`
+            d'abord et retombe sur le champ de fichier ordinaire, donc un
+            navigateur sans JavaScript garde le comportement d'avant pour
+            les petits fichiers.
+          {% endcomment %}
+          <input type="hidden" name="televersement_id" id="televersement-id">
+          <input type="hidden" name="televersement_total" id="televersement-total">
+          <input type="hidden" name="televersement_nom" id="televersement-nom">
 
           <div class="mb-3">
             <label class="form-label">{% trans "…ou lien de téléchargement" %}</label>
@@ -70,10 +99,147 @@
                       placeholder="{% trans 'Ce que cette version apporte.' %}"></textarea>
           </div>
 
-          <button type="submit" class="orion-btn primary">
+          <button type="submit" class="orion-btn primary" id="bouton-publier">
             <i class="bi bi-check-circle me-1"></i>{% trans "Publier" %}
           </button>
         </form>
+
+<script>
+/*
+ * L'ENVOI PAR MORCEAUX.
+ *
+ * Cloudflare refuse un corps de requete de plus de 100 Mo sur les offres
+ * courantes, et l'installeur en pese 169. On tranche donc le fichier avec
+ * « File.slice() » et on envoie les tranches une par une : chaque requete
+ * reste petite, et aucun plafond n'a besoin d'etre releve.
+ *
+ * SEQUENTIEL ET NON PARALLELE, a dessein. Onze requetes simultanees de
+ * 16 Mo saturent le lien montant d'une ligne ordinaire et font expirer les
+ * dernieres ; en serie, l'avancement est aussi honnete -- il avance quand
+ * un morceau est REELLEMENT arrive.
+ *
+ * LE SEUIL EST LE MEME QUE LA TAILLE D'UN MORCEAU : en dessous, un seul
+ * morceau ne vaut pas le detour, et le champ de fichier ordinaire fait
+ * l'affaire. Un navigateur sans JavaScript garde donc le comportement
+ * d'avant pour les petits fichiers, et echoue sur les gros comme avant --
+ * pas de regression, pas de faux espoir.
+ */
+(function () {
+  var TAILLE_MORCEAU = 16 * 1024 * 1024;
+
+  var form = document.getElementById('fichier-installeur').closest('form');
+  var champFichier = document.getElementById('fichier-installeur');
+  var bouton = document.getElementById('bouton-publier');
+  var bloc = document.getElementById('avancement-bloc');
+  var barre = document.getElementById('avancement-barre');
+  var texte = document.getElementById('avancement-texte');
+  if (!form || !champFichier) { return; }
+
+  var enCours = false;
+
+  function hex(n) {
+    var s = '';
+    var octets = new Uint8Array(n);
+    (window.crypto || window.msCrypto).getRandomValues(octets);
+    for (var i = 0; i < octets.length; i++) {
+      s += ('0' + octets[i].toString(16)).slice(-2);
+    }
+    return s;
+  }
+
+  function jeton() {
+    var champ = form.querySelector('[name=csrfmiddlewaretoken]');
+    return champ ? champ.value : '';
+  }
+
+  function afficher(fait, total, octetsFaits, octetsTotal) {
+    var pourcent = total ? Math.round((fait / total) * 100) : 0;
+    bloc.hidden = false;
+    barre.style.width = pourcent + '%';
+    barre.textContent = pourcent + ' %';
+    barre.setAttribute('aria-valuenow', String(pourcent));
+    texte.textContent = 'Morceau ' + fait + ' sur ' + total + ' — '
+      + Math.round(octetsFaits / (1024 * 1024)) + ' Mo sur '
+      + Math.round(octetsTotal / (1024 * 1024)) + ' Mo';
+  }
+
+  function echouer(motif) {
+    barre.classList.add('bg-danger');
+    texte.textContent = motif;
+    bouton.disabled = false;
+    enCours = false;
+  }
+
+  function envoyerMorceau(fichier, identifiant, index, total, suite) {
+    var debut = index * TAILLE_MORCEAU;
+    var tranche = fichier.slice(debut, Math.min(debut + TAILLE_MORCEAU,
+                                                fichier.size));
+    var donnees = new FormData();
+    donnees.append('csrfmiddlewaretoken', jeton());
+    donnees.append('id', identifiant);
+    donnees.append('index', String(index));
+    donnees.append('total', String(total));
+    donnees.append('morceau', tranche, 'morceau');
+
+    fetch('{% url "core_application_pc:morceau" %}', {
+      method: 'POST',
+      body: donnees,
+      credentials: 'same-origin'
+    }).then(function (reponse) {
+      return reponse.json().catch(function () {
+        /* Un 413 de Cloudflare ne rend pas de JSON : on le nomme, plutot
+           que de laisser « Unexpected token » a l'ecran. */
+        throw new Error('Le serveur a refusé ce morceau (' + reponse.status
+                        + '). Si le code est 413, le morceau est encore trop '
+                        + 'gros pour le réseau.');
+      });
+    }).then(function (data) {
+      if (!data.ok) { throw new Error(data.motif || 'Morceau refusé.'); }
+      afficher(index + 1, total, Math.min((index + 1) * TAILLE_MORCEAU,
+                                          fichier.size), fichier.size);
+      suite();
+    }).catch(function (err) {
+      echouer(String(err.message || err));
+    });
+  }
+
+  form.addEventListener('submit', function (evenement) {
+    if (enCours) { return; }
+    var fichier = champFichier.files && champFichier.files[0];
+    if (!fichier || fichier.size <= TAILLE_MORCEAU) { return; }
+    if (!window.FormData || !fichier.slice || !window.fetch) { return; }
+
+    evenement.preventDefault();
+    enCours = true;
+    bouton.disabled = true;
+    barre.classList.remove('bg-danger');
+
+    var identifiant = hex(16);
+    var total = Math.ceil(fichier.size / TAILLE_MORCEAU);
+    afficher(0, total, 0, fichier.size);
+
+    function suivant(index) {
+      if (index >= total) {
+        document.getElementById('televersement-id').value = identifiant;
+        document.getElementById('televersement-total').value = String(total);
+        document.getElementById('televersement-nom').value = fichier.name;
+        /* LE CHAMP DE FICHIER PERD SON NOM : sans cela le navigateur
+           renverrait les 169 Mo dans la soumission finale, et Cloudflare
+           la refuserait -- apres que tout soit deja arrive. */
+        champFichier.removeAttribute('name');
+        texte.textContent = 'Envoi terminé, publication en cours…';
+        enCours = false;
+        form.submit();
+        return;
+      }
+      envoyerMorceau(fichier, identifiant, index, total, function () {
+        suivant(index + 1);
+      });
+    }
+    suivant(0);
+  });
+})();
+</script>
 
       </div>
     </div>

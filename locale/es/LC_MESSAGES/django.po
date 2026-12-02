@@ -14921,3 +14921,26 @@ msgstr "Permisos de solo lectura aplicados."
 
 msgid "Espace client — se connecter"
 msgstr "Área de cliente — iniciar sesión"
+
+# ─── Page de connexion a l'espace client (habillee) ─────────────────
+
+msgid "Connectez-vous"
+msgstr "Inicie sesión"
+
+msgid "Suivez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe."
+msgstr "Siga el avance de sus obras, sus documentos, sus planificaciones y sus conversaciones con el equipo."
+
+msgid "Adresse de courriel"
+msgstr "Dirección de correo"
+
+msgid "Première connexion ? Saisissez le code provisoire reçu par courriel."
+msgstr "¿Primera vez? Introduzca el código provisional recibido por correo."
+
+msgid "Pas encore d'accès ?"
+msgstr "¿Aún no tiene acceso?"
+
+msgid "Demandez-le ici"
+msgstr "Solicítelo aquí"
+
+msgid "Identifiants incorrects, ou ce compte n’a pas d’espace client."
+msgstr "Credenciales incorrectas, o esta cuenta no tiene área de cliente."

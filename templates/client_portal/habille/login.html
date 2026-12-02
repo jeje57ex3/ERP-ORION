@@ -1,0 +1,98 @@
+{% extends gabarit_parent %}
+{% load i18n %}
+
+{% comment %}
+  LA CONNEXION A L'ESPACE CLIENT, AUX COULEURS DU SITE.
+
+  « {% extends gabarit_parent %} » et non un chemin en dur : la variable
+  vient de `apps.portals.habillage`, qui la deduit du site resolu par le
+  nom d'hote. La page prend donc l'en-tete, le pied, les polices et les
+  couleurs du site d'ou vient le visiteur -- Sparkling Peace sur
+  s-peace.com, un autre site sur un autre domaine.
+
+  Un chemin en dur aurait habille tout le monde en electricien, y compris
+  les clients de SIECLE et de LUNEA, qui partagent cette page.
+
+  AUCUNE CLASSE « sp-* » ICI. Elles n'existent que dans la feuille de
+  Sparkling Peace ; ce gabarit sert les quatre familles. On emploie les
+  classes « site-* » de `orion-site-theme.css`, communes a toutes, et les
+  couleurs arrivent par les variables que la base du site a posees.
+{% endcomment %}
+
+{% block title %}{% trans "Espace client" %}{% endblock %}
+
+{% block content %}
+<section class="site-section">
+  <div class="site-container-sm">
+
+    <div class="site-section-header site-reveal">
+      <span class="site-h-label">{% trans "Espace client" %}</span>
+      <h1 class="site-h-xxl">{% trans "Connectez-vous" %}</h1>
+      <p>{% trans "Suivez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe." %}</p>
+    </div>
+
+    <div class="site-form-card site-reveal" style="max-width:460px;margin:0 auto">
+
+      {% comment %}
+        LES ERREURS SONT RENDUES. Sans elles, un mot de passe refuse
+        ramene la meme page a l'identique, et le refus passe pour une
+        panne. C'est le defaut que le formulaire du planning portait dans
+        cet ERP.
+      {% endcomment %}
+      {% if messages %}
+        {% for message in messages %}
+        <div class="site-form-alerte" style="margin-bottom:1rem">
+          <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>{{ message }}
+        </div>
+        {% endfor %}
+      {% endif %}
+
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        <div class="site-field">
+          <label for="cp-email">{% trans "Adresse de courriel" %}</label>
+          <input type="email" id="cp-email" name="email" required
+                 autocomplete="email" autofocus
+                 value="{{ email_saisi|default:'' }}">
+        </div>
+
+        <div class="site-field">
+          <label for="cp-mdp">{% trans "Mot de passe" %}</label>
+          <input type="password" id="cp-mdp" name="password" required
+                 autocomplete="current-password">
+          {% comment %}
+            L'aide nomme le code provisoire : un client qui vient de
+            recevoir le courriel d'ouverture cherche un « mot de passe »
+            qu'il croit ne pas avoir.
+          {% endcomment %}
+          <span class="site-hint">
+            {% trans "Première connexion ? Saisissez le code provisoire reçu par courriel." %}
+          </span>
+        </div>
+
+        <button type="submit" class="site-btn site-btn-primary site-btn-block"
+                style="margin-top:1.25rem">
+          <span class="site-btn-label">
+            {% trans "Se connecter" %} <i class="bi bi-arrow-right" aria-hidden="true"></i>
+          </span>
+        </button>
+      </form>
+
+      {% comment %}
+        LE LIEN VERS LA DEMANDE D'ACCES n'est rendu que si le site en a
+        une. Les quatre familles n'ont pas toutes cette page, et un
+        « {% url %}» inconditionnel ferait tomber la page entiere par
+        NoReverseMatch -- sur la seule porte d'entree des clients.
+      {% endcomment %}
+      {% if url_demande_acces %}
+      <p class="site-form-pied" style="margin-top:1.25rem;text-align:center">
+        {% trans "Pas encore d'accès ?" %}
+        <a href="{{ url_demande_acces }}">{% trans "Demandez-le ici" %}</a>
+      </p>
+      {% endif %}
+
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -290,25 +290,52 @@ def website_archive(request, pk):
 
 
 @login_required
+@require_POST
 def website_duplicate(request, pk):
+    """Duplique un site. EN POST SEULEMENT.
+
+    CE QUE CETTE VUE FAISAIT SUR UN GET. Elle rendait
+    « websites/website_confirm_duplicate.html », un gabarit qui **n'existe
+    pas** — ni dans le dépôt, ni sur le disque. Un GET sur cette adresse
+    levait donc `TemplateDoesNotExist`, soit une erreur 500.
+
+    Personne ne l'avait vu parce que les deux boutons qui mènent ici
+    (`website_detail.html` et `website_list.html`) envoient tous deux du
+    POST : la branche fautive n'était jamais prise. Elle attendait un
+    signet, un robot d'indexation, ou un lien qui perd sa méthode.
+
+    Trouvé le 02/12/2026 par `tests/test_gabarits_versionnes.py`, écrit
+    après qu'un gabarit absent du dépôt ait cassé `/portails/`.
+
+    POURQUOI `require_POST` ET NON UNE PAGE DE CONFIRMATION. La forme de la
+    vue laissait entendre qu'on voulait confirmer, mais aucun appelant ne
+    passe par là et la duplication ne détruit rien — elle crée une copie en
+    brouillon. Écrire l'écran de confirmation serait inventer une interface
+    que personne ne demande ; un 405 dit la vérité, qui est que dupliquer
+    est une action et non une page.
+    """
     company = request.current_company
     site = get_object_or_404(Website, pk=pk, company=company)
-    if request.method == 'POST':
-        pages = list(site.pages.all())
-        site.pk = None
-        site.name = f'{site.name} (copie)'
-        site.status = 'draft'
-        site.domain = ''
-        site.subdomain = ''
-        site.save()
-        for page in pages:
-            page.pk = None
-            page.website = site
-            page.status = 'draft'
-            page.save()
-        messages.success(request, f'Site dupliqué : « {site.name} ».')
-        return redirect('websites:website_detail', pk=site.pk)
-    return render(request, 'websites/website_confirm_duplicate.html', {'website': site})
+
+    # Les pages sont relevees AVANT de reaffecter `site.pk` : apres, la
+    # relation designerait la copie, qui n'en a aucune.
+    pages = list(site.pages.all())
+
+    site.pk = None
+    site.name = f'{site.name} (copie)'
+    site.status = 'draft'
+    site.domain = ''
+    site.subdomain = ''
+    site.save()
+
+    for page in pages:
+        page.pk = None
+        page.website = site
+        page.status = 'draft'
+        page.save()
+
+    messages.success(request, f'Site dupliqué : « {site.name} ».')
+    return redirect('websites:website_detail', pk=site.pk)
 
 
 # ─── PAGES ────────────────────────────────────────────────────────────────────

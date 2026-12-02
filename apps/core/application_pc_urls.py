@@ -15,6 +15,10 @@ app_name = 'core_application_pc'
 
 urlpatterns = [
     path('', v.publier_application, name='publier'),
+    # Un morceau de fichier, pour les installeurs trop gros pour une seule
+    # requete (Cloudflare refuse au-dela de 100 Mo). Voir
+    # apps/core/televersement_morceaux.py.
+    path('morceau/', v.recevoir_morceau, name='morceau'),
     path('<int:pk>/basculer/', v.basculer_publication, name='basculer'),
     path('telecharger/', v.telecharger_application, name='telecharger'),
 ]

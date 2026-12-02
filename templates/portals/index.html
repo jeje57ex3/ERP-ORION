@@ -1,0 +1,66 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Portails — Orion ERP" %}{% endblock %}
+
+{% block breadcrumb %}
+  <li class="breadcrumb-item active">{% trans "Portails" %}</li>
+{% endblock %}
+
+{% block content %}
+<div class="row g-4 mb-4">
+  <div class="col-md-4">
+    <div class="orion-card h-100">
+      <div class="orion-orion-card-body">
+        <div class="text-muted small text-uppercase mb-1">{% trans "Demandes en attente" %}</div>
+        <div class="fs-2 fw-bold">{{ pending_signups }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="orion-card h-100">
+      <div class="orion-orion-card-body">
+        <div class="text-muted small text-uppercase mb-1">{% trans "Comptes espace client" %}</div>
+        <div class="fs-2 fw-bold">{{ total_accounts }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="orion-card h-100">
+      <div class="orion-orion-card-body">
+        <div class="text-muted small text-uppercase mb-1">{% trans "Comptes actifs" %}</div>
+        <div class="fs-2 fw-bold">{{ active_accounts }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-md-6">
+    <a href="{% url 'portals:signup_list' %}" class="text-decoration-none">
+      <div class="orion-card h-100">
+        <div class="orion-orion-card-body d-flex align-items-center gap-3">
+          <i class="bi bi-person-plus fs-2 text-primary"></i>
+          <div>
+            <div class="fw-semibold">{% trans "Demandes d'inscription" %}</div>
+            <div class="text-muted small">{% trans "Valider ou refuser les demandes d'accès à l'espace client." %}</div>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-6">
+    <a href="{% url 'client_portal:register' %}" target="_blank" rel="noopener" class="text-decoration-none">
+      <div class="orion-card h-100">
+        <div class="orion-orion-card-body d-flex align-items-center gap-3">
+          <i class="bi bi-box-arrow-up-right fs-2 text-primary"></i>
+          <div>
+            <div class="fw-semibold">{% trans "Page d'inscription publique" %}</div>
+            <div class="text-muted small">{% trans "Ouvrir le formulaire d'inscription tel que le voient les clients." %}</div>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+</div>
+{% endblock %}

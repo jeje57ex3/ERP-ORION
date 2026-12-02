@@ -14769,3 +14769,26 @@ msgstr "Read-only permissions applied."
 
 msgid "Espace client — se connecter"
 msgstr "Client area — sign in"
+
+# ─── Page de connexion a l'espace client (habillee) ─────────────────
+
+msgid "Connectez-vous"
+msgstr "Sign in"
+
+msgid "Suivez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe."
+msgstr "Follow the progress of your projects, your documents, your schedules and your exchanges with the team."
+
+msgid "Adresse de courriel"
+msgstr "Email address"
+
+msgid "Première connexion ? Saisissez le code provisoire reçu par courriel."
+msgstr "First time? Enter the temporary code you received by email."
+
+msgid "Pas encore d'accès ?"
+msgstr "No access yet?"
+
+msgid "Demandez-le ici"
+msgstr "Request it here"
+
+msgid "Identifiants incorrects, ou ce compte n’a pas d’espace client."
+msgstr "Incorrect credentials, or this account has no client area."
