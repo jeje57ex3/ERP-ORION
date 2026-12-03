@@ -68,6 +68,12 @@ FORCE_INTERACTIVE=0
 
 usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
 
+# Nombre d'arguments RECUS, capture avant tout « shift » : c'est la seule
+# mesure fiable de « la commande a-t-elle recu quelque chose ». Les options
+# sont consommees plus bas, et « $# » ne vaudra plus zero que parce qu'on les
+# a lues -- pas parce qu'il n'y en avait pas.
+ARGC_INITIAL=$#
+
 # Le premier argument positionnel (s'il ne commence pas par --) est la VERSION.
 if [ $# -gt 0 ] && [[ "$1" != --* ]] && [ "$1" != "-h" ] && [ "$1" != "-i" ]; then
   VERSION="$1"; shift
@@ -109,7 +115,20 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 
 # Interactif par défaut si aucune option n'a été passée et qu'un terminal est attaché.
-NO_ARGS_GIVEN=$([ -z "$VMID$STORAGE$SNIPPETS_STORAGE$BRIDGE$STATIC_IP" ] && [ "$REBUILD" -eq 0 ] && [ "$SKIP_BUILD" -eq 0 ] && echo 1 || echo 0)
+#
+# CE TEST NE LISAIT QUE CINQ OPTIONS SUR VINGT-DEUX : --vmid, --storage,
+# --snippets-storage, --bridge, --ip -- plus --rebuild et --skip-build.
+# Toutes les autres etaient invisibles : « deploy.sh --name OrionERP »
+# relancait donc l'assistant et reposait toutes les questions, alors que
+# l'aide ci-dessus promet le mode non-interactif des qu'une option est
+# fournie. Corrige le 03/12/2026.
+#
+# Ce n'etait pas qu'une gene. L'assistant ECRASE certaines valeurs deja
+# donnees : « --as-template » etait annule par sa derniere question, et
+# « --cf-token » par « ask_secret » -- un jeton passe en ligne de commande
+# etait perdu en appuyant sur Entree, et le tunnel restait desactive sans
+# que rien ne le signale.
+NO_ARGS_GIVEN=$([ "$ARGC_INITIAL" -eq 0 ] && echo 1 || echo 0)
 INTERACTIVE=0
 if [ "$FORCE_INTERACTIVE" -eq 1 ]; then INTERACTIVE=1
 elif [ "$NO_ARGS_GIVEN" -eq 1 ] && [ -t 0 ]; then INTERACTIVE=1
@@ -153,15 +172,39 @@ ask_optional() {
 }
 
 ask_secret() {
-  local prompt="$1" var
-  read -r -s -p "$prompt (laisser vide pour ignorer) : " var; echo
-  echo "$var"
+  # LA VALEUR COURANTE EST CONSERVEE SI ON APPUIE SUR ENTREE.
+  #
+  # Sans ce deuxieme parametre, un jeton deja fourni en ligne de commande
+  # etait efface par une touche Entree : l'operateur, voyant qu'on lui
+  # redemande ce qu'il vient de donner, passe -- et le tunnel reste
+  # desactive sans aucun message.
+  #
+  # La valeur n'est JAMAIS reaffichee, meme tronquee : un jeton qui apparait
+  # a l'ecran se retrouve dans le defilement du terminal, et sur le Shell du
+  # noeud Proxmox ce defilement vit dans un navigateur.
+  local prompt="$1" actuel="${2:-}" var suffixe
+  if [ -n "$actuel" ]; then
+    suffixe="(deja fourni - laisser vide pour le conserver)"
+  else
+    suffixe="(laisser vide pour ignorer)"
+  fi
+  read -r -s -p "$prompt $suffixe : " var; echo
+  echo "${var:-$actuel}"
 }
 
 # choose_from_list PROMPT DEFAULT_INDEX item1 item2 ... -> imprime l'item choisi sur stdout
 choose_from_list() {
   local prompt="$1" default_idx="$2"; shift 2
   local items=("$@") i choice
+  # UN DEFAUT VIDE OU NON NUMERIQUE DESIGNERAIT LE DERNIER ELEMENT.
+  #
+  # En bash, « items[-1] » compte depuis la fin du tableau : un
+  # « default_idx » vide donne « items[$((  - 1))] », soit le dernier choix.
+  # Tant que tous les appels passaient le litteral 1, le cas n'existait pas ;
+  # le choix final de l'assistant passe desormais une variable, et ici le
+  # dernier choix est « convertir en template » -- le plus surprenant des
+  # trois. On retombe donc sur le premier.
+  [[ "$default_idx" =~ ^[0-9]+$ ]] || default_idx=1
   {
     echo "$prompt"
     for i in "${!items[@]}"; do printf '  %d) %s\n' "$((i + 1))" "${items[$i]}"; done
@@ -289,7 +332,7 @@ run_wizard() {
   LUNEA_DOMAIN="$(ask_optional "Domaine LUNEA" "$LUNEA_DOMAIN")"
   NS_DOMAIN="$(ask_optional "Domaine NÉOSTRUCTURA" "$NS_DOMAIN")"
   NODE_DOMAIN="$(ask_optional "Sous-domaine de cette machine (haute dispo)" "$NODE_DOMAIN")"
-  CF_TOKEN="$(ask_secret "Cloudflare Tunnel Token")"
+  CF_TOKEN="$(ask_secret "Cloudflare Tunnel Token" "$CF_TOKEN")"
 
   # ── Dépôt Git privé (optionnel) ──────────────────────────────────────────
   # Nécessaire uniquement si le dépôt ORION_GIT_REPO_URL est privé — sinon le
@@ -298,13 +341,21 @@ run_wizard() {
   # configuré/mis à jour après coup depuis l'ERP (Réglages > Mises à jour).
   echo ""
   echo "--- Dépôt Git privé (optionnel — laisser vide si le dépôt est public) ---"
-  GITHUB_TOKEN="$(ask_secret "Jeton d'accès GitHub (scope 'repo' lecture)")"
+  GITHUB_TOKEN="$(ask_secret "Jeton d'accès GitHub (scope 'repo' lecture)" "$GITHUB_TOKEN")"
 
   # ── Comportement final ───────────────────────────────────────────────────
   echo ""
   echo "--- Finalisation ---"
-  local final_choice
-  final_choice="$(choose_from_list 'Que faire une fois la VM importée ?' 1 \
+  # LE DEFAUT PROPOSE EST L'ETAT DEJA DEMANDE, et non « demarrer »
+  # systematiquement. « deploy.sh -i --as-template » posait la question avec
+  # « demarrer » en premier choix : une touche Entree annulait l'option, et
+  # l'operateur obtenait une VM demarree la ou il voulait un modele -- sans
+  # un mot. Meme defaut silencieux que le jeton ecrase par « ask_secret ».
+  local final_choice final_default=1
+  if [ "$AS_TEMPLATE" -eq 1 ]; then final_default=3
+  elif [ "$START_VM" -eq 0 ]; then final_default=2
+  fi
+  final_choice="$(choose_from_list 'Que faire une fois la VM importée ?' "$final_default" \
     'Démarrer la VM immédiatement' 'Créer la VM sans la démarrer' 'Convertir en template Proxmox')"
   case "$final_choice" in
     'Démarrer la VM immédiatement') START_VM=1; AS_TEMPLATE=0 ;;
