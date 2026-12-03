@@ -125,6 +125,22 @@ NAV_MODULES = [
             {'label': _('Prospects'), 'url_name': 'crm:prospect_list', 'icon_img': 'prospects.png', 'icon': 'ti-user-plus'},
             {'label': _('Opportunités'), 'url_name': 'crm:opportunity_list', 'icon_img': 'opportunites.png', 'icon': 'ti-trophy'},
             {'label': _('Contacts'), 'url_name': 'crm:contact_list', 'icon_img': 'contacts.png', 'icon': 'ti-address-book'},
+            # ─── L'ENTREE QUI REND LA PAGE ATTEIGNABLE ───────────────────
+            #
+            # Sans cette ligne, « /erp/crm/campagnes/ » existe, repond 200 et
+            # n'est atteignable qu'en tapant l'adresse a la main. C'est le
+            # defaut que ce depot a paye trois fois : du code juste que rien
+            # n'appelle. Une fonctionnalite qui demande de connaitre son URL
+            # n'est pas livree.
+            #
+            # ICI ET PAS DANS `ENTERPRISE_MODULE_MENU` : une entree de premier
+            # niveau est filtree par `filter_nav_modules`, donc invisible tant
+            # qu'un module du meme nom n'est pas active pour l'entreprise --
+            # ce qui aurait rendu la page dormante une seconde fois, pour une
+            # autre raison. Les enfants ne sont pas filtres : l'entree parait
+            # des que le CRM est actif, et le CRM est actif chez quiconque a
+            # des clients a qui ecrire.
+            {'label': _('Campagnes e-mail'), 'url_name': 'crm_campagnes:liste', 'icon_img': 'prospects.png', 'icon': 'ti-mail-forward'},
         ],
     },
     {

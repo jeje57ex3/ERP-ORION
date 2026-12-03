@@ -1,0 +1,104 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb %}<li class="breadcrumb-item active">{% trans "Campagnes" %}</li>{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h5 class="mb-1">{{ page_title }}</h5>
+    <p class="text-muted small mb-0">
+      {% blocktrans %}Les campagnes de cette entreprise. Chaque entreprise a les siennes :
+      rien n'est partagé.{% endblocktrans %}
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'crm_campagnes:desabonnes' %}" class="orion-btn sm">
+      <i class="bi bi-slash-circle me-1"></i>{% blocktrans with n=desabonnes %}Désabonnés ({{ n }}){% endblocktrans %}
+    </a>
+    <a href="{% url 'crm_campagnes:nouvelle' %}" class="orion-btn primary sm">
+      <i class="bi bi-plus-lg me-1"></i>{% trans "Nouvelle campagne" %}
+    </a>
+  </div>
+</div>
+
+{% comment %}
+  L'AVERTISSEMENT EST EN HAUT, PAS EN BAS. Un courriel commercial non
+  sollicite engage l'entreprise qui l'envoie, et c'est avant d'ecrire
+  qu'il faut le savoir -- pas apres avoir clique.
+{% endcomment %}
+<div class="alert alert-info">
+  <div class="fw-semibold mb-1">
+    <i class="bi bi-info-circle me-1"></i>{% trans "Ce que l'ERP fait pour vous, et ce qu'il ne peut pas faire" %}
+  </div>
+  <p class="small mb-0">
+    {% blocktrans %}Chaque message porte automatiquement un lien de désabonnement, et une
+    adresse qui s'est désabonnée est exclue de toutes vos campagnes suivantes — c'est une
+    obligation légale, et son absence ferait classer votre domaine comme indésirable, factures
+    comprises. En revanche, l'ERP ne peut pas vérifier que vos destinataires ont consenti à
+    recevoir de la prospection : cela reste votre responsabilité.{% endblocktrans %}
+  </p>
+</div>
+
+{% if campagnes %}
+<div class="erp-card">
+  <div class="p-0">
+    <table class="table table-sm mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>{% trans "Campagne" %}</th>
+          <th>{% trans "Destinataires" %}</th>
+          <th>{% trans "Rythme" %}</th>
+          <th class="text-end">{% trans "Partis" %}</th>
+          <th class="text-end">{% trans "Échecs" %}</th>
+          <th>{% trans "État" %}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in campagnes %}
+        <tr>
+          <td>
+            <a href="{% url 'crm_campagnes:editer' c.pk %}" class="fw-semibold">{{ c.nom }}</a>
+            <div class="text-muted small">{{ c.objet }}</div>
+          </td>
+          <td class="small">{{ c.get_cible_display }}</td>
+          <td class="small">{{ c.get_cadence_display }}</td>
+          <td class="text-end">{{ c.envois_reussis }}</td>
+          <td class="text-end">
+            {% if c.envois_echoues %}<span class="text-danger">{{ c.envois_echoues }}</span>
+            {% else %}0{% endif %}
+          </td>
+          <td>
+            {% if c.actif %}
+            <span class="orion-badge success"><i class="bi bi-send me-1"></i>{% trans "Active" %}</span>
+            {% else %}
+            <span class="orion-badge secondary">{% trans "Brouillon" %}</span>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            <a href="{% url 'crm_campagnes:journal' c.pk %}" class="orion-btn sm">
+              {% trans "Envois" %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="erp-card">
+  <div class="p-4 text-center">
+    <i class="bi bi-envelope-paper" style="font-size:2rem;color:var(--orion-muted)"></i>
+    <p class="text-muted small mt-2 mb-3">
+      {% trans "Aucune campagne pour cette entreprise." %}
+    </p>
+    <a href="{% url 'crm_campagnes:nouvelle' %}" class="orion-btn primary sm">
+      {% trans "Créer la première" %}
+    </a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

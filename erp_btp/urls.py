@@ -41,6 +41,25 @@ urlpatterns = [
     path('dashboard/', include('apps.core.urls', namespace='core')),
     path('acces/', include('apps.access_control.urls', namespace='access_control')),
     path('crm/', include('apps.crm.urls', namespace='crm')),
+
+    # Les campagnes de courriel commercial, une par entreprise. Ecrans
+    # reserves aux administrateurs : un envoi engage l'entreprise.
+    path('crm/campagnes/',
+         include('apps.crm.urls_campagnes', namespace='crm_campagnes')),
+
+    # LE DESABONNEMENT, SANS COMPTE ET A LA RACINE.
+    #
+    # Le RGPD exige un moyen de refus simple et gratuit dans chaque courriel
+    # commercial, et tout fournisseur de messagerie traite son absence comme
+    # un signal d'indesirable -- le domaine entier finit en liste noire, y
+    # compris pour les factures.
+    #
+    # A la racine pour que l'adresse reste courte : plusieurs clients de
+    # messagerie coupent les longues URL, et un lien tronque est un
+    # desabonnement impossible.
+    path('ne-plus-recevoir/',
+         include('apps.crm.urls_desabonnement',
+                 namespace='crm_desabonnement')),
     path('sales/', include('apps.sales.urls', namespace='sales')),
     path('accounting/', include('apps.accounting.urls', namespace='accounting')),
     path('conformite-portugal/', include('apps.fiscal_pt.urls', namespace='fiscal_pt')),

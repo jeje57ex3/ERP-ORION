@@ -59,6 +59,18 @@ CHEMINS_RESERVES = (
     # sur « Espace client » depuis s-peace.com — c'est-à-dire chez la
     # seule personne pour qui ce bouton existe.
     '/client/',
+    # ─── LE DESABONNEMENT, ajoute PREVENTIVEMENT ────────────────────────
+    #
+    # Meme raison que « /client/ » juste au-dessus, et le defaut n'a pas
+    # ete attendu cette fois : sans ce prefixe, un lien de desabonnement
+    # ouvert depuis un domaine de vitrine serait reecrit en
+    # « /sites/<slug>/ne-plus-recevoir/... » et rendrait 404.
+    #
+    # Un lien de desabonnement casse est le pire des liens casses : le
+    # destinataire excede signale alors le message comme indesirable, et
+    # c'est le domaine entier qui en paie le prix -- factures et devis
+    # compris.
+    '/ne-plus-recevoir/',
 )
 
 
