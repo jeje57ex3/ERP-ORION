@@ -20,8 +20,68 @@
   </p>
 </div>
 
+{% comment %}
+  LA VERSION PUBLIEE DEPUIS L'INTERFACE, ARRIVEE ICI LE 03/12/2026.
+
+  Elle etait sur la vue generale, et cette page listait a cote les
+  installeurs deposes a la main sur le serveur : deux ecrans pour un seul
+  telechargement. Elle passe EN PREMIER, et ce n'est pas un detail d'ordre
+  -- c'est la seule des deux sources qu'un exploitant peut alimenter sans
+  acceder au serveur, et l'interface doit suffire.
+
+  La carte ne parait que s'il y a une version, ou pour un
+  super-administrateur a qui l'on propose d'en deposer une. Montrer a un
+  salarie une absence qu'il ne peut pas corriger n'apprend rien.
+{% endcomment %}
+{% if application_pc or request.user.is_superuser %}
+<div class="orion-card mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h2 style="font-size:15px;margin:0">
+      <i class="bi bi-cloud-arrow-down me-1"></i>{% trans "Version publiée par votre administrateur" %}
+    </h2>
+    {% if request.user.is_superuser %}
+    <a href="{% url 'core_application_pc:publier' %}" class="orion-btn orion-btn-outline sm">
+      <i class="bi bi-upload me-1"></i>{% trans "Gérer les versions" %}
+    </a>
+    {% endif %}
+  </div>
+
+  {% if application_pc %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div>
+      <div class="fw-semibold">
+        {% blocktrans with v=application_pc.version %}Orion ERP pour Windows — version {{ v }}{% endblocktrans %}
+      </div>
+      <div style="font-size:13px;color:var(--orion-text-muted)">
+        {% trans "Installez l’application sur votre poste pour retrouver Orion sans passer par le navigateur." %}
+        {% if application_pc.taille_lisible %} · {{ application_pc.taille_lisible }}{% endif %}
+      </div>
+      {% if application_pc.notes %}
+      <div style="font-size:13px;margin-top:8px">{{ application_pc.notes|linebreaksbr }}</div>
+      {% endif %}
+    </div>
+    <a href="{% url 'core_application_pc:telecharger' %}" class="orion-btn primary text-nowrap">
+      <i class="bi bi-download me-1"></i>{% trans "Télécharger l’application PC" %}
+    </a>
+  </div>
+  {% else %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div style="font-size:13px;color:var(--orion-text-muted)">
+      {% trans "Aucune version de l’application PC n’est publiée pour le moment." %}
+    </div>
+    <a href="{% url 'core_application_pc:publier' %}" class="orion-btn orion-btn-outline text-nowrap">
+      <i class="bi bi-upload me-1"></i>{% trans "Publier une version" %}
+    </a>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if installeurs %}
 <div class="orion-card">
+  <h2 style="font-size:15px;margin:0 0 12px">
+    <i class="bi bi-hdd me-1"></i>{% trans "Installeurs déposés sur le serveur" %}
+  </h2>
   <table class="orion-table">
     <thead>
       <tr>
@@ -57,6 +117,17 @@
   </table>
 </div>
 
+{% endif %}
+
+{% comment %}
+  « APRES L'INSTALLATION » EST SORTI DE LA BRANCHE DES INSTALLEURS.
+
+  Il y vivait, donc le conseil disparaissait des que la seule source
+  disponible etait la version publiee depuis l'interface -- precisement le
+  cas de l'exploitant qui n'a pas acces au serveur. Le conseil vaut pour
+  les deux sources : c'est la meme application.
+{% endcomment %}
+{% if application_pc or installeurs %}
 <div class="orion-card mt-4">
   <h2 style="font-size:15px;margin:0 0 8px">{% trans "Après l'installation" %}</h2>
   <p style="margin:0;color:var(--orion-text-muted);font-size:13px">
@@ -65,22 +136,54 @@
     identifiants habituels.{% endblocktrans %}
   </p>
 </div>
+{% endif %}
 
-{% else %}
+{% comment %}
+  RIEN A TELECHARGER, ET DEUX PUBLICS A DISTINGUER.
+
+  L'ancien etat vide expliquait a TOUT LE MONDE comment deposer un fichier
+  dans un repertoire du serveur. Un salarie n'a pas d'acces au serveur :
+  l'instruction n'etait pas executable pour lui, et elle lui faisait croire
+  que le probleme etait le sien. Il lit maintenant qui peut le resoudre.
+
+  Le chemin du repertoire reste montre au super-administrateur -- sans le
+  chemin exact, « deposez le fichier sur le serveur » n'est pas une
+  instruction executable -- mais le bouton de PUBLICATION vient d'abord :
+  c'est la voie qui ne demande aucun acces au serveur, et c'est celle que
+  cet ERP doit privilegier.
+{% endcomment %}
+{% if not application_pc and not installeurs %}
 <div class="orion-card">
   <h2 style="font-size:15px;margin:0 0 10px">
-    <i class="bi bi-info-circle me-1"></i>{% trans "Aucun installeur déposé sur ce serveur" %}
+    <i class="bi bi-info-circle me-1"></i>{% trans "Aucune application à télécharger pour le moment" %}
   </h2>
+  {% if request.user.is_superuser %}
   <p style="color:var(--orion-text-muted);font-size:13px">
-    {% blocktrans %}L'installeur pèse environ 180 Mo : il n'est pas livré avec le
-    code et doit être déposé sur le serveur. Placez-le dans ce répertoire, il
-    apparaîtra ici aussitôt :{% endblocktrans %}
+    {% blocktrans %}Deux façons de la mettre à disposition. La première ne demande
+    aucun accès au serveur : publiez l'installeur depuis l'interface, il sera
+    proposé ici à tous vos utilisateurs.{% endblocktrans %}
+  </p>
+  <p>
+    <a href="{% url 'core_application_pc:publier' %}" class="orion-btn primary">
+      <i class="bi bi-upload me-1"></i>{% trans "Publier une version" %}
+    </a>
+  </p>
+  <p style="color:var(--orion-text-muted);font-size:13px;margin-top:18px">
+    {% blocktrans %}La seconde, si vous avez accès au serveur : déposez le fichier
+    dans ce répertoire, il apparaîtra ici aussitôt.{% endblocktrans %}
   </p>
   <pre style="background:var(--orion-surface-2);padding:12px;border-radius:8px;font-size:12px;overflow:auto;margin:0 0 12px">{{ repertoire }}</pre>
   <p style="color:var(--orion-text-muted);font-size:13px;margin:0">
     {% blocktrans %}Les fichiers reconnus portent l'extension .exe, .msi, .zip,
     .dmg, .AppImage ou .deb. Le plus récent est proposé en premier.{% endblocktrans %}
   </p>
+  {% else %}
+  <p style="color:var(--orion-text-muted);font-size:13px;margin:0">
+    {% blocktrans %}Aucune version n'a encore été publiée. Demandez-la à
+    l'administrateur de votre ERP : il peut la mettre à disposition depuis
+    l'interface, et elle apparaîtra sur cette page.{% endblocktrans %}
+  </p>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

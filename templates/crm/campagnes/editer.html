@@ -1,0 +1,173 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb %}
+  <li class="breadcrumb-item"><a href="{% url 'crm_campagnes:liste' %}">{% trans "Campagnes" %}</a></li>
+  <li class="breadcrumb-item active">{{ page_title }}</li>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="erp-card">
+      <div class="orion-orion-card-header">
+        <h6 class="card-title mb-0">{% trans "Le message" %}</h6>
+      </div>
+      <div class="p-3">
+        <form method="post">
+          {% csrf_token %}
+
+          <div class="mb-3">
+            <label class="form-label" for="c-nom">{% trans "Nom interne" %}</label>
+            <input type="text" id="c-nom" name="nom" class="form-control" required
+                   value="{{ campagne.nom|default:'' }}">
+            <div class="form-text">{% trans "Ce que vous lirez dans la liste. N'apparaît pas dans le courriel." %}</div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label" for="c-objet">{% trans "Objet du courriel" %}</label>
+            <input type="text" id="c-objet" name="objet" class="form-control" required
+                   maxlength="200" value="{{ campagne.objet|default:'' }}">
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label" for="c-corps">{% trans "Message" %}</label>
+            <textarea id="c-corps" name="corps" rows="10" class="form-control" required>{{ campagne.corps|default:'' }}</textarea>
+            {% comment %}
+              LES TROIS MARQUEURS SONT NOMMES ICI. Un gabarit dont on ne
+              connait pas les variables ne sert a personne, et on les
+              retrouve autrement en lisant le code.
+            {% endcomment %}
+            <div class="form-text">
+              {% blocktrans %}Texte simple. <code>{prenom}</code>, <code>{nom}</code> et
+              <code>{entreprise}</code> sont remplacés pour chaque destinataire. Le lien de
+              désabonnement est ajouté automatiquement à la fin : ne l'écrivez pas
+              vous-même.{% endblocktrans %}
+            </div>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-sm-6">
+              <label class="form-label" for="c-cible">{% trans "Destinataires" %}</label>
+              <select id="c-cible" name="cible" class="form-select">
+                {% for code, nom in cibles %}
+                <option value="{{ code }}" {% if campagne.cible == code %}selected{% endif %}>{{ nom }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label" for="c-cadence">{% trans "Rythme" %}</label>
+              <select id="c-cadence" name="cadence" class="form-select">
+                {% for code, nom in cadences %}
+                <option value="{{ code }}" {% if campagne.cadence == code %}selected{% endif %}>{{ nom }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" class="orion-btn primary mt-3">
+            <i class="bi bi-check-circle me-1"></i>{% trans "Enregistrer" %}
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    {% if campagne %}
+    {% comment %}
+      LE NOMBRE EST CALCULE A L'OUVERTURE, et affiche avant le bouton
+      d'activation. « Cette campagne partira a 143 personnes » est la seule
+      information qui empeche d'activer par megarde quelque chose qui part
+      a tout le fichier client.
+    {% endcomment %}
+    <div class="erp-card mb-3">
+      <div class="orion-orion-card-header">
+        <h6 class="card-title mb-0">{% trans "À qui elle partira" %}</h6>
+      </div>
+      <div class="p-3">
+        <div class="fs-2 fw-bold">{{ nombre_destinataires }}</div>
+        <p class="text-muted small mb-2">
+          {% blocktrans with cible=campagne.get_cible_display %}destinataire(s) — {{ cible }},
+          adresses en double retirées, désabonnés exclus.{% endblocktrans %}
+        </p>
+        {% if exemples %}
+        <ul class="list-unstyled small text-muted mb-0">
+          {% for email, nom, prenom in exemples %}
+          <li><i class="bi bi-dot"></i>{{ nom|default:email }} — {{ email }}</li>
+          {% endfor %}
+          {% if nombre_destinataires > 5 %}
+          <li class="text-muted">{% blocktrans with n=nombre_destinataires %}… et {{ n }} au total{% endblocktrans %}</li>
+          {% endif %}
+        </ul>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="erp-card mb-3">
+      <div class="orion-orion-card-header">
+        <h6 class="card-title mb-0">{% trans "Essai" %}</h6>
+      </div>
+      <div class="p-3">
+        <form method="post" action="{% url 'crm_campagnes:essai' campagne.pk %}">
+          {% csrf_token %}
+          <div class="input-group">
+            <input type="email" name="adresse" class="form-control"
+                   value="{{ request.user.email }}" placeholder="vous@exemple.fr">
+            <button type="submit" class="orion-btn">{% trans "Envoyer l'essai" %}</button>
+          </div>
+          <div class="form-text">
+            {% blocktrans %}Part à cette seule adresse et ne compte pas comme un envoi. Le lien
+            de désabonnement qu'il porte est réel : ne cliquez pas dessus avec l'adresse d'un
+            client.{% endblocktrans %}
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="erp-card">
+      <div class="p-3">
+        {% if campagne.actif %}
+        <p class="small mb-2">
+          <span class="orion-badge success"><i class="bi bi-send me-1"></i>{% trans "Active" %}</span>
+          {% if campagne.prochain_envoi %}
+          <span class="text-muted">{% blocktrans with quand=campagne.prochain_envoi|date:"d/m/Y à H:i" %}Prochain passage : {{ quand }}{% endblocktrans %}</span>
+          {% endif %}
+        </p>
+        <form method="post" action="{% url 'crm_campagnes:basculer' campagne.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="orion-btn w-100">
+            <i class="bi bi-pause-circle me-1"></i>{% trans "Désactiver l'envoi" %}
+          </button>
+        </form>
+        {% else %}
+        <p class="small text-muted mb-2">
+          {% blocktrans %}Rien ne part tant que l'envoi n'est pas activé. Relisez le message et
+          faites un essai d'abord.{% endblocktrans %}
+        </p>
+        <form method="post" action="{% url 'crm_campagnes:basculer' campagne.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="orion-btn primary w-100">
+            <i class="bi bi-send me-1"></i>{% trans "Activer l'envoi" %}
+          </button>
+        </form>
+        {% endif %}
+        <a href="{% url 'crm_campagnes:journal' campagne.pk %}" class="orion-btn w-100 mt-2">
+          {% trans "Voir les envois" %}
+        </a>
+      </div>
+    </div>
+    {% else %}
+    <div class="erp-card">
+      <div class="p-3">
+        <p class="small text-muted mb-0">
+          {% blocktrans %}Enregistrez la campagne pour voir à combien de personnes elle
+          partira, faire un essai, puis l'activer.{% endblocktrans %}
+        </p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

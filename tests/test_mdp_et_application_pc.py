@@ -21,6 +21,7 @@ C'est pourquoi le test ne se contente pas de vérifier le mot de passe en
 base : il refait une requête ensuite, et exige que la session tienne.
 """
 import pytest
+from django.test import override_settings
 from django.urls import reverse
 
 
@@ -145,11 +146,43 @@ def _deposer(version='1.4.2', publiee=True):
 
 @pytest.mark.django_db
 def test_sans_version_publiee_aucun_bouton(utilisateur):
-    """Un bouton qui pointe vers le vide est pire que pas de bouton.
+    """Un bouton qui pointe vers le vide est pire que pas de bouton."""
+    contenu = utilisateur['client'].get(
+        reverse('dashboard:version_pc')).content.decode()
 
-    Le bouton vit sur le TABLEAU DE BORD : la fiche de profil n'est pas
-    l'endroit ou l'on va chercher une application a installer.
+    assert reverse('core_application_pc:telecharger') not in contenu
+
+
+@pytest.mark.django_db
+def test_une_version_publiee_fait_apparaitre_le_bouton(utilisateur):
+    """LA CARTE VIT SUR « Mon dashboard → Version PC » depuis le 03/12/2026.
+
+    Elle etait sur la vue generale, et cette page proposait a cote les
+    installeurs deposes a la main : deux ecrans pour un seul
+    telechargement. Elle a demenage sur la page qui porte le nom de la
+    chose.
     """
+    _deposer(version='1.4.2')
+
+    contenu = utilisateur['client'].get(
+        reverse('dashboard:version_pc')).content.decode()
+
+    assert reverse('core_application_pc:telecharger') in contenu
+    assert '1.4.2' in contenu
+    assert 'Version PC' in contenu
+
+
+@pytest.mark.django_db
+def test_la_vue_generale_ne_porte_plus_l_application(utilisateur):
+    """LE DEMENAGEMENT EST GARDE DANS LES DEUX SENS.
+
+    Un test qui verifie seulement l'arrivee laisserait reapparaitre la
+    carte au depart sans rien signaler — et deux ecrans proposeraient a
+    nouveau la meme application, avec deux textes a maintenir qui
+    divergeraient.
+    """
+    _deposer()
+
     contenu = utilisateur['client'].get(
         reverse('core:dashboard')).content.decode()
 
@@ -157,15 +190,46 @@ def test_sans_version_publiee_aucun_bouton(utilisateur):
 
 
 @pytest.mark.django_db
-def test_une_version_publiee_fait_apparaitre_le_bouton(utilisateur):
-    _deposer(version='1.4.2')
+def test_la_vue_generale_ne_paie_plus_la_requete(utilisateur):
+    """Un contexte qu'aucun gabarit ne lit reste une requete a chaque
+    ouverture de l'ecran le plus visite de l'ERP."""
+    _deposer()
 
-    contenu = utilisateur['client'].get(
-        reverse('core:dashboard')).content.decode()
+    reponse = utilisateur['client'].get(reverse('core:dashboard'))
 
-    assert reverse('core_application_pc:telecharger') in contenu
-    assert '1.4.2' in contenu
-    assert 'Version PC' in contenu
+    assert reponse.status_code == 200
+    assert 'application_pc' not in reponse.context
+
+
+@pytest.mark.django_db
+def test_un_salarie_sans_application_n_est_pas_envoye_sur_le_serveur(
+        utilisateur, tmp_path):
+    """L'ANCIEN ETAT VIDE N'ETAIT PAS EXECUTABLE POUR LUI.
+
+    Il expliquait a tout le monde comment deposer un fichier dans un
+    repertoire du serveur. Un salarie n'y a pas acces : l'instruction lui
+    faisait croire que le probleme etait le sien, et la seule voie qui ne
+    demande aucun acces au serveur — la publication depuis l'interface —
+    n'etait pas nommee.
+
+    **LE REPERTOIRE EST REDIRIGE VERS UN DOSSIER VIDE, ET IL LE FAUT.**
+    `MEDIA_ROOT` pointe en test sur le `media/` REEL du projet : sur le
+    poste de developpement il contenait deux installeurs de 169 Mo, donc
+    l'etat vide ne se rendait pas et ce test passait ou echouait selon ce
+    qui traine sur la machine. Un test qui depend du contenu d'un dossier
+    de travail ne teste rien.
+    """
+    from apps.dashboard.version_pc import repertoire
+
+    with override_settings(ORION_DESKTOP_DIR=str(tmp_path)):
+        contenu = utilisateur['client'].get(
+            reverse('dashboard:version_pc')).content.decode()
+
+    assert 'administrateur de votre ERP' in contenu
+    assert str(repertoire()) not in contenu, (
+        'le chemin du repertoire du serveur est montre a un salarie')
+    assert reverse('core_application_pc:publier') not in contenu, (
+        'on propose de publier a quelqu’un qui n’en a pas le droit')
 
 
 @pytest.mark.django_db
@@ -281,8 +345,10 @@ def test_le_bouton_apparait_aussi_pour_une_version_hebergee_ailleurs(utilisateur
     VersionApplicationBureau.objects.create(
         version='2.1.0', url_externe='https://exemple.test/setup.exe')
 
+    # « dashboard:version_pc » et non la vue generale : la carte y a
+    # demenage le 03/12/2026.
     contenu = utilisateur['client'].get(
-        reverse('core:dashboard')).content.decode()
+        reverse('dashboard:version_pc')).content.decode()
 
     assert reverse('core_application_pc:telecharger') in contenu
     assert '2.1.0' in contenu

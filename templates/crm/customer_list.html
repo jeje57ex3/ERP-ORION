@@ -11,6 +11,15 @@
 {% block page_subtitle %}{% trans "Gestion et suivi de la base clients" %}{% endblock %}
 
 {% block page_actions %}
+{% comment %}
+  « Ecrire a mes clients » part d'ici, et pas seulement du menu lateral :
+  c'est sur cette page qu'on se trouve quand l'idee vient. Un ecran
+  atteignable seulement par un menu qu'il faut penser a deplier est a
+  moitie livre.
+{% endcomment %}
+<a href="{% url 'crm_campagnes:liste' %}" class="orion-btn orion-btn-outline orion-orion-btn sm">
+  <i class="bi bi-envelope-paper"></i> {% trans "Campagnes e-mail" %}
+</a>
 <a href="{% url 'crm:customer_export' %}" class="orion-btn orion-btn-outline orion-orion-btn sm">
   <i class="bi bi-download"></i> {% trans "Exporter" %}
 </a>

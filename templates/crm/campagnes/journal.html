@@ -1,0 +1,69 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb %}
+  <li class="breadcrumb-item"><a href="{% url 'crm_campagnes:liste' %}">{% trans "Campagnes" %}</a></li>
+  <li class="breadcrumb-item"><a href="{% url 'crm_campagnes:editer' campagne.pk %}">{{ campagne.nom }}</a></li>
+  <li class="breadcrumb-item active">{% trans "Envois" %}</li>
+{% endblock %}
+
+{% block content %}
+{% comment %}
+  CE JOURNAL EXISTE POUR REPONDRE A « ce client dit n'avoir rien recu »
+  autrement que par une supposition. Une ligne par destinataire, avec le
+  motif du serveur conserve tel quel.
+{% endcomment %}
+<div class="erp-card">
+  <div class="orion-orion-card-header">
+    <h6 class="card-title mb-0">{{ page_title }}</h6>
+  </div>
+  {% if page.object_list %}
+  <div class="p-0">
+    <table class="table table-sm mb-0">
+      <thead>
+        <tr>
+          <th>{% trans "Destinataire" %}</th>
+          <th>{% trans "Adresse" %}</th>
+          <th>{% trans "Quand" %}</th>
+          <th>{% trans "Résultat" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for envoi in page.object_list %}
+        <tr>
+          <td class="small">{{ envoi.nom_affiche|default:"—" }}</td>
+          <td class="small">{{ envoi.email }}</td>
+          <td class="small text-muted">{{ envoi.envoye_le|date:"d/m/Y H:i" }}</td>
+          <td class="small">
+            {% if envoi.succes %}
+            <span class="orion-badge success">{% trans "Parti" %}</span>
+            {% else %}
+            <span class="orion-badge danger">{% trans "Échec" %}</span>
+            <div class="text-muted" style="font-size:11px">{{ envoi.motif }}</div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}
+  <div class="p-3 d-flex gap-2 align-items-center">
+    {% if page.has_previous %}
+    <a href="?page={{ page.previous_page_number }}" class="orion-btn sm">{% trans "Précédent" %}</a>
+    {% endif %}
+    <span class="small text-muted">
+      {% blocktrans with n=page.number total=page.paginator.num_pages %}Page {{ n }} sur {{ total }}{% endblocktrans %}
+    </span>
+    {% if page.has_next %}
+    <a href="?page={{ page.next_page_number }}" class="orion-btn sm">{% trans "Suivant" %}</a>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="p-4 text-center">
+    <p class="text-muted small mb-0">{% trans "Aucun envoi pour cette campagne." %}</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

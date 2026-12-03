@@ -1,0 +1,97 @@
+{% load i18n %}<!DOCTYPE html>
+{% comment %}
+  LA PAGE DE DESABONNEMENT, VUE PAR LE DESTINATAIRE.
+
+  AUTONOME, et surtout pas une extension de `erp_base.html` : celui qui
+  arrive ici n'a pas de compte, ne connait pas l'ERP, et n'a aucune raison
+  de voir un menu d'entreprise. Il veut une phrase qui dit que c'est fait.
+
+  ELLE NE PARLE PAS DE L'ERP. Le destinataire est client d'un electricien,
+  pas utilisateur d'Orion : le nom du logiciel ne lui apprendrait rien et
+  ferait croire a une erreur d'adresse.
+
+  AUCUN LIEN AILLEURS. Pas de « retour a l'accueil » vers l'ERP, pas de
+  formulaire pour se reabonner : la page fait une chose, la dit, et
+  s'arrete.
+{% endcomment %}
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if fait %}
+  <title>{% blocktrans with nom=company.name %}Désabonnement — {{ nom }}{% endblocktrans %}</title>
+  {% else %}
+  <title>{% trans "Lien de désabonnement" %}</title>
+  {% endif %}
+  {% comment %}
+    « noindex » : cette adresse porte un jeton qui identifie une personne.
+    Indexee, elle se retrouverait dans un moteur de recherche.
+  {% endcomment %}
+  <meta name="robots" content="noindex, nofollow">
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #F6F6F4;
+      color: #1F1F1D;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+    .carte {
+      background: #FFFFFF;
+      border-radius: 16px;
+      padding: 36px 32px;
+      max-width: 460px;
+      width: 100%;
+      box-shadow: 0 2px 24px rgba(0, 0, 0, .07);
+    }
+    .marque { font-size: 13px; letter-spacing: .08em; text-transform: uppercase;
+              color: #6B6B66; margin: 0 0 14px; }
+    h1 { font-size: 21px; margin: 0 0 14px; font-weight: 700; }
+    p { margin: 0 0 12px; font-size: 15px; }
+    .adresse { font-weight: 600; word-break: break-all; }
+    .discret { color: #6B6B66; font-size: 13.5px; margin-bottom: 0; }
+    .coche { font-size: 34px; line-height: 1; margin-bottom: 10px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #17171A; color: #ECECEA; }
+      .carte { background: #212126; box-shadow: none; }
+      .marque, .discret { color: #A3A39E; }
+    }
+  </style>
+</head>
+<body>
+  <div class="carte">
+    {% if fait %}
+    <div class="coche" aria-hidden="true">✓</div>
+    <p class="marque">{{ company.name }}</p>
+    <h1>{% trans "C'est fait." %}</h1>
+    <p>
+      {% blocktrans with adresse=email nom=company.name %}L'adresse <span class="adresse">{{ adresse }}</span>
+      ne recevra plus de message commercial de la part de {{ nom }}.{% endblocktrans %}
+    </p>
+    <p class="discret">
+      {% blocktrans %}Les messages liés à vos dossiers en cours — devis, factures, rendez-vous —
+      continuent de vous être envoyés : ce sont des documents, pas de la prospection. Vous
+      n'avez rien d'autre à faire, et vous pouvez fermer cette page.{% endblocktrans %}
+    </p>
+    {% else %}
+    <h1>{% trans "Ce lien n'est plus valable." %}</h1>
+    <p>
+      {% blocktrans %}Il est peut-être incomplet : certains logiciels de messagerie coupent les
+      adresses longues. Essayez de cliquer à nouveau depuis le message d'origine, ou de copier
+      l'adresse entière dans votre navigateur.{% endblocktrans %}
+    </p>
+    <p class="discret">
+      {% blocktrans %}Si cela ne fonctionne toujours pas, répondez simplement au message en
+      demandant à ne plus en recevoir : votre demande sera prise en compte.{% endblocktrans %}
+    </p>
+    {% endif %}
+  </div>
+</body>
+</html>

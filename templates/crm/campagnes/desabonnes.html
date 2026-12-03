@@ -1,0 +1,50 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block breadcrumb %}
+  <li class="breadcrumb-item"><a href="{% url 'crm_campagnes:liste' %}">{% trans "Campagnes" %}</a></li>
+  <li class="breadcrumb-item active">{% trans "Désabonnements" %}</li>
+{% endblock %}
+
+{% block content %}
+<div class="erp-card">
+  <div class="orion-orion-card-header">
+    <h6 class="card-title mb-0">{{ page_title }}</h6>
+  </div>
+  <div class="p-3">
+    <p class="small text-muted mb-0">
+      {% blocktrans %}Ces adresses sont exclues de toutes vos campagnes, y compris celles que
+      vous créerez ensuite. Le refus vaut pour cette entreprise seulement : un client d'une
+      autre entreprise de l'installation n'est pas concerné.{% endblocktrans %}
+    </p>
+  </div>
+  {% if page.object_list %}
+  <div class="p-0">
+    <table class="table table-sm mb-0">
+      <thead>
+        <tr>
+          <th>{% trans "Adresse" %}</th>
+          <th>{% trans "Origine" %}</th>
+          <th>{% trans "Campagne" %}</th>
+          <th>{% trans "Depuis" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in page.object_list %}
+        <tr>
+          <td class="small">{{ d.email }}</td>
+          <td class="small text-muted">{{ d.motif }}</td>
+          <td class="small text-muted">{{ d.campagne_source|default:"—" }}</td>
+          <td class="small text-muted">{{ d.desabonne_le|date:"d/m/Y" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="p-4 text-center">
+    <p class="text-muted small mb-0">{% trans "Personne ne s'est désabonné." %}</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

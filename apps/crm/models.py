@@ -188,3 +188,21 @@ class CRMActivity(models.Model):
 
     def __str__(self):
         return f'{self.get_activity_type_display()} — {self.subject}'
+
+
+# ─── Les campagnes de courriel commercial ────────────────────────────────────
+#
+# IMPORTEES EN FIN DE FICHIER, comme `apps/websites/models.py` le fait pour
+# ses modeles de domaines. Django ne decouvre un modele que si son module est
+# charge : le declarer dans un fichier a part sans l'importer ici le
+# laisserait invisible -- pas de migration, pas de table, et une erreur a la
+# premiere requete. Voir apps/crm/models_campagnes.py pour le detail.
+from .models_campagnes import (  # noqa: E402,F401
+    CADENCE_CHOIX,
+    CIBLE_CHOIX,
+    JOURS_PAR_CADENCE,
+    TAILLE_DE_PAQUET,
+    CampagneEmail,
+    DesabonnementEmail,
+    EnvoiDeCampagne,
+)
