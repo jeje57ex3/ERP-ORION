@@ -308,15 +308,28 @@ class ResetDashboardView(LoginRequiredMixin, View):
 def version_pc(request):
     """Propose l'installeur de l'application de bureau.
 
-    L'installeur pèse environ 180 Mo : il n'est pas versionné et ne voyage pas
-    avec le code. Il est déposé sur le serveur, et cette page le propose —
-    ou dit clairement qu'il n'y est pas, plutôt que d'offrir un lien mort.
+    DEUX SOURCES, ET C'EST VOULU DEPUIS LE 03/12/2026 :
+
+    * `application_pc` — la version **publiée depuis l'interface**, par
+      téléversement découpé en morceaux. C'est la seule que l'exploitant
+      peut alimenter sans accéder au serveur, donc elle passe en premier.
+      Cette carte vivait sur la vue générale ; deux écrans proposaient la
+      même application, et le plus visible était celui qu'on ne peut pas
+      alimenter depuis l'interface.
+    * `installeurs` — les fichiers **déposés à la main** dans un répertoire
+      du serveur. L'installeur pèse environ 180 Mo : il n'est pas versionné
+      et ne voyage pas avec le code.
+
+    `courante()` rend None tant qu'aucune version n'est publiée : la carte
+    ne s'affiche alors pas, plutôt que d'offrir un lien mort.
     """
+    from apps.core.models import VersionApplicationBureau
     from apps.dashboard.version_pc import installeurs_disponibles, repertoire
 
     installeurs = installeurs_disponibles()
     return render(request, 'dashboard/version_pc.html', {
         'page_title': 'Version PC',
+        'application_pc': VersionApplicationBureau.courante(),
         'installeurs': installeurs,
         # Montré quand il n'y a rien : sans le chemin exact, « déposez le
         # fichier sur le serveur » n'est pas une instruction exécutable.

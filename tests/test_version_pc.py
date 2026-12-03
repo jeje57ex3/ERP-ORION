@@ -31,6 +31,21 @@ def connecte(client, django_user_model, entreprise):
 
 
 @pytest.fixture
+def administrateur(client, django_user_model, entreprise):
+    """Un super-administrateur : le seul a qui le chemin du serveur est montre.
+
+    Depuis le 03/12/2026, l'etat vide distingue deux publics. Un salarie n'a
+    pas d'acces au serveur : lui expliquer ou deposer un fichier n'etait pas
+    une instruction executable, et lui faisait croire que le probleme etait
+    le sien.
+    """
+    client.force_login(django_user_model.objects.create_superuser(
+        username='patronne-pc', email='patronne@pc.test',
+        password='motdepasse-test'))
+    return client
+
+
+@pytest.fixture
 def depot(tmp_path, settings):
     """Un répertoire de dépôt vide, propre à chaque test."""
     dossier = tmp_path / 'desktop'
@@ -80,13 +95,22 @@ def test_les_deux_installations_sont_distinguees(connecte, depot):
     assert 'mon compte' in corps.lower()
 
 
-def test_sans_installeur_la_page_dit_ou_le_deposer(connecte, depot):
+def test_sans_installeur_la_page_dit_ou_le_deposer(administrateur, depot):
     """« Déposez le fichier sur le serveur » sans le chemin exact n'est pas
-    une instruction exécutable."""
-    corps = connecte.get(reverse('dashboard:version_pc')).content.decode()
+    une instruction exécutable.
 
-    assert 'Aucun installeur' in corps
+    **AU SUPER-ADMINISTRATEUR SEULEMENT**, et la publication depuis
+    l'interface est proposée d'abord : c'est la voie qui ne demande aucun
+    accès au serveur, et cet ERP doit être pilotable sans terminal.
+    """
+    corps = administrateur.get(
+        reverse('dashboard:version_pc')).content.decode()
+
+    assert 'Aucune application' in corps
     assert str(depot) in corps or 'desktop' in corps
+    assert reverse('core_application_pc:publier') in corps, (
+        'la seule voie qui ne demande pas d’accès au serveur n’est pas '
+        'proposée')
 
 
 def test_le_plus_recent_est_propose_en_premier(connecte, depot):
@@ -125,7 +149,7 @@ def test_un_repertoire_absent_n_est_pas_une_erreur(connecte, settings,
     settings.ORION_DESKTOP_DIR = str(tmp_path / 'nexiste-pas')
     reponse = connecte.get(reverse('dashboard:version_pc'))
     assert reponse.status_code == 200
-    assert 'Aucun installeur' in reponse.content.decode()
+    assert 'Aucune application' in reponse.content.decode()
 
 
 def test_la_page_exige_une_connexion(client, depot, entreprise):
