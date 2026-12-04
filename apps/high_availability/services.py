@@ -10,61 +10,12 @@ from apps.high_availability.models import (
 )
 
 
-def seed_default_ha_nodes():
-    nodes = [
-        {
-            'node_id': 'orion-primary',
-            'name': 'Orion Principal',
-            'role': 'primary',
-            'priority': 1,
-            'base_url': getattr(settings, 'ORION_PRIMARY_URL', ''),
-            'is_current_active': True,
-            'is_failover_target': False,
-        },
-        {
-            'node_id': 'orion-secondary-1',
-            'name': 'Orion Secondaire 1',
-            'role': 'secondary',
-            'priority': 2,
-            'base_url': getattr(settings, 'ORION_SECONDARY_1_URL', ''),
-            'is_current_active': False,
-            'is_failover_target': True,
-        },
-        {
-            'node_id': 'orion-secondary-2',
-            'name': 'Orion Secondaire 2',
-            'role': 'secondary',
-            'priority': 3,
-            'base_url': getattr(settings, 'ORION_SECONDARY_2_URL', ''),
-            'is_current_active': False,
-            'is_failover_target': True,
-        },
-    ]
-
-    for node_data in nodes:
-        OrionHANode.objects.update_or_create(
-            node_id=node_data['node_id'],
-            defaults=node_data,
-        )
-
-    settings_obj = OrionHASettings.get_solo()
-    if not settings_obj.preferred_secondary_node:
-        preferred = OrionHANode.objects.filter(node_id='orion-secondary-1').first()
-        if preferred:
-            settings_obj.preferred_secondary_node = preferred
-            settings_obj.save(update_fields=['preferred_secondary_node', 'updated_at'])
-
-    lock = OrionHAClusterLock.get_lock()
-    lock.active_node_id = 'orion-primary'
-    lock.save(update_fields=['active_node_id', 'updated_at'])
-
-
 def fetch_node_health(node):
     if not node.base_url:
         raise RuntimeError('URL du serveur manquante.')
     response = requests.get(
         f"{node.base_url.rstrip('/')}/ha/health/",
-        headers={'X-Orion-HA-Secret': getattr(settings, 'ORION_HA_SECRET', '')},
+        headers={'X-Orion-HA-Secret': OrionHASettings.get_solo().cle_grappe},
         timeout=8,
     )
     response.raise_for_status()

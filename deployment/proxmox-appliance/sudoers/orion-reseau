@@ -1,0 +1,59 @@
+# Orion ERP — droit de piloter le réseau privé et la répartition de charge
+# depuis l'interface.
+#
+# À installer dans /etc/sudoers.d/orion-reseau, propriétaire root:root, en
+# mode 0440. Le fichier doit être validé par « visudo -c » AVANT d'être mis en
+# place : un fichier malformé dans /etc/sudoers.d/ casse sudo pour TOUT LE
+# MONDE, y compris pour le réparer.
+#
+# POURQUOI CE FICHIER EXISTE — ET CE QU'IL CORRIGE.
+#
+# orion-backend.service tourne sous « User=orion », qui n'est pas
+# administrateur. Or deux pages de l'ERP lancent des scripts qui écrivent dans
+# /etc et rechargent des services :
+#
+#   Réseau privé           → orion-mesh.sh         (WireGuard, /etc/hosts)
+#   Répartition de charge  → orion-repartition.sh  (/etc/nginx/conf.d)
+#
+# orion-mesh.sh N'AVAIT AUCUNE RÈGLE SUDO. Tous les boutons de la page Réseau
+# privé — « Initialiser », « Activer », « Déclarer un pair » — échouaient donc
+# en production avec « orion is not in the sudoers file », et apps/high_
+# availability/mesh_service.py rapportait cette ligne telle quelle. L'écran
+# existait, les boutons s'affichaient, et rien ne se passait. C'est exactement
+# le défaut que le fichier orion-cloudflared décrit pour le tunnel, reproduit
+# un cran plus loin.
+#
+# LES SCRIPTS SONT LANCÉS PAR BASH, pas exécutés directement : ni le bit
+# exécutable ni la forme du shebang n'entrent alors en jeu, et les deux ont
+# déjà cassé ce genre d'appel. La règle sudo doit donc autoriser
+# « /usr/bin/bash <chemin> », et non « <chemin> » seul — sinon sudo refuse,
+# puisque la commande qu'il voit n'est pas celle qu'on a autorisée.
+#
+# LE JOKER FINAL EST NÉCESSAIRE ET BORNÉ. Les deux scripts prennent des
+# arguments variables : un rang, une clé publique WireGuard, un nom d'action.
+# Les énumérer est impossible. Le joker ne porte QUE sur les arguments d'un
+# chemin de script figé — il n'autorise pas un autre programme. Et les
+# arguments ne sont jamais concaténés dans une ligne de commande par
+# l'application : mesh_service.py les passe en éléments séparés de la liste
+# argv, ce qui écarte l'injection de shell qu'un joker pourrait sinon laisser
+# craindre.
+#
+# Les deux chemins de bash sont listés parce qu'il se trouve dans /usr/bin sur
+# certaines distributions et /bin sur d'autres. Le chemin ABSOLU est
+# obligatoire : « sudo bash » dépendrait du PATH du processus, que systemd ne
+# garantit pas.
+
+orion ALL=(root) NOPASSWD: /usr/bin/bash /opt/orion/scripts/orion-mesh.sh *
+orion ALL=(root) NOPASSWD: /bin/bash /opt/orion/scripts/orion-mesh.sh *
+orion ALL=(root) NOPASSWD: /usr/bin/bash /opt/orion/scripts/orion-repartition.sh *
+orion ALL=(root) NOPASSWD: /bin/bash /opt/orion/scripts/orion-repartition.sh *
+
+# Le repli sur la copie du dépôt, décrit dans mesh_service._chemin_script :
+# un « git pull » livre le code applicatif avant que la mise à jour n'ait
+# recopié les scripts dans /opt/orion/scripts. Sans ces quatre lignes, la
+# page toute neuve pilote un script que sudo refuse, et le message ne désigne
+# évidemment pas la cause.
+orion ALL=(root) NOPASSWD: /usr/bin/bash /home/orion/backend/deployment/proxmox-appliance/scripts/orion-mesh.sh *
+orion ALL=(root) NOPASSWD: /bin/bash /home/orion/backend/deployment/proxmox-appliance/scripts/orion-mesh.sh *
+orion ALL=(root) NOPASSWD: /usr/bin/bash /home/orion/backend/deployment/proxmox-appliance/scripts/orion-repartition.sh *
+orion ALL=(root) NOPASSWD: /bin/bash /home/orion/backend/deployment/proxmox-appliance/scripts/orion-repartition.sh *

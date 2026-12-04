@@ -214,10 +214,15 @@ class SetupRequiredMiddleware:
         '/media/',
         '/ha/health/',
         '/ha/public-health/',
-        # Validation reciproque entre serveurs : doit repondre meme avant
-        # que l'assistant de premier acces n'ait ete complete, sinon un
-        # serveur neuf ne peut pas etre valide pour entrer dans la grappe.
-        '/ha/join-check/',
+        # L'ECHANGE DE LIAISON DOIT REPONDRE AVANT L'ASSISTANT.
+        #
+        # C'est tout l'interet d'un serveur de secours neuf : on l'allume,
+        # on colle le jeton, il entre dans la grappe et la replication lui
+        # apporte la base — Company comprise. Tant que cette URL n'etait pas
+        # exemptee, le POST de liaison recevait une redirection 302 vers
+        # /setup/, que l'autre bout lisait comme « point d'entree absent ».
+        # L'ancien chemin exempte, /ha/join-check/, n'existe plus.
+        '/ha/liaison/',
         '/admin/',
     )
 

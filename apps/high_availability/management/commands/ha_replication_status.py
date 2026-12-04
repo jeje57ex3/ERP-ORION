@@ -51,15 +51,18 @@ class Command(BaseCommand):
         if options['no_save']:
             return
 
-        # Le nœud courant est identifié par ORION_NODE_ID : c'est la seule
-        # valeur qui désigne CETTE machine, le nœud actif en base pouvant être
-        # un autre serveur.
-        node_id = getattr(settings, 'ORION_NODE_ID', '')
+        # Le nœud courant est identifié par son identité LOCALE : c'est la
+        # seule valeur qui désigne CETTE machine, le nœud actif en base
+        # pouvant être un autre serveur.
+        from apps.high_availability import identite
+
+        node_id = identite.identifiant_local()
         node = OrionHANode.objects.filter(node_id=node_id).first()
         if not node:
             self.stdout.write(self.style.WARNING(
                 f'\nNon consigné : aucun serveur « {node_id} » dans la grappe. '
-                'Raccordez-le depuis la page Relier les serveurs.'
+                'Ouvrez la page « Clé de liaison » : la fiche de ce serveur y '
+                'est créée au premier affichage.'
             ))
             return
 

@@ -25,9 +25,8 @@ ni privilège root. La pose effective est le travail de
 
 import ipaddress
 
-from django.conf import settings
-
-from apps.high_availability.cluster import hote_du_rang
+from apps.high_availability import identite
+from apps.high_availability.connection import hote_du_noeud
 from apps.high_availability.models import OrionHANode, OrionHASettings
 
 
@@ -69,24 +68,30 @@ def adresse_overlay(settings_obj, rang):
 
 
 def entrees_hosts(settings_obj=None):
-    """Couples (adresse privée, nom d'hôte) pour chaque rang connu.
+    """Couples (adresse privée, nom d'hôte) pour chaque serveur relié.
 
-    Les noms viennent de la convention de nommage, les adresses du rang : la
-    résolution privée est donc entièrement déduite, sans table à tenir.
+    Les noms viennent désormais de l'adresse enregistrée de chaque serveur,
+    non plus d'une convention de nommage. Deux conséquences, toutes deux
+    voulues :
+
+    — Deux serveurs peuvent vivre sur deux domaines sans rapport. La
+      convention « serveur{n}.domaine-commun » l'interdisait.
+    — Un serveur sans adresse n'entre pas dans la table. L'ancienne version
+      explorait au contraire les rangs 1 à N et fabriquait des entrées pour
+      des machines qui n'existaient pas, ce qui remplissait /etc/hosts de noms
+      qui ne résolvaient vers rien.
     """
     settings_obj = settings_obj or OrionHASettings.get_solo()
-    rangs = sorted({n.priority for n in OrionHANode.objects.all() if n.priority})
-
-    if not rangs:
-        rangs = list(range(1, (settings_obj.cluster_max_nodes or 8) + 1))
 
     entrees = []
-    for rang in rangs:
-        hote = hote_du_rang(settings_obj, rang)
+    for node in OrionHANode.objects.all().order_by('priority'):
+        if not node.priority:
+            continue
+        hote = hote_du_noeud(node)
         if not hote:
             continue
         try:
-            entrees.append((adresse_overlay(settings_obj, rang), hote))
+            entrees.append((adresse_overlay(settings_obj, node.priority), hote))
         except MeshConfigError:
             continue
     return entrees
@@ -100,8 +105,14 @@ def config_locale(settings_obj=None):
     lieu de dupliquer la dérivation de part et d'autre.
     """
     settings_obj = settings_obj or OrionHASettings.get_solo()
-    rang = getattr(settings, 'ORION_NODE_PRIORITY', 1) or 1
+    rang = identite.rang_local()
     res = reseau(settings_obj)
+
+    # L'hôte vient de la fiche de CE serveur, s'il en a une. Une installation
+    # neuve n'en a pas encore : l'absence est rendue par une chaîne vide, et
+    # non par une erreur, parce que le réseau privé s'initialise justement
+    # AVANT que les liaisons existent.
+    nous = OrionHANode.objects.filter(node_id=identite.identifiant_local()).first()
 
     return {
         'ORION_MESH_ADDRESS': adresse_overlay(settings_obj, rang),
@@ -109,7 +120,7 @@ def config_locale(settings_obj=None):
         'ORION_MESH_SUBNET': str(res),
         'ORION_MESH_PORT': str(settings_obj.mesh_port or 51820),
         'ORION_MESH_RANK': str(rang),
-        'ORION_MESH_HOST': hote_du_rang(settings_obj, rang) or '',
+        'ORION_MESH_HOST': hote_du_noeud(nous),
     }
 
 
@@ -168,11 +179,16 @@ def pairs_attendus(settings_obj=None):
     rappeler à l'exploitant quelles clés publiques il lui reste à échanger.
     """
     settings_obj = settings_obj or OrionHASettings.get_solo()
-    notre_rang = getattr(settings, 'ORION_NODE_PRIORITY', 1) or 1
+    notre_id = identite.identifiant_local()
 
     pairs = []
     for node in OrionHANode.objects.filter(is_enabled=True).order_by('priority'):
-        if not node.priority or node.priority == notre_rang:
+        # Écarté par son IDENTIFIANT, et non plus par son rang. Le rang était
+        # le mauvais critère : deux serveurs peuvent porter le même rang le
+        # temps qu'on démêle une installation clonée, et ce serveur-ci se
+        # retirait alors de ses propres pairs attendus en même temps que
+        # l'autre — une liaison manquante que le tableau n'affichait même pas.
+        if not node.priority or node.node_id == notre_id:
             continue
         try:
             adresse = adresse_overlay(settings_obj, node.priority)
@@ -181,7 +197,12 @@ def pairs_attendus(settings_obj=None):
         pairs.append({
             'rang': node.priority,
             'node_id': node.node_id,
-            'hote': hote_du_rang(settings_obj, node.priority),
+            'hote': hote_du_noeud(node),
             'adresse': adresse,
+            # Les clés viennent de la liaison, et non plus d'une saisie. Les
+            # porter ici permet au tableau de distinguer « pas encore échangée »
+            # de « échangée mais sans réponse ».
+            'cle_wireguard': node.cle_wireguard,
+            'endpoint_wireguard': node.endpoint_wireguard,
         })
     return pairs

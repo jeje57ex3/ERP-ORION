@@ -1,19 +1,43 @@
-from urllib.parse import urlsplit
+"""Points d'entrée que les serveurs d'une grappe s'adressent entre eux.
 
-import requests
+Tous s'authentifient par la clé de la grappe, présentée dans l'en-tête
+`X-Orion-HA-Secret`. Cette clé vit en base — donc répliquée, donc partagée
+sans intervention — là où elle vivait dans le `.env` de chaque machine.
+
+`csrf_exempt` revient plusieurs fois ci-dessous. C'est nécessaire et sans
+danger pour la même raison partout : l'appelant est un autre serveur, pas un
+navigateur, et il n'a aucun cookie de session à présenter. L'autorisation
+repose entièrement sur la clé, vérifiée avant toute action.
+"""
+
 from django.conf import settings
 from django.db import connection
 from django.http import JsonResponse, HttpResponseForbidden
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
+from apps.high_availability import identite
+
 
 def _check_ha_secret(request):
-    expected = getattr(settings, 'ORION_HA_SECRET', '')
-    received = request.headers.get('X-Orion-HA-Secret', '')
-    if not expected or expected == 'CHANGE_ME':
+    """La clé présentée est-elle celle de la grappe ?
+
+    Une clé vide refuse tout, et c'est voulu : mieux vaut une grappe qui ne
+    se parle pas et le dit qu'une grappe dont les points d'entrée sont
+    ouverts. `OrionHASettings.get_solo` pose une clé dès la première lecture,
+    si bien que le cas ne se présente qu'avec une base inaccessible.
+    """
+    from apps.high_availability.models import OrionHASettings
+
+    attendue = OrionHASettings.get_solo().cle_grappe
+    recue = request.headers.get('X-Orion-HA-Secret', '')
+    if not attendue:
         return False
-    return received == expected
+    # Comparaison à temps constant : le point d'entrée est public, et une
+    # comparaison ordinaire laisse mesurer la longueur du préfixe correct.
+    import hmac
+
+    return hmac.compare_digest(str(recue), str(attendue))
 
 
 def _check_database():
@@ -62,11 +86,13 @@ def _build_payload():
     else:
         database_role = getattr(settings, 'ORION_NODE_ROLE', 'primary')
 
+    moi = identite.identite_locale()
+
     return {
         'status': 'healthy' if db_status == 'ok' else 'down',
-        'node_id': getattr(settings, 'ORION_NODE_ID', 'orion-primary'),
+        'node_id': moi['node_id'],
         'role': getattr(settings, 'ORION_NODE_ROLE', 'primary'),
-        'priority': getattr(settings, 'ORION_NODE_PRIORITY', 1),
+        'priority': int(moi.get('rang') or 1),
         'region': getattr(settings, 'ORION_NODE_REGION', 'local'),
         'database': db_status,
         'database_role': database_role,
@@ -91,97 +117,65 @@ def health_view(request):
 
 
 @csrf_exempt
-def join_check_view(request):
-    """Validation réciproque : ce serveur vérifie qu'il joint le serveur source.
+def liaison_view(request):
+    """Échange de cartes d'identité entre deux serveurs, en un aller-retour.
 
-    `csrf_exempt` est nécessaire et sans danger : l'appelant est un autre
-    serveur, pas un navigateur, et il n'a aucun cookie de session à présenter.
-    L'autorisation repose entièrement sur l'en-tête de secret partagé, vérifié
-    ci-dessous avant toute action.
+    L'appelant dépose sa carte ; ce serveur l'enregistre et répond par la
+    sienne. Chacun connaît donc l'autre à l'issue d'une seule requête, et les
+    clés WireGuard se croisent au passage.
 
-    Sans ce contrôle, l'adhésion à la grappe ne prouve qu'un sens de la
-    liaison. Or le cas asymétrique est fréquent et redoutable : le serveur
-    principal joint le secondaire, l'enregistre, l'affiche « sain » — mais le
-    secondaire ne peut pas joindre le principal. Règles de pare-feu
-    unilatérales, tunnel sortant seul, DNS interne partiel, routage NAT. Rien
-    ne le signale, jusqu'à la bascule où le nouveau serveur actif se retrouve
-    incapable de surveiller l'ancien.
+    C'EST CE POINT D'ENTRÉE QUI REND LA LIAISON SYMÉTRIQUE, et c'est ce qui
+    remplace trois choses d'un coup : la validation réciproque séparée
+    (`/ha/join-check/`), l'obligation de refaire le raccordement depuis la
+    seconde machine, et l'échange manuel des clés WireGuard.
 
-    Le candidat sonde donc le source à son tour, avec SON secret, et rapporte
-    le résultat.
-
-    Portée volontairement étroite, car ce point fait émettre une requête vers
-    une adresse fournie par l'appelant : il exige le secret partagé, n'accepte
-    que POST, ne construit que l'URL « /ha/health/ » sur l'hôte donné, borne
-    le délai, et ne renvoie que des booléens et l'identifiant du nœud — jamais
-    le corps de la réponse obtenue.
+    L'enregistrement du pair est fait AVANT de répondre, et non après : si
+    l'écriture échoue, l'appelant doit l'apprendre plutôt que recevoir une
+    carte qui lui ferait croire la liaison établie des deux côtés.
     """
     if request.method != 'POST':
         return JsonResponse({'detail': 'POST attendu'}, status=405)
     if not _check_ha_secret(request):
         return HttpResponseForbidden('Forbidden')
 
-    secret = getattr(settings, 'ORION_HA_SECRET', '')
-    # Pas de rstrip('/') ici : retirer les barres finales AVANT de chercher
-    # « :// » transformait « pas-une-url:// » en « pas-une-url: », recollé
-    # ensuite en « https://pas-une-url: » — le contrôle de schéma ci-dessous
-    # ne pouvait donc jamais se déclencher. Seuls le schéma et l'hôte sont
-    # utilisés de toute façon, le reste est écarté par construction.
-    source = (request.POST.get('source_url') or '').strip()
+    from apps.high_availability import liaison
+    from apps.high_availability.models import OrionHASettings
 
-    resultat = {
-        'node_id': getattr(settings, 'ORION_NODE_ID', ''),
-        'source_url': source,
-        'source_reachable': False,
-        'secret_match': False,
-        'source_node_id': '',
-        'detail': '',
+    settings_obj = OrionHASettings.get_solo()
+
+    carte_recue = {
+        champ: (request.POST.get(champ) or '').strip()
+        for champ in liaison.CHAMPS_CARTE
     }
 
-    if not source:
-        resultat['detail'] = "Aucune adresse source fournie."
-        return JsonResponse(resultat, status=400)
-
-    decoupe = urlsplit(source if '://' in source else f'https://{source}')
-    if decoupe.scheme not in ('http', 'https') or not decoupe.hostname:
-        resultat['detail'] = 'Adresse source illisible.'
-        return JsonResponse(resultat, status=400)
+    reponse = dict(liaison.carte_locale(settings_obj))
 
     try:
-        reponse = requests.get(
-            f'{decoupe.scheme}://{decoupe.netloc}/ha/health/',
-            headers={'X-Orion-HA-Secret': secret},
-            timeout=6,
-        )
-    except requests.RequestException as exc:
-        resultat['detail'] = f'Serveur source injoignable depuis ici : {exc}'
-        return JsonResponse(resultat)
+        node, cree = liaison.enregistrer_pair(carte_recue)
+    except liaison.LiaisonRefusee as exc:
+        # Un refus est rapporté en 200 avec son motif, et non en 4xx : le
+        # motif compte plus que le code, et l'appelant l'affiche tel quel à
+        # son exploitant.
+        reponse['detail'] = f'Pair refusé de ce côté : {exc}'
+        reponse['pair_enregistre'] = False
+        return JsonResponse(reponse)
 
-    resultat['source_reachable'] = True
+    # Le pair WireGuard est posé de ce côté aussi. L'échec n'est pas une
+    # erreur de liaison : deux serveurs d'un même réseau local n'ont aucun
+    # besoin de réseau privé.
+    ok_wg, detail_wg = liaison.poser_pair_wireguard(node, settings_obj)
 
-    if reponse.status_code == 403:
-        resultat['detail'] = (
-            'Le serveur source refuse notre secret : ORION_HA_SECRET diffère '
-            'entre les deux machines.'
-        )
-        return JsonResponse(resultat)
-
-    if reponse.status_code != 200:
-        resultat['detail'] = (
-            f'Le serveur source répond HTTP {reponse.status_code} sur son '
-            'point de santé.'
-        )
-        return JsonResponse(resultat)
-
-    resultat['secret_match'] = True
-    try:
-        resultat['source_node_id'] = (reponse.json().get('node_id') or '').strip()
-    except ValueError:
-        resultat['detail'] = 'Réponse du serveur source illisible.'
-        return JsonResponse(resultat)
-
-    resultat['detail'] = 'Liaison vérifiée dans les deux sens.'
-    return JsonResponse(resultat)
+    reponse.update({
+        'pair_enregistre': True,
+        'pair_cree': cree,
+        'reseau_prive_ok': ok_wg,
+        'reseau_prive_detail': detail_wg,
+        'detail': (
+            f'Serveur « {node.name} » enregistré de ce côté sous '
+            f'{node.node_id}.'
+        ),
+    })
+    return JsonResponse(reponse)
 
 
 def public_health_view(request):
@@ -196,11 +190,6 @@ def public_health_view(request):
 @csrf_exempt
 def vote_view(request):
     """Accorde — ou refuse — la voix de CE serveur à un candidat.
-
-    `csrf_exempt` est nécessaire et sans danger, pour la même raison que
-    join_check_view : l'appelant est un autre serveur, sans cookie de session.
-    L'autorisation repose entièrement sur l'en-tête de secret partagé, vérifié
-    avant toute écriture.
 
     Ce point d'entrée est ce qui rend la bascule automatique sûre. Sans lui,
     un serveur isolé par une coupure réseau se promouvait sur sa seule vue, en
@@ -232,6 +221,6 @@ def vote_view(request):
         candidat_id=request.POST.get('candidate_id'),
         primaire_injoignable=primaire_injoignable,
     )
-    resultat['node_id'] = getattr(settings, 'ORION_NODE_ID', '')
+    resultat['node_id'] = identite.identifiant_local()
     resultat['primaire_injoignable'] = primaire_injoignable
     return JsonResponse(resultat)

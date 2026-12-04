@@ -26,6 +26,31 @@ pytestmark = pytest.mark.django_db
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
+@pytest.fixture(autouse=True)
+def _identite_isolee(settings, tmp_path):
+    """Un fichier d'identité NEUF pour chaque test de ce module.
+
+    POURQUOI C'EST NÉCESSAIRE ICI, ET SEULEMENT ICI.
+
+    L'identité locale vit dans un fichier — elle ne peut pas vivre en base,
+    qui est répliquée entre les serveurs d'une grappe. Le réglage de
+    `testing.py` en désigne un seul pour toute la suite, ce qui convient
+    partout ailleurs : une identité est censée être stable.
+
+    Mais ces tests-ci la CHANGENT : ils renomment le serveur, posent son
+    rang, en font tantôt l'actif tantôt le passif. Avec un fichier partagé,
+    chacun laisse sa valeur au suivant, et l'on obtient des tests qui ne
+    passent que dans un certain ordre — le défaut que conftest.py décrit pour
+    SetupRequiredMiddleware, reproduit un cran plus loin.
+
+    Le fichier étant neuf, la première lecture le crée depuis
+    `ORION_NODE_ID` : un test peut donc poser cette valeur et obtenir
+    l'identité correspondante, comme avant.
+    """
+    settings.ORION_HA_IDENTITE_FICHIER = str(tmp_path / 'orion-node.json')
+    return settings
+
+
 @pytest.fixture
 def primary_node(db):
     return OrionHANode.objects.create(
@@ -155,44 +180,66 @@ def test_cluster_lock_default_node(cluster_lock):
     assert cluster_lock.active_node_id == 'orion-primary'
 
 
-# ── Services — seed ───────────────────────────────────────────────────────────
+# ── La fiche de CE serveur, creee par la page ────────────────────────────────
+# `seed_default_ha_nodes` creait TROIS serveurs aux identifiants figes, dont
+# deux n'existaient pas, et posait le verrou de grappe sur « orion-primary »
+# quel que soit l'identifiant reel de la machine -- ce qui faisait refuser
+# toutes ses ecritures a tout serveur portant un autre identifiant. Remplacee
+# par `liaison.assurer_fiche_locale`, qui ne cree que la fiche de la machine
+# sur laquelle on se trouve.
 
-def test_seed_creates_three_nodes(db, settings):
-    settings.ORION_PRIMARY_URL = 'http://primary.test'
-    settings.ORION_SECONDARY_1_URL = 'http://secondary1.test'
-    settings.ORION_SECONDARY_2_URL = 'http://secondary2.test'
-    services.seed_default_ha_nodes()
-    assert OrionHANode.objects.count() == 3
+def test_la_fiche_locale_est_creee_pour_CE_serveur(db):
+    from apps.high_availability import identite, liaison
 
-
-def test_seed_primary_is_active(db, settings):
-    settings.ORION_PRIMARY_URL = ''
-    settings.ORION_SECONDARY_1_URL = ''
-    settings.ORION_SECONDARY_2_URL = ''
-    services.seed_default_ha_nodes()
-    primary = OrionHANode.objects.get(node_id='orion-primary')
-    assert primary.is_current_active is True
-    assert primary.role == 'primary'
-    assert primary.priority == 1
-
-
-def test_seed_sets_preferred_secondary(db, settings):
-    settings.ORION_PRIMARY_URL = ''
-    settings.ORION_SECONDARY_1_URL = ''
-    settings.ORION_SECONDARY_2_URL = ''
-    services.seed_default_ha_nodes()
-    ha = OrionHASettings.get_solo()
-    assert ha.preferred_secondary_node is not None
-    assert ha.preferred_secondary_node.node_id == 'orion-secondary-1'
+    node, cree = liaison.assurer_fiche_locale(adresse='serveur1.exemple.fr')
+    assert cree is True
+    assert node.node_id == identite.identifiant_local()
+    assert node.base_url == 'https://serveur1.exemple.fr'
+    assert OrionHANode.objects.count() == 1, (
+        'une seule fiche : celle de cette machine, et aucune fiction'
+    )
 
 
-def test_seed_is_idempotent(db, settings):
-    settings.ORION_PRIMARY_URL = ''
-    settings.ORION_SECONDARY_1_URL = ''
-    settings.ORION_SECONDARY_2_URL = ''
-    services.seed_default_ha_nodes()
-    services.seed_default_ha_nodes()
-    assert OrionHANode.objects.count() == 3
+def test_la_fiche_locale_prend_la_main_si_personne_ne_l_a(db):
+    from apps.high_availability import liaison
+
+    node, _ = liaison.assurer_fiche_locale(adresse='serveur1.exemple.fr')
+    assert node.is_current_active is True
+    assert OrionHAClusterLock.get_lock().active_node_id == node.node_id
+
+
+def test_la_fiche_locale_ne_prend_pas_la_main_a_un_autre(db, secondary_1):
+    """REGRESSION QUI COUTAIT UN SERVEUR MUET.
+
+    `ha_seed` posait le verrou sur « orion-primary » sans regarder qui etait
+    actif. Afficher une page ne doit pas deplacer la main.
+    """
+    from apps.high_availability import liaison
+
+    secondary_1.is_current_active = True
+    secondary_1.save()
+
+    node, _ = liaison.assurer_fiche_locale(adresse='serveur1.exemple.fr')
+    assert node.is_current_active is False
+    secondary_1.refresh_from_db()
+    assert secondary_1.is_current_active is True
+
+
+def test_la_fiche_locale_est_idempotente(db):
+    from apps.high_availability import liaison
+
+    liaison.assurer_fiche_locale(adresse='serveur1.exemple.fr')
+    node, cree = liaison.assurer_fiche_locale(adresse='serveur1.exemple.fr')
+    assert cree is False
+    assert OrionHANode.objects.count() == 1
+
+
+def test_la_fiche_locale_corrige_une_adresse_changee(db):
+    from apps.high_availability import liaison
+
+    liaison.assurer_fiche_locale(adresse='ancien.exemple.fr')
+    node, _ = liaison.assurer_fiche_locale(adresse='nouveau.exemple.fr')
+    assert node.base_url == 'https://nouveau.exemple.fr'
 
 
 # ── Services — get_active_node ───────────────────────────────────────────────
@@ -484,6 +531,8 @@ def test_node_form_accepts_demoted_primary_keeping_its_rank(primary_node):
         'is_current_active': False,
         'is_failover_target': True,
         'allow_auto_failover': True,
+        'role_trafic': 'secours',
+        'poids_repartition': 10,
     }
     form = OrionHANodeForm(data=data, instance=primary_node)
     assert form.is_valid(), form.errors
@@ -545,24 +594,71 @@ def test_events_view_accessible_to_superuser(client, superuser, entreprise):
     assert response.status_code == 200
 
 
-# ── Health endpoint ───────────────────────────────────────────────────────────
+# ── Points d'entree entre serveurs ──────────────────────────────────────────
+# La cle a quitte `ORION_HA_SECRET` dans le `.env` pour la base, ou elle est
+# repliquee : la poser une fois la porte a toute la grappe.
 
-def test_health_view_forbidden_without_secret(client, settings):
-    settings.ORION_HA_SECRET = 'mysecret'
-    response = client.get('/ha/health/')
-    assert response.status_code == 403
-
-
-def test_health_view_ok_with_secret(client, settings):
-    settings.ORION_HA_SECRET = 'mysecret'
-    response = client.get('/ha/health/', HTTP_X_ORION_HA_SECRET='mysecret')
-    assert response.status_code == 200
-    data = response.json()
-    assert 'status' in data
-    assert 'node_id' in data
+def test_health_view_refuse_sans_cle(client, db):
+    assert client.get('/ha/health/').status_code == 403
 
 
-def test_public_health_view_no_auth(client):
+def test_health_view_accepte_la_cle_de_la_grappe(client, db):
+    cle = OrionHASettings.get_solo().cle_grappe
+    assert cle, 'la cle est posee des la premiere lecture, jamais laissee vide'
+    reponse = client.get('/ha/health/', HTTP_X_ORION_HA_SECRET=cle)
+    assert reponse.status_code == 200
+    donnees = reponse.json()
+    assert 'status' in donnees
+    assert 'node_id' in donnees
+
+
+def test_health_view_refuse_une_autre_cle(client, db):
+    OrionHASettings.get_solo()
+    reponse = client.get('/ha/health/', HTTP_X_ORION_HA_SECRET='pas-la-bonne')
+    assert reponse.status_code == 403
+
+
+def test_la_cle_est_reprise_de_l_ancien_env(db, settings):
+    """REPRISE DE L'EXISTANT, et non une cle neuve.
+
+    Sans cela, le deploiement de cette version posait une cle DIFFERENTE sur
+    chaque serveur -- chacun appliquant ses migrations sur sa propre base
+    avant que la replication ne les reconcilie. Les serveurs se refusaient
+    alors mutuellement en 403, la surveillance voyait tout le monde hors
+    ligne, et la bascule automatique se declenchait sur une grappe saine.
+    """
+    settings.ORION_HA_SECRET = 'ancien-secret-du-env'
+    OrionHASettings.objects.all().delete()
+    assert OrionHASettings.get_solo().cle_grappe == 'ancien-secret-du-env'
+
+
+def test_change_me_n_est_pas_repris(db, settings):
+    """« CHANGE_ME » faisait paraitre le module regle alors qu'il refusait
+    tout. Une cle veritable est engendree a sa place."""
+    settings.ORION_HA_SECRET = 'CHANGE_ME'
+    OrionHASettings.objects.all().delete()
+    cle = OrionHASettings.get_solo().cle_grappe
+    assert cle and cle != 'CHANGE_ME'
+    assert len(cle) >= 40
+
+
+def test_la_cle_abregee_ne_divulgue_pas_la_cle(db):
+    reglages = OrionHASettings.get_solo()
+    abregee = reglages.cle_abregee
+    assert abregee != reglages.cle_grappe
+    assert reglages.cle_grappe not in abregee
+    assert len(abregee) < 20
+
+
+def test_regenerer_la_cle_la_change(db):
+    reglages = OrionHASettings.get_solo()
+    ancienne = reglages.cle_grappe
+    nouvelle = reglages.regenerer_cle()
+    assert nouvelle != ancienne
+    assert reglages.cle_grappe_posee_le is not None
+
+
+def test_public_health_view_no_auth(client, db):
     response = client.get('/ha/public-health/')
     assert response.status_code == 200
     data = response.json()
@@ -1130,9 +1226,16 @@ def dns_resolvable(monkeypatch):
 
 
 @pytest.fixture
-def secret_pose(settings):
-    settings.ORION_HA_SECRET = 'secret-partage-de-test'
-    return settings
+def secret_pose(db):
+    """Pose la cle de la grappe EN BASE, et non plus dans le `.env`.
+
+    C'est tout le changement : la cle est desormais une donnee de
+    l'application, lisible et modifiable depuis l'interface, repliquee vers
+    les autres serveurs. Elle ne demande plus de terminal ni de redemarrage.
+    """
+    reglages = OrionHASettings.get_solo()
+    reglages.poser_cle('secret-partage-de-test')
+    return reglages
 
 
 def _brancher_http(monkeypatch, par_chemin):
@@ -1244,6 +1347,26 @@ def test_le_secret_local_est_envoye_en_entete(
     assert prive[1]['headers']['X-Orion-HA-Secret'] == 'secret-partage-de-test'
 
 
+def test_une_cle_fournie_prime_sur_celle_de_ce_serveur(
+    db, monkeypatch, dns_resolvable, secret_pose,
+):
+    """LE CAS QUI COMPTE LE PLUS : LA PREMIERE LIAISON.
+
+    La cle vient d'etre collee depuis un jeton et n'est pas encore celle de ce
+    serveur. Sans le parametre `cle`, le diagnostic eprouvait la liaison avec
+    l'ANCIENNE cle et rapportait un echec d'authentification sur un jeton
+    parfaitement valide -- en accusant la machine d'en face.
+    """
+    appels = _brancher_http(monkeypatch, {
+        '/ha/public-health/': _FausseReponse(200, SANTE_PUBLIQUE),
+        '/ha/health/': _FausseReponse(200, SANTE_PRIVEE),
+    })
+    diagnose_node_connection('serveur2.exemple.fr', cle='cle-du-jeton-colle')
+
+    prive = [a for a in appels if '/ha/health/' in a[0]][0]
+    assert prive[1]['headers']['X-Orion-HA-Secret'] == 'cle-du-jeton-colle'
+
+
 # ── Les six causes, distinguées ──────────────────────────────────────────────
 
 def test_nom_qui_ne_resout_pas(db, monkeypatch):
@@ -1326,9 +1449,9 @@ def test_reponse_non_json_signale_un_autre_service(db, monkeypatch, dns_resolvab
     assert 'JSON' in etape['detail']
 
 
-# ── Secret partagé ───────────────────────────────────────────────────────────
+# ── Cle de la grappe ────────────────────────────────────────────────────────
 
-def test_secret_different_est_nomme_precisement(
+def test_cle_refusee_est_nommee_precisement(
     db, monkeypatch, dns_resolvable, secret_pose,
 ):
     _brancher_http(monkeypatch, {
@@ -1336,24 +1459,27 @@ def test_secret_different_est_nomme_precisement(
         '/ha/health/': _FausseReponse(403),
     })
     resultat = diagnose_node_connection('serveur2.exemple.fr')
-    etape = _etape(resultat, 'Secret partagé')
+    etape = _etape(resultat, 'Clé de la grappe')
     assert etape['ok'] is False
-    assert 'ORION_HA_SECRET' in etape['remedy']
-    # L'identité reste exploitable : le raccordement demeure possible.
+    # Le remede renvoie vers la page, et non plus vers un fichier .env a
+    # editer par un terminal.
+    assert 'jeton' in etape['remedy']
+    assert '.env' not in etape['remedy']
+    # L'identite reste exploitable : la liaison demeure possible.
     assert resultat['identity_ok'] is True
     assert resultat['ok'] is False
 
 
-def test_secret_local_absent_est_signale_cote_local(
-    db, monkeypatch, dns_resolvable, settings,
-):
-    settings.ORION_HA_SECRET = 'CHANGE_ME'
+def test_cle_vide_fournie_est_signalee(db, monkeypatch, dns_resolvable):
     _brancher_http(monkeypatch, {
         '/ha/public-health/': _FausseReponse(200, SANTE_PUBLIQUE),
     })
-    etape = _etape(diagnose_node_connection('serveur2.exemple.fr'), 'Secret partagé')
+    etape = _etape(
+        diagnose_node_connection('serveur2.exemple.fr', cle=''),
+        'Clé de la grappe',
+    )
     assert etape['ok'] is False
-    assert 'MÊME valeur' in etape['remedy']
+    assert 'jeton' in etape['remedy']
 
 
 # ── Identité ─────────────────────────────────────────────────────────────────
@@ -1372,6 +1498,9 @@ def test_identifiant_deja_pris_est_refuse(
     assert etape['ok'] is False
     assert resultat['identity_ok'] is False
     assert secondary_1.name in etape['detail']
+    # Le remede designe la page, non un .env : une machine clonee se renomme
+    # depuis l'interface.
+    assert 'clonée' in etape['remedy']
 
 
 def test_tester_un_serveur_deja_enregistre_ne_signale_pas_son_propre_id(
@@ -1387,16 +1516,23 @@ def test_tester_un_serveur_deja_enregistre_ne_signale_pas_son_propre_id(
     assert resultat['identity_ok'] is True
 
 
-def test_serveur_sans_identifiant_renvoie_vers_orion_node_id(
+def test_serveur_sans_identifiant_renvoie_vers_sa_page(
     db, monkeypatch, dns_resolvable, secret_pose,
 ):
+    """Le remede ne renvoie plus vers un fichier .env a editer.
+
+    L'identifiant est engendre tout seul au premier affichage de la page
+    « Cle de liaison » : un serveur qui n'en a pas est reste sur une version
+    anterieure, et c'est cela qu'il faut dire.
+    """
     _brancher_http(monkeypatch, {
         '/ha/public-health/': _FausseReponse(200, {'status': 'healthy', 'role': 'secondary'}),
         '/ha/health/': _FausseReponse(200, SANTE_PRIVEE),
     })
     etape = _etape(diagnose_node_connection('serveur2.exemple.fr'), 'Identité du serveur')
     assert etape['ok'] is False
-    assert 'ORION_NODE_ID' in etape['remedy']
+    assert 'Clé de liaison' in etape['remedy']
+    assert 'ORION_NODE_ID' not in etape['remedy']
 
 
 # ── État de la base ──────────────────────────────────────────────────────────
@@ -1436,7 +1572,7 @@ def test_prochain_rang_suit_le_dernier(primary_node, secondary_1, secondary_2):
     assert prochain_rang_libre() == 4
 
 
-# ── Vues de raccordement ─────────────────────────────────────────────────────
+# ── Vues de liaison ─────────────────────────────────────────────────────────
 
 @pytest.fixture
 def entreprise(db):
@@ -1445,526 +1581,6 @@ def entreprise(db):
     inopérants : ils affirmaient un 200 et recevaient une redirection."""
     from apps.core.models import Company
     return Company.objects.create(name='Entreprise de test')
-
-
-def test_page_de_raccordement_accessible(client, superuser, entreprise):
-    client.force_login(superuser)
-    reponse = client.get('/orion-admin/ha/nodes/connecter/')
-    assert reponse.status_code == 200
-    assert 'Raccorder' in reponse.content.decode()
-
-
-def test_page_des_serveurs_propose_le_raccordement(
-    client, superuser, entreprise, primary_node,
-):
-    client.force_login(superuser)
-    corps = client.get('/orion-admin/ha/nodes/').content.decode()
-    assert '/orion-admin/ha/nodes/connecter/' in corps
-
-
-def test_test_de_liaison_ne_cree_aucun_serveur(
-    client, superuser, entreprise, monkeypatch, dns_resolvable, secret_pose,
-):
-    _brancher_http(monkeypatch, {
-        '/ha/public-health/': _FausseReponse(200, SANTE_PUBLIQUE),
-        '/ha/health/': _FausseReponse(200, SANTE_PRIVEE),
-    })
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/nodes/connecter/', {
-        'action': 'test',
-        'base_url': 'serveur2.exemple.fr',
-        'name': 'Serveur 2',
-        'priority': 2,
-    })
-    assert reponse.status_code == 200
-    assert OrionHANode.objects.count() == 0
-    assert 'orion-secondary-9' in reponse.content.decode()
-
-
-def test_raccordement_cree_le_serveur_avec_l_identifiant_distant(
-    client, superuser, entreprise, monkeypatch, dns_resolvable, secret_pose,
-):
-    _brancher_http(monkeypatch, {
-        '/ha/public-health/': _FausseReponse(200, SANTE_PUBLIQUE),
-        '/ha/health/': _FausseReponse(200, SANTE_PRIVEE),
-    })
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/nodes/connecter/', {
-        'action': 'connect',
-        'base_url': 'serveur2.exemple.fr',
-        'name': 'Serveur 2',
-        'priority': 2,
-        'is_failover_target': 'on',
-        'allow_auto_failover': 'on',
-    })
-    assert reponse.status_code == 302
-
-    node = OrionHANode.objects.get()
-    assert node.node_id == 'orion-secondary-9'
-    assert node.name == 'Serveur 2'
-    assert node.base_url == 'https://serveur2.exemple.fr'
-    assert node.role == 'secondary'
-    assert node.priority == 2
-    assert node.is_current_active is False
-    assert node.is_failover_target is True
-    # Le bilan de santé obtenu pendant le test est repris : pas de serveur
-    # tout neuf affiché « inconnu » alors qu'on vient de le joindre.
-    assert node.replication_lag_seconds == 2
-    assert node.healthy_since is not None
-
-
-def test_raccordement_refuse_si_l_identite_est_douteuse(
-    client, superuser, entreprise, monkeypatch, dns_resolvable, secret_pose,
-):
-    _brancher_http(monkeypatch, {
-        '/ha/public-health/': _FausseReponse(400),
-    })
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/nodes/connecter/', {
-        'action': 'connect',
-        'base_url': 'serveur2.exemple.fr',
-        'name': 'Serveur 2',
-        'priority': 2,
-    })
-    assert reponse.status_code == 200
-    assert OrionHANode.objects.count() == 0
-    assert 'ORION_NODE_DOMAIN' in reponse.content.decode()
-
-
-def test_test_depuis_la_fiche_d_un_serveur(
-    client, superuser, entreprise, secondary_1, monkeypatch, dns_resolvable, secret_pose,
-):
-    secondary_1.base_url = 'https://serveur2.exemple.fr'
-    secondary_1.save()
-    _brancher_http(monkeypatch, {
-        '/ha/public-health/': _FausseReponse(200, {**SANTE_PUBLIQUE, 'node_id': secondary_1.node_id}),
-        '/ha/health/': _FausseReponse(200, SANTE_PRIVEE),
-    })
-    client.force_login(superuser)
-    reponse = client.post(f'/orion-admin/ha/nodes/{secondary_1.pk}/', {'action': 'test'})
-
-    assert reponse.status_code == 200
-    assert 'Secret partagé' in reponse.content.decode()
-    # Un test ne modifie rien.
-    secondary_1.refresh_from_db()
-    assert secondary_1.base_url == 'https://serveur2.exemple.fr'
-
-
-# ── Grappe par convention de nommage ────────────────────────────────────────
-# « serveur2.exemple.fr » EST le serveur de rang 2 : adresse et rang se
-# déduisent l'un de l'autre et ne peuvent plus se contredire.
-
-from apps.high_availability.cluster import (
-    adresse_de_ce_serveur,
-    adresse_du_rang,
-    explorer_grappe,
-    hote_du_rang,
-    raccorder_grappe,
-    verifier_reciprocite,
-)
-
-
-@pytest.fixture
-def grappe(ha_settings):
-    ha_settings.cluster_base_domain = 'exemple.fr'
-    ha_settings.node_name_pattern = 'serveur{n}'
-    ha_settings.cluster_max_nodes = 3
-    ha_settings.cluster_use_https = True
-    ha_settings.save()
-    return ha_settings
-
-
-# ── Déduction des adresses ───────────────────────────────────────────────────
-
-def test_hote_deduit_du_rang(grappe):
-    assert hote_du_rang(grappe, 1) == 'serveur1.exemple.fr'
-    assert hote_du_rang(grappe, 2) == 'serveur2.exemple.fr'
-    assert adresse_du_rang(grappe, 2) == 'https://serveur2.exemple.fr'
-
-
-def test_schema_http_pour_une_grappe_locale(grappe):
-    grappe.cluster_use_https = False
-    grappe.save()
-    assert adresse_du_rang(grappe, 2) == 'http://serveur2.exemple.fr'
-
-
-def test_motif_personnalise(grappe):
-    grappe.node_name_pattern = 'orion-n{n}'
-    grappe.save()
-    assert hote_du_rang(grappe, 3) == 'orion-n3.exemple.fr'
-
-
-def test_aucune_adresse_sans_domaine(ha_settings):
-    assert hote_du_rang(ha_settings, 1) == ''
-    assert adresse_du_rang(ha_settings, 1) == ''
-
-
-def test_motif_sans_marqueur_ne_produit_rien(grappe):
-    """Sans {n}, tous les rangs donneraient le même hôte."""
-    grappe.node_name_pattern = 'serveur'
-    grappe.save()
-    assert hote_du_rang(grappe, 2) == ''
-
-
-def test_adresse_de_ce_serveur_suit_son_rang(grappe, settings):
-    settings.ORION_NODE_PRIORITY = 2
-    assert adresse_de_ce_serveur(grappe) == 'https://serveur2.exemple.fr'
-
-
-# ── Validation réciproque ────────────────────────────────────────────────────
-
-def _brancher_post(monkeypatch, reponse):
-    appels = []
-
-    def faux_post(url, **kwargs):
-        appels.append((url, kwargs))
-        if isinstance(reponse, Exception):
-            raise reponse
-        return reponse
-
-    monkeypatch.setattr('apps.high_availability.cluster.requests.post', faux_post)
-    return appels
-
-
-def test_reciprocite_validee(db, monkeypatch, secret_pose):
-    appels = _brancher_post(monkeypatch, _FausseReponse(200, {
-        'source_reachable': True, 'secret_match': True,
-        'source_node_id': 'serveur1', 'detail': 'Liaison vérifiée dans les deux sens.',
-    }))
-    r = verifier_reciprocite('https://serveur2.exemple.fr', 'https://serveur1.exemple.fr')
-
-    assert r['ok'] is True
-    assert r['source_node_id'] == 'serveur1'
-    assert appels[0][0] == 'https://serveur2.exemple.fr/ha/join-check/'
-    assert appels[0][1]['data']['source_url'] == 'https://serveur1.exemple.fr'
-
-
-def test_liaison_a_sens_unique_est_refusee(db, monkeypatch, secret_pose):
-    """Le défaut que rien ne détectait : A joint B, mais B ne joint pas A."""
-    _brancher_post(monkeypatch, _FausseReponse(200, {
-        'source_reachable': False, 'secret_match': False, 'source_node_id': '',
-        'detail': 'Serveur source injoignable depuis ici : timeout',
-    }))
-    r = verifier_reciprocite('https://serveur2.exemple.fr', 'https://serveur1.exemple.fr')
-    assert r['ok'] is False
-    assert 'injoignable' in r['detail']
-
-
-def test_secret_different_vu_depuis_le_candidat(db, monkeypatch, secret_pose):
-    _brancher_post(monkeypatch, _FausseReponse(200, {
-        'source_reachable': True, 'secret_match': False, 'source_node_id': '',
-        'detail': 'Le serveur source refuse notre secret',
-    }))
-    r = verifier_reciprocite('https://serveur2.exemple.fr', 'https://serveur1.exemple.fr')
-    assert r['ok'] is False
-    assert 'secret' in r['detail'].lower()
-
-
-def test_candidat_trop_ancien_est_distingue(db, monkeypatch, secret_pose):
-    """404 sur le point de validation : version antérieure, pas panne de liaison."""
-    _brancher_post(monkeypatch, _FausseReponse(404))
-    r = verifier_reciprocite('https://serveur2.exemple.fr', 'https://serveur1.exemple.fr')
-    assert r['ok'] is False
-    assert r['supported'] is False
-    assert 'antérieure' in r['detail']
-
-
-def test_reciprocite_impossible_sans_adresse_source(db, secret_pose):
-    r = verifier_reciprocite('https://serveur2.exemple.fr', '')
-    assert r['ok'] is False
-    assert 'convention' in r['detail']
-
-
-def test_reciprocite_impossible_sans_secret_local(db, settings):
-    settings.ORION_HA_SECRET = 'CHANGE_ME'
-    r = verifier_reciprocite('https://serveur2.exemple.fr', 'https://serveur1.exemple.fr')
-    assert r['ok'] is False
-    assert 'secret' in r['detail'].lower()
-
-
-# ── Exploration de la grappe ─────────────────────────────────────────────────
-
-def _grappe_branchee(monkeypatch, presents, secret_pose=True):
-    """Branche le réseau pour que seuls les rangs de `presents` répondent.
-
-    `presents` associe un rang à son node_id.
-    """
-    par_hote = {f'serveur{r}.exemple.fr': nid for r, nid in presents.items()}
-
-    def faux_get(url, **kwargs):
-        for hote, nid in par_hote.items():
-            if hote in url:
-                if '/ha/public-health/' in url:
-                    return _FausseReponse(200, {
-                        'status': 'healthy', 'node_id': nid, 'role': 'secondary',
-                    })
-                return _FausseReponse(200, {
-                    'status': 'healthy', 'node_id': nid, 'role': 'secondary',
-                    'database': 'ok', 'database_role': 'replica',
-                    'read_only': True, 'replication_lag_seconds': 1,
-                })
-        raise requests.exceptions.ConnectionError('refused')
-
-    def faux_post(url, **kwargs):
-        return _FausseReponse(200, {
-            'source_reachable': True, 'secret_match': True,
-            'source_node_id': 'serveur1', 'detail': 'ok',
-        })
-
-    monkeypatch.setattr('apps.high_availability.connection.requests.get', faux_get)
-    monkeypatch.setattr('apps.high_availability.cluster.requests.post', faux_post)
-    monkeypatch.setattr(
-        'apps.high_availability.connection.socket.getaddrinfo',
-        lambda *a, **k: [('AF_INET', None, None, '', ('203.0.113.1', 0))],
-    )
-
-
-def test_exploration_ne_signale_pas_les_rangs_vides(
-    db, monkeypatch, grappe, secret_pose,
-):
-    """Un rang non pourvu est normal, pas un défaut à corriger."""
-    _grappe_branchee(monkeypatch, {2: 'serveur2'})
-    res = explorer_grappe(grappe)
-
-    par_rang = {l['rang']: l for l in res['rangs']}
-    assert par_rang[1]['present'] is False
-    assert par_rang[2]['present'] is True
-    assert par_rang[3]['present'] is False
-    assert OrionHANode.objects.count() == 0  # l'exploration ne modifie rien
-
-
-def test_exploration_reconnait_ce_serveur(
-    db, monkeypatch, grappe, secret_pose, settings,
-):
-    settings.ORION_NODE_ID = 'serveur1'
-    settings.ORION_NODE_PRIORITY = 1
-    _grappe_branchee(monkeypatch, {1: 'serveur1', 2: 'serveur2'})
-    res = explorer_grappe(grappe)
-
-    par_rang = {l['rang']: l for l in res['rangs']}
-    assert par_rang[1]['est_ce_serveur'] is True
-    # Se valider soi-même en réciprocité n'aurait aucun sens.
-    assert par_rang[1]['reciprocite'] is None
-    assert par_rang[1]['raccordable'] is True
-    assert par_rang[2]['est_ce_serveur'] is False
-    assert par_rang[2]['reciprocite']['ok'] is True
-
-
-# ── Raccordement ─────────────────────────────────────────────────────────────
-
-def test_raccordement_pose_rang_et_adresse_depuis_la_convention(
-    db, monkeypatch, grappe, secret_pose, settings,
-):
-    settings.ORION_NODE_ID = 'serveur1'
-    settings.ORION_NODE_PRIORITY = 1
-    _grappe_branchee(monkeypatch, {1: 'serveur1', 2: 'serveur2', 3: 'serveur3'})
-
-    res = raccorder_grappe(explorer_grappe(grappe), grappe)
-    assert len(res['poses']) == 3
-
-    n2 = OrionHANode.objects.get(node_id='serveur2')
-    assert n2.priority == 2
-    assert n2.base_url == 'https://serveur2.exemple.fr'
-    assert n2.role == 'secondary'
-    assert n2.is_failover_target is True
-
-    n1 = OrionHANode.objects.get(node_id='serveur1')
-    assert n1.priority == 1
-    assert n1.role == 'primary'
-    # Aucun actif n'existait : le serveur courant prend la main.
-    assert n1.is_current_active is True
-
-
-def test_raccordement_ne_deplace_pas_la_main(
-    db, monkeypatch, grappe, secret_pose, settings, primary_node,
-):
-    """Une exploration ne doit jamais basculer le cluster."""
-    settings.ORION_NODE_ID = 'serveur2'
-    settings.ORION_NODE_PRIORITY = 2
-    _grappe_branchee(monkeypatch, {2: 'serveur2'})
-
-    raccorder_grappe(explorer_grappe(grappe), grappe)
-
-    primary_node.refresh_from_db()
-    assert primary_node.is_current_active is True
-    assert OrionHANode.objects.get(node_id='serveur2').is_current_active is False
-
-
-def test_raccordement_est_idempotent(db, monkeypatch, grappe, secret_pose, settings):
-    settings.ORION_NODE_ID = 'serveur1'
-    _grappe_branchee(monkeypatch, {1: 'serveur1', 2: 'serveur2'})
-
-    raccorder_grappe(explorer_grappe(grappe), grappe)
-    raccorder_grappe(explorer_grappe(grappe), grappe)
-    assert OrionHANode.objects.count() == 2
-
-
-def test_raccordement_conserve_le_nom_choisi(db, monkeypatch, grappe, secret_pose, settings):
-    """Une nouvelle exploration ne doit pas effacer le nom donné par l'exploitant."""
-    settings.ORION_NODE_ID = 'serveur1'
-    _grappe_branchee(monkeypatch, {2: 'serveur2'})
-    raccorder_grappe(explorer_grappe(grappe), grappe)
-
-    node = OrionHANode.objects.get(node_id='serveur2')
-    node.name = 'Secours Lille'
-    node.save()
-
-    raccorder_grappe(explorer_grappe(grappe), grappe)
-    node.refresh_from_db()
-    assert node.name == 'Secours Lille'
-    assert node.base_url == 'https://serveur2.exemple.fr'
-
-
-def test_raccordement_ecarte_une_liaison_a_sens_unique(
-    db, monkeypatch, grappe, secret_pose, settings,
-):
-    settings.ORION_NODE_ID = 'serveur1'
-    _grappe_branchee(monkeypatch, {2: 'serveur2'})
-    monkeypatch.setattr(
-        'apps.high_availability.cluster.requests.post',
-        lambda url, **k: _FausseReponse(200, {
-            'source_reachable': False, 'secret_match': False,
-            'source_node_id': '', 'detail': 'Serveur source injoignable depuis ici',
-        }),
-    )
-    res = raccorder_grappe(explorer_grappe(grappe), grappe)
-
-    assert res['poses'] == []
-    assert len(res['ignores']) == 1
-    assert OrionHANode.objects.count() == 0
-
-
-# ── Point d'entrée /ha/join-check/ ───────────────────────────────────────────
-
-def test_join_check_exige_le_secret(client, db, secret_pose):
-    reponse = client.post('/ha/join-check/', {'source_url': 'https://serveur1.exemple.fr'})
-    assert reponse.status_code == 403
-
-
-def test_join_check_refuse_les_requetes_get(client, db, secret_pose):
-    reponse = client.get('/ha/join-check/', HTTP_X_ORION_HA_SECRET='secret-partage-de-test')
-    assert reponse.status_code == 405
-
-
-def test_join_check_refuse_une_adresse_illisible(client, db, secret_pose):
-    reponse = client.post(
-        '/ha/join-check/', {'source_url': 'pas-une-url://'},
-        HTTP_X_ORION_HA_SECRET='secret-partage-de-test',
-    )
-    assert reponse.status_code == 400
-
-
-def test_join_check_sonde_le_source_et_rapporte(client, db, monkeypatch, secret_pose):
-    appels = []
-
-    def faux_get(url, **kwargs):
-        appels.append((url, kwargs))
-        return _FausseReponse(200, {'node_id': 'serveur1', 'status': 'healthy'})
-
-    monkeypatch.setattr('apps.high_availability.health.requests.get', faux_get)
-    reponse = client.post(
-        '/ha/join-check/', {'source_url': 'https://serveur1.exemple.fr/un/chemin'},
-        HTTP_X_ORION_HA_SECRET='secret-partage-de-test',
-    )
-
-    assert reponse.status_code == 200
-    donnees = reponse.json()
-    assert donnees['source_reachable'] is True
-    assert donnees['secret_match'] is True
-    assert donnees['source_node_id'] == 'serveur1'
-    # Seul /ha/health/ est construit sur l'hote fourni : le chemin est ecarte.
-    assert appels[0][0] == 'https://serveur1.exemple.fr/ha/health/'
-    assert appels[0][1]['headers']['X-Orion-HA-Secret'] == 'secret-partage-de-test'
-
-
-def test_join_check_signale_un_secret_different(client, db, monkeypatch, secret_pose):
-    monkeypatch.setattr(
-        'apps.high_availability.health.requests.get',
-        lambda url, **k: _FausseReponse(403),
-    )
-    reponse = client.post(
-        '/ha/join-check/', {'source_url': 'https://serveur1.exemple.fr'},
-        HTTP_X_ORION_HA_SECRET='secret-partage-de-test',
-    )
-    donnees = reponse.json()
-    assert donnees['source_reachable'] is True
-    assert donnees['secret_match'] is False
-    assert 'ORION_HA_SECRET' in donnees['detail']
-
-
-def test_join_check_signale_un_source_injoignable(client, db, monkeypatch, secret_pose):
-    monkeypatch.setattr(
-        'apps.high_availability.health.requests.get',
-        lambda url, **k: (_ for _ in ()).throw(
-            requests.exceptions.ConnectionError('refused')
-        ),
-    )
-    reponse = client.post(
-        '/ha/join-check/', {'source_url': 'https://serveur1.exemple.fr'},
-        HTTP_X_ORION_HA_SECRET='secret-partage-de-test',
-    )
-    donnees = reponse.json()
-    assert donnees['source_reachable'] is False
-    assert 'injoignable' in donnees['detail']
-
-
-# ── Vue de la grappe ─────────────────────────────────────────────────────────
-
-def test_page_grappe_accessible(client, superuser, entreprise):
-    client.force_login(superuser)
-    reponse = client.get('/orion-admin/ha/grappe/')
-    assert reponse.status_code == 200
-    assert 'Relier les serveurs' in reponse.content.decode()
-
-
-def test_page_grappe_refuse_la_recherche_sans_domaine(
-    client, superuser, entreprise, ha_settings,
-):
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/grappe/', {'action': 'scan'}, follow=True)
-    assert 'domaine de la grappe' in reponse.content.decode()
-
-
-def test_page_grappe_enregistre_la_convention(client, superuser, entreprise, ha_settings):
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/grappe/', {
-        'action': 'save',
-        'cluster_base_domain': 'exemple.fr',
-        'node_name_pattern': 'serveur{n}',
-        'cluster_max_nodes': 4,
-        'cluster_use_https': 'on',
-    })
-    assert reponse.status_code == 302
-    ha_settings.refresh_from_db()
-    assert ha_settings.cluster_base_domain == 'exemple.fr'
-    assert ha_settings.cluster_max_nodes == 4
-
-
-def test_convention_refuse_un_motif_sans_marqueur(client, superuser, entreprise, ha_settings):
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/grappe/', {
-        'action': 'save',
-        'cluster_base_domain': 'exemple.fr',
-        'node_name_pattern': 'serveur',
-        'cluster_max_nodes': 4,
-    })
-    assert reponse.status_code == 200
-    assert '{n}' in reponse.content.decode()
-    ha_settings.refresh_from_db()
-    assert ha_settings.cluster_base_domain == ''
-
-
-def test_convention_refuse_un_domaine_avec_schema(client, superuser, entreprise, ha_settings):
-    client.force_login(superuser)
-    reponse = client.post('/orion-admin/ha/grappe/', {
-        'action': 'save',
-        'cluster_base_domain': 'https://exemple.fr',
-        'node_name_pattern': 'serveur{n}',
-        'cluster_max_nodes': 4,
-    })
-    assert reponse.status_code == 200
-    ha_settings.refresh_from_db()
-    assert ha_settings.cluster_base_domain == ''
 
 
 # ── Réseau privé entre sites ────────────────────────────────────────────────
@@ -1992,11 +1608,34 @@ from apps.high_availability.models import OrionHAReplicationStatus
 
 
 @pytest.fixture
-def mesh(grappe):
-    grappe.mesh_subnet = '10.10.0.0/24'
-    grappe.mesh_port = 51820
-    grappe.save()
-    return grappe
+def mesh(ha_settings):
+    """Reglages du reseau prive, sans convention de nommage.
+
+    La fixture dependait de `grappe`, qui posait un domaine et un motif
+    « serveur{n} ». Les noms d'hote viennent desormais de l'adresse
+    enregistree de chaque serveur : deux serveurs peuvent enfin vivre sur deux
+    domaines sans rapport.
+    """
+    ha_settings.mesh_subnet = '10.10.0.0/24'
+    ha_settings.mesh_port = 51820
+    ha_settings.save()
+    return ha_settings
+
+
+@pytest.fixture
+def ce_serveur(db):
+    """Fait de `primary_node` l'identite de CETTE machine.
+
+    Les pairs attendus sont desormais ecartes par IDENTIFIANT et non par rang
+    -- deux serveurs peuvent porter le meme rang le temps qu'on demele une
+    installation clonee, et ce serveur-ci se retirait alors de ses propres
+    pairs attendus en meme temps que l'autre.
+    """
+    from apps.high_availability import identite
+
+    identite.renommer('orion-primary')
+    identite.poser_rang(1)
+    return identite.identite_locale()
 
 
 def test_adresse_deduite_du_rang(mesh):
@@ -2039,21 +1678,53 @@ def test_sous_reseau_absent_est_nomme(mesh):
         reseau(mesh)
 
 
-def test_entrees_hosts_deduites_des_noeuds(mesh, primary_node, secondary_1):
+def test_entrees_hosts_viennent_de_l_adresse_des_serveurs(
+    mesh, primary_node, secondary_1,
+):
+    """Les noms ne sont plus deduits d'un motif, mais lus sur chaque fiche.
+
+    Consequence voulue : les deux serveurs peuvent porter des domaines sans
+    aucun rapport, ce que « serveur{n}.domaine-commun » interdisait.
+    """
+    primary_node.base_url = 'https://siege.lille.example'
+    primary_node.save()
+    secondary_1.base_url = 'https://secours.marseille.autre-domaine.test'
+    secondary_1.save()
+
     entrees = dict((h, a) for a, h in entrees_hosts(mesh))
-    assert entrees['serveur1.exemple.fr'] == '10.10.0.1'
-    assert entrees['serveur2.exemple.fr'] == '10.10.0.2'
+    assert entrees['siege.lille.example'] == '10.10.0.1'
+    assert entrees['secours.marseille.autre-domaine.test'] == '10.10.0.2'
 
 
-def test_entrees_hosts_sans_noeud_explore_les_rangs(mesh):
-    """Avant tout raccordement, on prépare la résolution des rangs possibles."""
-    mesh.cluster_max_nodes = 2
-    mesh.save()
-    assert len(entrees_hosts(mesh)) == 2
+def test_un_serveur_sans_adresse_n_entre_pas_dans_hosts(
+    mesh, primary_node, secondary_1,
+):
+    """L'ANCIENNE VERSION FABRIQUAIT DES ENTREES POUR DES MACHINES ABSENTES.
+
+    Elle explorait les rangs 1 a N d'apres la convention et posait une ligne
+    par rang, existant ou non : /etc/hosts se remplissait de noms qui ne
+    resolvaient vers rien, et un diagnostic reseau y perdait son temps.
+    """
+    primary_node.base_url = 'https://serveur1.exemple.fr'
+    primary_node.save()
+    # secondary_1 reste sans adresse.
+    entrees = entrees_hosts(mesh)
+    assert [h for _a, h in entrees] == ['serveur1.exemple.fr']
 
 
-def test_config_locale_suit_le_rang_de_ce_serveur(mesh, settings):
-    settings.ORION_NODE_PRIORITY = 2
+def test_config_locale_suit_l_identite_de_ce_serveur(mesh, secondary_1):
+    """Le rang vient du fichier d'identite local, non de ORION_NODE_PRIORITY.
+
+    C'est ce qui rend le rang modifiable depuis l'interface : il vivait dans
+    le `.env`, donc inaccessible a toute page.
+    """
+    from apps.high_availability import identite
+
+    identite.renommer(secondary_1.node_id)
+    identite.poser_rang(2)
+    secondary_1.base_url = 'https://serveur2.exemple.fr'
+    secondary_1.save()
+
     cfg = config_locale(mesh)
     assert cfg['ORION_MESH_ADDRESS'] == '10.10.0.2'
     assert cfg['ORION_MESH_PREFIX'] == '24'
@@ -2063,17 +1734,54 @@ def test_config_locale_suit_le_rang_de_ce_serveur(mesh, settings):
     assert cfg['ORION_MESH_HOST'] == 'serveur2.exemple.fr'
 
 
-def test_pairs_attendus_excluent_ce_serveur(mesh, settings, primary_node, secondary_1):
-    settings.ORION_NODE_PRIORITY = 1
+def test_config_locale_sans_fiche_ne_leve_pas(mesh):
+    """Le reseau prive s'initialise AVANT que les liaisons existent.
+
+    Une installation neuve n'a pas encore de fiche : l'hote absent est rendu
+    par une chaine vide, et non par une erreur qui bloquerait l'initialisation.
+    """
+    cfg = config_locale(mesh)
+    assert cfg['ORION_MESH_HOST'] == ''
+    assert cfg['ORION_MESH_ADDRESS'] == '10.10.0.1'
+
+
+def test_pairs_attendus_excluent_ce_serveur(mesh, ce_serveur, primary_node, secondary_1):
     pairs = pairs_attendus(mesh)
     assert [p['rang'] for p in pairs] == [2]
     assert pairs[0]['adresse'] == '10.10.0.2'
 
 
-def test_pairs_attendus_excluent_un_serveur_desactive(
-    mesh, settings, primary_node, secondary_1, secondary_2,
+def test_pairs_attendus_ecartent_par_identifiant_et_non_par_rang(
+    mesh, ce_serveur, primary_node, secondary_1,
 ):
-    settings.ORION_NODE_PRIORITY = 1
+    """REGRESSION : UNE LIAISON MANQUANTE QUE RIEN N'AFFICHAIT.
+
+    L'exclusion se faisait par RANG. Deux serveurs partageant le meme rang --
+    ce qui arrive le temps de demeler une installation clonee -- faisaient
+    donc que ce serveur-ci se retirait de ses propres pairs attendus en meme
+    temps que l'autre. Le tableau des pairs n'affichait alors meme pas la
+    liaison qui manquait.
+    """
+    secondary_1.priority = 1
+    secondary_1.save()
+    assert [p['node_id'] for p in pairs_attendus(mesh)] == [secondary_1.node_id]
+
+
+def test_pairs_attendus_portent_la_cle_echangee(mesh, ce_serveur, primary_node, secondary_1):
+    """La cle vient de la liaison, non d'une saisie : le tableau peut donc
+    distinguer « pas encore echangee » de « echangee mais sans reponse »."""
+    secondary_1.cle_wireguard = 'A' * 43 + '='
+    secondary_1.endpoint_wireguard = 'serveur2.exemple.fr:51820'
+    secondary_1.save()
+
+    pair = pairs_attendus(mesh)[0]
+    assert pair['cle_wireguard'] == 'A' * 43 + '='
+    assert pair['endpoint_wireguard'] == 'serveur2.exemple.fr:51820'
+
+
+def test_pairs_attendus_excluent_un_serveur_desactive(
+    mesh, ce_serveur, primary_node, secondary_1, secondary_2,
+):
     secondary_2.is_enabled = False
     secondary_2.save()
     assert [p['rang'] for p in pairs_attendus(mesh)] == [2]
@@ -2366,8 +2074,20 @@ from io import StringIO
 from django.core.management import call_command
 
 
-def test_commande_mesh_config_affiche_les_cles(mesh, settings):
-    settings.ORION_NODE_PRIORITY = 2
+def test_commande_mesh_config_affiche_les_cles(mesh, secondary_1):
+    """L'hôte vient de la fiche du serveur, non d'un motif de nommage.
+
+    Conséquence : la commande doit trouver la fiche de CETTE machine. Sans
+    elle, l'hôte est vide — et ce n'est pas une erreur, puisque le réseau
+    privé s'initialise avant que les liaisons existent.
+    """
+    from apps.high_availability import identite
+
+    identite.renommer(secondary_1.node_id)
+    identite.poser_rang(2)
+    secondary_1.base_url = 'https://serveur2.exemple.fr'
+    secondary_1.save()
+
     sortie = StringIO()
     call_command('ha_mesh_config', stdout=sortie)
     texte = sortie.getvalue()
@@ -2383,6 +2103,11 @@ def test_commande_mesh_config_affiche_les_cles(mesh, settings):
 
 
 def test_commande_mesh_config_hosts(mesh, primary_node, secondary_1):
+    primary_node.base_url = 'https://serveur1.exemple.fr'
+    primary_node.save()
+    secondary_1.base_url = 'https://serveur2.exemple.fr'
+    secondary_1.save()
+
     sortie = StringIO()
     call_command('ha_mesh_config', '--hosts', stdout=sortie)
     lignes = sortie.getvalue().strip().splitlines()

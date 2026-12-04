@@ -29,7 +29,7 @@ CLE_PUBLIQUE = f'/etc/wireguard/{IFACE}.pub'
 DELAI_SECONDES = 120
 
 
-def _chemin_script():
+def _chemin_script(nom='orion-mesh.sh'):
     """Premier chemin existant : la copie déployée, puis celle du dépôt.
 
     La page et le script viennent du MÊME dépôt mais arrivent par deux chemins
@@ -45,9 +45,14 @@ def _chemin_script():
     """
     depot = os.path.join(
         str(settings.BASE_DIR), 'deployment', 'proxmox-appliance', 'scripts',
-        'orion-mesh.sh',
+        nom,
     )
-    for chemin in (SCRIPT_DEPLOYE, depot):
+    # Assemblé à la barre oblique, et NON par os.path.join : sous Windows,
+    # join produit « /opt/orion/scripts\orion-mesh.sh » — un chemin que la
+    # machine cible, qui est une Debian, ne connaît pas. Le défaut ne se voit
+    # pas en production, où le séparateur est le bon ; il ne se voit qu'ici,
+    # et c'est précisément pourquoi il faut l'écrire explicitement.
+    for chemin in (f'/opt/orion/scripts/{nom}', depot):
         if os.path.exists(chemin):
             return chemin
     return ''
@@ -61,14 +66,21 @@ def _prefixe_sudo():
     return ['sudo', '-n']
 
 
-def _executer(*arguments, delai=DELAI_SECONDES):
-    """Lance orion-mesh.sh et retourne (succès, sortie lisible)."""
-    chemin = _chemin_script()
+def _executer(*arguments, delai=DELAI_SECONDES, script='orion-mesh.sh',
+              entree=None):
+    """Lance un script d'exploitation et retourne (succès, sortie lisible).
+
+    `entree` est écrite sur l'entrée standard du script. Elle existe pour la
+    configuration nginx de répartition, qui tient sur plusieurs lignes : la
+    passer en argument de ligne de commande l'exposerait dans la table des
+    processus et buterait sur la longueur maximale d'une commande.
+    """
+    chemin = _chemin_script(script)
     if not chemin:
         return False, (
-            "Le script du réseau privé est introuvable, ni dans "
-            f'{SCRIPT_DEPLOYE} ni dans le dépôt. Ce serveur ne semble pas être '
-            'une appliance Orion.'
+            f'Le script {script} est introuvable, ni dans /opt/orion/scripts '
+            'ni dans le dépôt. Ce serveur ne semble pas être une appliance '
+            'Orion.'
         )
 
     # Lancé PAR bash, et non exécuté directement : ni le bit exécutable ni la
@@ -80,6 +92,7 @@ def _executer(*arguments, delai=DELAI_SECONDES):
     try:
         proc = subprocess.run(
             commande, capture_output=True, text=True, timeout=delai,
+            input=entree,
         )
     except FileNotFoundError:
         return False, (
@@ -175,11 +188,13 @@ def contexte_local(settings_obj=None):
     except MeshConfigError as exc:
         cfg, erreur = {}, str(exc)
 
+    from apps.high_availability import identite
+
     return {
         'config': cfg,
         'erreur': erreur,
         'cle_publique': cle_publique_locale(),
-        'node_id': getattr(settings, 'ORION_NODE_ID', ''),
+        'node_id': identite.identifiant_local(),
     }
 
 
@@ -210,3 +225,29 @@ def cle_media():
 
 def accepter_cle_media(rang, cle_publique):
     return _executer('trust', str(int(rang)), cle_publique.strip())
+
+
+def executer_repartition(config):
+    """Pose le bloc nginx de répartition sur CE serveur, et recharge nginx.
+
+    La configuration passe par l'entrée standard, jamais par un argument : un
+    bloc nginx tient sur des dizaines de lignes, et l'écrire dans une ligne de
+    commande l'exposerait dans la table des processus en plus de buter sur la
+    longueur maximale admise.
+
+    Le script valide la configuration avant de recharger. C'est le contrôle
+    qui compte : un bloc fautif accepté puis rechargé coupe le site, et la
+    page qui permettrait de le réparer avec lui.
+    """
+    return _executer('apply', script='orion-repartition.sh', entree=config)
+
+
+def etat_repartition():
+    """Ce que nginx porte réellement comme bloc de répartition.
+
+    Nécessaire parce que « enregistré dans Orion » et « posé sur nginx » sont
+    deux états différents, et que les confondre fait croire une répartition
+    active alors que le fichier n'a jamais été écrit — exactement le défaut
+    que le tableau des pairs WireGuard corrige pour le réseau privé.
+    """
+    return _executer('show', script='orion-repartition.sh', delai=20)

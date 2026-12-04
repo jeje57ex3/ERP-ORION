@@ -71,86 +71,230 @@ Les domaines de service (`ORION_LOGIN_DOMAIN`, `SIECLE_STORE_DOMAIN`…) doivent
 porter les **mêmes valeurs sur tous les serveurs** : après une bascule, c'est
 le serveur 2 qui répond pour `erp.exemple.fr`, et il doit l'accepter.
 
-### 3. Relier les serveurs par convention de nommage
+### 3. Relier les serveurs : une clé, un collage
 
-**Super Admin → Nœuds HA → Relier les serveurs.** La voie la plus courte :
-nommez vos serveurs par rang, et l'ERP les trouve seul.
+**Super Admin → Haute disponibilité → Clé de liaison.**
 
-```
-rang 1  →  serveur1.exemple.fr   (serveur principal)
-rang 2  →  serveur2.exemple.fr
-rang 3  →  serveur3.exemple.fr
-```
+Un seul geste. Sur le serveur déjà en place, copiez le **jeton de liaison** —
+une chaîne qui commence par `ORION1.` et porte à elle seule l'adresse,
+l'identifiant et la clé de la grappe. Sur le nouveau serveur, collez-la et
+cliquez **Rejoindre sa grappe**.
 
-Un seul réglage à saisir — le **domaine de la grappe** (`exemple.fr`) — et le
-motif de nommage, `serveur{n}` par défaut. Le rang n'est plus une donnée
-séparée : `serveur2.exemple.fr` **est** le serveur de rang 2. Adresse et rang
-ne peuvent donc plus se contredire, ce qui était possible en les saisissant
-séparément.
+C'est tout. Il n'y a rien à recopier d'autre, rien à poser dans un `.env`,
+aucun terminal.
 
-**Chercher les serveurs** explore les rangs 1 à N sans rien modifier. Un rang
-non pourvu n'est pas signalé comme un défaut : la grappe n'a pas besoin d'être
-complète.
+#### Ce que remplace ce mécanisme
 
-Décochez **Joindre les serveurs en HTTPS** pour une grappe de test en réseau
-local, sans certificat.
+Trois systèmes se superposaient auparavant pour faire la même chose :
 
-#### La validation croisée
+| Ancien mécanisme | Ce qu'il exigeait |
+|---|---|
+| Convention de nommage | nommer les machines `serveur1`, `serveur2`… sous un domaine commun, et explorer 8 rangs pour en trouver 2 |
+| `ORION_HA_SECRET` dans le `.env` | la même valeur sur chaque machine, par un terminal, suivie d'un redémarrage de `orion-backend` |
+| Échange de clés WireGuard | afficher sa clé sur une machine, la recopier sur l'autre, recommencer en sens inverse — n(n−1) copies |
 
-Chaque candidat est validé **dans les deux sens** avant d'entrer dans la
-grappe. Le serveur source le sonde, puis lui demande de sonder le source en
-retour (`/ha/join-check/`, protégé par le secret partagé).
+Trois conséquences disparaissent avec eux :
 
-Sans cette réciprocité, l'enregistrement ne prouve qu'un sens de la liaison —
-et le cas asymétrique est aussi courant que redoutable : le principal joint le
-secondaire, l'enregistre, l'affiche « sain », mais le secondaire ne peut pas
-joindre le principal. Règle de pare-feu unilatérale, tunnel sortant seul, DNS
-interne partiel, routage NAT. Rien ne le signale — jusqu'à la bascule, où le
-nouveau serveur actif se découvre incapable de surveiller l'ancien.
+- **Deux serveurs peuvent vivre sur deux domaines sans rapport.** La convention
+  supposait un domaine commun à toute la grappe.
+- **La clé est visible et modifiable depuis une page.** Sa valeur par défaut,
+  `CHANGE_ME`, faisait paraître le module réglé alors qu'il refusait chaque
+  appel — un état qu'aucun écran ne nommait.
+- **Les clés WireGuard s'échangent toutes seules.**
 
-Un serveur dont la liaison ne fonctionne que dans un sens est donc **écarté**,
-avec le motif exact. Un serveur d'une version antérieure, qui n'expose pas ce
-point, est distingué d'une panne de liaison et vous invite à le mettre à jour.
+#### La liaison est symétrique en un aller-retour
 
-**Raccorder les serveurs validés** refait la recherche avant d'enregistrer, puis
-pose pour chacun son adresse et son rang issus de la convention. L'opération
-est rejouable sans danger : elle remet les adresses et les rangs en accord avec
-le nommage, conserve les noms que vous avez choisis, et ne déplace **jamais**
-la main — le serveur courant ne devient actif que si aucun ne l'est.
+`/ha/liaison/` n'est pas une interrogation mais un **échange** : l'appelant y
+dépose sa carte d'identité et reçoit celle du serveur distant. Chacun
+enregistre l'autre, et les clés de réseau privé se croisent au passage.
 
-### 4. Raccorder un serveur à la main
+Cela ferme un défaut qui ne se découvrait qu'au pire moment. Auparavant, le
+principal joignait le secondaire, l'enregistrait, l'affichait « sain » — mais
+le secondaire, lui, ne pouvait pas joindre le principal : pare-feu unilatéral,
+tunnel sortant seul, DNS interne partiel, routage NAT. Rien ne le signalait
+jusqu'à la bascule, où le nouveau serveur actif se découvrait incapable de
+surveiller l'ancien.
 
-**Super Admin → Nœuds HA → Raccorder un serveur**. Trois champs suffisent :
-l'adresse du serveur (son sous-domaine), un nom d'affichage, et son rang de
-préséance.
+Désormais, **un échange qui n'aboutit pas dans les deux sens n'aboutit pas du
+tout**, et la fiche n'est pas écrite.
 
-L'**identifiant du nœud n'est pas à saisir** : il est relevé sur le serveur
-lui-même. C'est important, pas seulement commode. La protection en écriture
-compare `ORION_NODE_ID` du serveur au verrou de cluster ; un identifiant saisi
-à la main qui en diffère donne un serveur qui refuse toutes les écritures sans
-que rien n'explique pourquoi.
+Et comme la base est répliquée, un troisième serveur relié à n'importe lequel
+des deux reçoit du même coup la fiche et la clé de tous les autres.
 
-Le bouton **Tester la liaison** ne modifie rien et passe cinq contrôles :
+#### Les deux boutons, et lequel presser
+
+| Bouton | Depuis quelle machine | Ce qu'il fait |
+|---|---|---|
+| **Relier ce serveur** | celle qui est déjà en service | ajoute l'autre à SA grappe |
+| **Rejoindre sa grappe** | la machine neuve | adopte la clé du jeton et entre dans la grappe de l'autre |
+
+Les deux font le même travail, dans des sens opposés. Sur une machine neuve,
+**Rejoindre** est le bon choix : c'est l'unique moment où une clé de grappe se
+transporte à la main.
+
+Si la liaison échoue, la clé est **remise comme elle était**. Adopter la clé
+d'une grappe qu'on n'a pas réussi à joindre couperait ce serveur de celle à
+laquelle il appartenait, sans l'avoir relié à la nouvelle.
+
+#### Un serveur relié n'est pas un serveur en service
+
+Un serveur qu'on vient de relier arrive **en secours** : il ne reçoit aucun
+trafic et ne peut pas prendre la main. C'est voulu — relier une machine est un
+geste d'installation, et la mettre en service une décision qui ne se prend pas
+au même moment.
+
+L'ancien système raccordait d'emblée en cible de bascule : un serveur à peine
+installé, dont la réplication n'avait pas rattrapé son retard, devenait
+éligible à prendre la main.
+
+Vous décidez de son rôle dans **Répartition de charge** (voir plus bas).
+
+#### Éprouver avant de s'engager
+
+Le bouton **Tester** ne modifie rien et passe cinq contrôles :
 
 | Contrôle | Ce qu'il attrape |
 |---|---|
 | Résolution DNS | nom mal orthographié, enregistrement absent |
 | Joignabilité | service arrêté, pare-feu, 400 ALLOWED_HOSTS, 502, 530, certificat |
-| Secret partagé | `ORION_HA_SECRET` différent d'un serveur à l'autre |
-| Identité | identifiant absent, ou déjà pris par un autre serveur |
+| Clé de la grappe | jeton venant d'un autre serveur, ou clé régénérée depuis |
+| Identité | identifiant absent, ou déjà pris par une machine clonée |
 | État de la base | base injoignable, ou secondaire encore inscriptible |
 
 Chaque échec affiche la cause probable **et le remède**. C'est tout l'intérêt
 du test : six causes très différentes produisent sinon le même « le serveur ne
 répond pas », et les distinguer à la main coûte des heures.
 
-**Raccorder ce serveur** refait le test avant d'enregistrer — un résultat
-affiché depuis plusieurs minutes ne prouve plus rien. Seul l'échec du contrôle
-d'identité bloque l'enregistrement ; les autres défauts sont enregistrés comme
-avertissements, à traiter avant de compter sur ce serveur.
+Le test est **refait à l'enregistrement** : un résultat affiché depuis
+plusieurs minutes ne prouve plus rien, et un serveur peut être tombé
+entre-temps.
 
-La même épreuve est disponible depuis la fiche de chaque serveur déjà
-raccordé, par le bouton **Tester la liaison**.
+#### L'identité d'un serveur
+
+Chaque machine porte un identifiant propre, engendré tout seul au premier
+affichage de la page. Il vit dans un **fichier local** — `var/orion-node.json`
+— et non en base de données.
+
+Ce n'est pas un détail d'implémentation. Les serveurs d'une grappe partagent
+une base **répliquée** : une colonne y contiendrait le même identifiant
+partout, les deux serveurs se croiraient simultanément actifs ou simultanément
+passifs, et la protection anti-divergence ne saurait plus lequel a la main.
+
+Si `ORION_NODE_ID` figure encore dans votre `.env`, il est **repris tel quel**
+au premier démarrage de cette version. Un serveur en production garde donc
+l'identité que le verrou de grappe connaît déjà. Il n'y a rien à faire, et le
+`.env` peut ensuite être oublié.
+
+#### Si le jeton a fuité
+
+**Régénérer la clé de la grappe** sur la page de liaison. Les serveurs déjà
+reliés recevront la nouvelle par la réplication ; ceux dont la réplication ne
+fonctionne pas devront être reliés de nouveau avec un jeton frais. La page
+l'annonce avant d'agir.
+
+Le jeton se transmet **comme un mot de passe** : qui l'obtient peut relier un
+serveur à votre grappe.
+
+### 4. Répartition de charge et serveurs de secours
+
+**Super Admin → Haute disponibilité → Répartition de charge.**
+
+#### Orion est ce qu'on répartit : il ne peut pas se répartir lui-même
+
+C'est l'évidence qui gouverne cette page. Orion ne voit pas les requêtes qui
+ne lui parviennent pas : la décision d'envoyer un visiteur vers tel serveur se
+prend forcément **en amont** de lui. La page tient donc votre décision, et la
+pousse vers les deux seuls endroits où elle peut s'appliquer.
+
+| Levier | Ce qu'il apporte | Ce qu'il ne fait pas |
+|---|---|---|
+| **DNS** (Cloudflare) | plusieurs enregistrements pour un même nom ; un serveur tombé quitte le tour | les poids — le DNS ne sait pas les exprimer : trois serveurs donnent trois parts égales. Et un résolveur garde sa réponse en cache, donc le retrait d'un serveur mort n'est jamais instantané |
+| **nginx** (`upstream`) | les poids pour de vrai, la santé testée activement, un visiteur qui garde son serveur | le serveur qui porte ce bloc devient le point de passage de TOUT le trafic : s'il tombe, les autres ne servent plus à rien |
+
+**Les deux ensemble** donnent ce qu'on attend : le DNS écarte les serveurs
+morts, nginx distribue derrière selon les poids.
+
+#### Le rôle de trafic de chaque serveur
+
+| Rôle | Effet |
+|---|---|
+| **Lectures et écritures** | sert tout le trafic |
+| **Lectures seules** | hors de la rotation DNS, et dans un amont nginx **séparé** |
+| **Secours** | aucun trafic tant que tout va bien — c'est le défaut d'un serveur neuf |
+| **Hors rotation** | jamais de trafic |
+
+Les serveurs en **lectures seules** sont volontairement hors de l'amont
+principal. Un POST qui y arriverait serait refusé par la protection en
+écriture : un panier perdu, un devis non enregistré. nginx ne peut pas deviner
+quelles routes écrivent — l'amont est donc déclaré à part, commenté, et c'est
+vous qui le branchez sur les routes dont vous savez qu'elles ne modifient
+rien.
+
+#### Les poids
+
+Deux serveurs à 10 et 30 se partagent 25 % / 75 %. La part affichée est
+calculée sur les **seuls serveurs retenus** : elle dépend de qui sert
+réellement à côté, pas de qui existe.
+
+Choisir **Tour de rôle** ignore les poids — la page le dit, plutôt que
+d'afficher des parts pondérées qui ne s'appliquent pas.
+
+Choisir **Par client** (`ip_hash`) est nécessaire si vos sessions ne sont
+**pas** partagées entre serveurs. Sans session commune (Redis partagé), un
+visiteur qui change de serveur d'une requête à l'autre est déconnecté au
+hasard.
+
+#### La santé prime sur la volonté
+
+Un serveur que vous avez mis dans la rotation mais que la surveillance voit
+tomber en est **retiré**, et y revient de lui-même.
+
+Sans ce retrait, une part **connue** de vos visiteurs reçoit des erreurs — et
+c'est la panne la plus pénible à diagnostiquer, puisque l'ERP paraît
+fonctionner : il fonctionne, mais seulement pour deux visiteurs sur trois.
+
+Le tableau dit pour chaque serveur **laquelle des deux** raisons l'écarte :
+votre décision, ou son état. Les confondre laissait sans réponse la seule
+question qu'on se pose en consultant ce tableau.
+
+#### Publier la rotation DNS
+
+Le bouton montre d'abord ce qu'il écrirait, puis l'écrit. Trois garde-fous :
+
+- **Les ajouts se font avant les retraits.** Dans l'autre sens, le nom ne
+  résout vers rien le temps de quelques appels réseau.
+- **Seuls les CNAME de ce nom sont touchés.** Les enregistrements d'un autre
+  type sont laissés intacts et signalés : ils ont été posés pour autre chose,
+  et les effacer serait irréparable sans sauvegarde de zone.
+- **Une rotation vide est refusée.** Supprimer le dernier enregistrement
+  rendrait le nom insoluble, donc le site injoignable — y compris la page qui
+  permettrait de réparer.
+
+Vos domaines publics pointent vers ce nom par CNAME, exactement comme vers
+`actif` pour la bascule.
+
+#### Poser le bloc nginx
+
+Le bloc est affiché **avant** d'être posé : il détourne le trafic de
+production, et le relire est le minimum.
+
+La configuration est **validée avant le rechargement**, et l'ancien fichier
+remis si la validation échoue. Un bloc fautif accepté puis rechargé couperait
+le site, et cette page avec lui — on se retrouverait à devoir un accès shell
+au serveur, ce que toute cette fonctionnalité existe pour éviter.
+
+Le bloc est écrit dans `/etc/nginx/conf.d/orion-repartition.conf`, inclus au
+niveau `http`. C'est le seul niveau où une directive `upstream` est valide.
+
+#### Les serveurs de secours, sur le même écran
+
+Et c'est voulu : les deux se règlent ensemble. Un serveur qui encaisse la
+moitié du trafic et que vous n'avez pas autorisé à prendre la main laisse, à
+sa chute, la moitié de vos visiteurs sans destination. Deux écrans séparés
+rendaient cette contradiction invisible.
+
+Le tableau **Ordre de reprise** dit, pour chaque serveur, s'il peut prendre la
+main et sinon pourquoi.
 
 ### 5. Les règles du cluster
 
@@ -163,9 +307,9 @@ raccordé, par le bouton **Tester la liaison**.
 | Identifiant de zone Cloudflare | facultatif si le nom ci-dessus est complet |
 | Identifiant de l'enregistrement | facultatif, retrouvé par son nom |
 
-L'URL de base de chaque serveur est posée par le raccordement. C'est
-elle que la bascule écrit dans l'enregistrement d'indirection : un
-serveur sans adresse voit toute bascule vers lui refusée.
+L'URL de base de chaque serveur est posée par la liaison. C'est elle que la
+bascule écrit dans l'enregistrement d'indirection : un serveur sans adresse
+voit toute bascule vers lui refusée.
 
 Le compte Cloudflare utilisé est celui connecté dans **Sites web → Cloudflare**,
 ou `ORION_CLOUDFLARE_API_TOKEN` dans le `.env`. Le jeton doit pouvoir modifier
@@ -320,11 +464,25 @@ Le tableau des liaisons distingue trois états, et la distinction compte :
 cause ni le même remède. Les confondre fait croire à une liaison là où il
 n’y a qu’une déclaration.
 
-L’échange de clés reste manuel, et le restera : aucune des deux clés
-n’existe avant que les deux machines soient installées, et aucune ne peut
-être devinée par l’une pour l’autre. La page rend cet échange lisible, elle
-ne le supprime pas. Déclarez la clé obtenue **des deux côtés** : chacun doit
-connaître l’autre.
+#### Les clés s'échangent toutes seules
+
+**Il n'y a plus de clé à recopier.** La liaison par jeton relève la clé
+publique WireGuard du serveur distant, lui donne la sienne, et déclare le pair
+des deux côtés — dans le même aller-retour.
+
+C'est ce qui a supprimé n(n−1) copies à la main : il fallait, sur chaque
+machine, afficher sa clé publique, la recopier sur l'autre, et recommencer
+dans l'autre sens, pour chaque paire de serveurs.
+
+L'ordre normal est donc : **Initialiser** le réseau privé sur chaque machine
+d'abord — la clé n'existe pas avant — puis relier les serveurs. Si vous avez
+relié avant d'initialiser, relancez simplement la liaison : elle relèvera la
+clé cette fois.
+
+Le formulaire de déclaration manuelle reste disponible, replié, comme **porte
+de secours** : WireGuard absent d'un côté au moment de la liaison, clé
+régénérée sur une machine, réparation depuis une sauvegarde. Il n'est plus la
+voie normale, et une porte de secours verrouillée ne servirait à rien.
 
 #### En ligne de commande
 
@@ -351,8 +509,9 @@ clé, et l'adresse publique par laquelle les joindre :
 `hosts` pose la résolution privée des noms. `status` affiche les liaisons, les
 pairs attendus d'après la grappe, et teste la joignabilité de chacun.
 
-L'échange de clés est manuel et le restera : aucune des deux clés n'existe
-avant que les deux machines soient installées.
+`add-peer` n'est normalement plus nécessaire : la liaison par jeton échange
+les clés toute seule. Il reste utile avant que l'interface soit joignable, ou
+pour réparer une liaison dont l'échange a échoué.
 
 ### Mettre en place la réplication
 
@@ -570,11 +729,12 @@ pour un 400 DisallowedHost sur `/ha/health/`.
 « Déplacer les domaines à la bascule » est activé : désactivé, l'étape est
 sautée et la trace d'audit l'indique (`"skipped": true`).
 
-**« Liaison incomplète » sur la page Relier les serveurs.** Le candidat ne
-joint pas ce serveur-ci, alors que l’inverse fonctionne. Vérifiez les règles
-de pare-feu dans CE sens, et que l’adresse de ce serveur dans la convention
-(affichée en haut du tableau) est bien celle par laquelle les autres peuvent
-le joindre.
+**« Liaison refusée » alors que le test passe.** L'échange n'a abouti que
+dans un sens : le serveur distant ne joint pas celui-ci, alors que l'inverse
+fonctionne. Vérifiez les règles de pare-feu dans CE sens, et que l'**adresse
+publique de ce serveur** — en haut de la page Clé de liaison — est bien celle
+par laquelle les autres peuvent le joindre. La fiche n'est volontairement pas
+enregistrée : une liaison à sens unique ne se découvrirait qu'à la bascule.
 
 **Un pair WireGuard reste injoignable.** `orion-mesh.sh status` teste
 chaque adresse privee. Verifiez le port UDP au pare-feu des DEUX cotes, et
@@ -594,9 +754,37 @@ status` donne les fils arretes et la derniere erreur.
 orion manque, ou n'est pas declaree en face : `orion-mesh.sh media-key`
 puis `trust` sur l’autre serveur. `--constat` montre la commande exacte.
 
-**Un serveur ne se raccorde pas.** Lancez « Tester la liaison » sur la
-page de raccordement : chacun des cinq contrôles nomme sa cause et son
-remède.
+**Un serveur ne se relie pas.** Lancez « Tester » sur la page Clé de
+liaison : chacun des cinq contrôles nomme sa cause et son remède.
+
+**« Jeton incomplet ou altéré ».** Le jeton a été coupé au copier-coller — le
+cas le plus fréquent, parce que les terminaux replient les longues lignes.
+Reprenez-le en entier depuis la page Clé de liaison du serveur d'origine. Sans
+cette empreinte de contrôle, un jeton tronqué donnait une clé qui ressemblait
+à une clé : acceptée par le formulaire, refusée par le serveur distant, et le
+message accusait alors la machine d'en face.
+
+**« Le serveur distant refuse cette clé » (403).** Le jeton vient d'un autre
+serveur, ou la clé de la grappe a été régénérée depuis qu'il a été copié.
+
+**« L'identifiant est déjà pris ».** Une machine a été clonée depuis une
+autre, et les deux portent la même identité. L'une des deux refuse alors
+toutes ses écritures. Renommez-la depuis sa page Clé de liaison.
+
+**Les boutons du Réseau privé ou de la Répartition ne font rien.** Le compte
+`orion` n'a pas le droit sudo de lancer les scripts. Le message rapporte
+`orion is not in the sudoers file`. Vérifiez que
+`/etc/sudoers.d/orion-reseau` est installé — c'est le rôle d'`installer_sudoers`
+dans `02-deploy-orion.sh`.
+
+**Des poids réglés qui ne changent rien.** Seul le DNS est activé, et le DNS
+ne sait pas exprimer de poids : il sert des parts égales. La page le signale ;
+activez nginx pour que les poids comptent.
+
+**Une part de vos visiteurs reçoit des erreurs.** Un serveur en panne est
+resté dans le tour : « Retirer du tour un serveur en panne » est décoché.
+C'est la panne la plus pénible à diagnostiquer, puisque l'ERP fonctionne —
+mais seulement pour deux visiteurs sur trois.
 
 **Un serveur revenu ne reprend jamais la main.** `ha_check_nodes` donne le
 motif exact : rang insuffisant, stabilité trop courte, réplication en retard,

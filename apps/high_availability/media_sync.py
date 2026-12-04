@@ -70,7 +70,9 @@ def cibles_de_synchronisation(settings_obj=None):
     l'ancien.
     """
     settings_obj = settings_obj or OrionHASettings.get_solo()
-    notre_id = getattr(settings, 'ORION_NODE_ID', '')
+    from apps.high_availability import identite
+
+    notre_id = identite.identifiant_local()
 
     actif = OrionHANode.objects.filter(is_current_active=True).first()
     if not actif:

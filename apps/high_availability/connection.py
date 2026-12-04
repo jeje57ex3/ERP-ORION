@@ -1,29 +1,27 @@
-"""Raccordement d'un serveur au cluster Orion, et diagnostic de la liaison.
+"""Diagnostic de la liaison avec un serveur Orion.
 
-Raccorder un serveur demandait jusqu'ici de lancer `manage.py ha_seed`, qui
-crée trois nœuds figés depuis des variables d'environnement, puis d'éditer
-chacun à la main — sans aucun moyen d'ajouter un quatrième serveur, ni de
-vérifier que la liaison fonctionne avant de s'y fier.
+Ce module ne relie plus rien de lui-même : c'est `liaison.py` qui mène le
+geste. Il ne reste ici que le DIAGNOSTIC, et il reste parce qu'il a de la
+valeur quel que soit le mécanisme de liaison au-dessus.
 
 Le diagnostic ci-dessous existe parce que six causes très différentes
 produisent le même symptôme — « le serveur ne répond pas » — et que les
 distinguer à l'œil coûte des heures : nom de domaine qui ne résout pas,
-service arrêté, domaine absent d'ALLOWED_HOSTS (400), secret partagé
-différent (403), connecteur Cloudflare absent (530), ou proxy debout devant
+service arrêté, domaine absent d'ALLOWED_HOSTS (400), clé de grappe
+différente (403), connecteur Cloudflare absent (530), ou proxy debout devant
 une application tombée (502).
 
 Il relève aussi le `node_id` **depuis le serveur lui-même**. C'est essentiel :
-`HAActiveNodeWriteProtectionMiddleware` compare `settings.ORION_NODE_ID` au
-verrou de cluster. Un identifiant saisi à la main qui diffère de celui du
-serveur distant donne un nœud qui refuse toutes les écritures sans que rien
-n'explique pourquoi.
+`HAActiveNodeWriteProtectionMiddleware` compare l'identité locale au verrou de
+grappe. Un identifiant qui diffère de celui que la machine porte réellement
+donne un serveur qui refuse toutes les écritures sans que rien n'explique
+pourquoi.
 """
 
 import socket
 from urllib.parse import urlsplit
 
 import requests
-from django.conf import settings
 
 from apps.high_availability.models import OrionHANode
 
@@ -54,6 +52,24 @@ def normaliser_base_url(brut):
     if not hote:
         return '', ''
     return f'{decoupe.scheme}://{decoupe.netloc}', hote
+
+
+def hote_du_noeud(node):
+    """Hôte d'un serveur, tiré de l'adresse à laquelle on le joint.
+
+    Remplace la déduction par convention de nommage : l'hôte d'un serveur est
+    simplement celui de son adresse. Deux serveurs peuvent donc enfin vivre
+    sur deux domaines sans rapport — ce que la convention « serveur{n}.base »
+    interdisait, puisqu'elle supposait un domaine commun à toute la grappe.
+
+    Défini ici, et non dans `liaison.py`, parce que `mesh.py` en a besoin
+    aussi : le passer par `liaison` créerait un cycle d'imports entre le
+    calcul du réseau privé et le geste de liaison qui s'en sert.
+    """
+    if node is None:
+        return ''
+    _url, hote = normaliser_base_url(getattr(node, 'base_url', '') or '')
+    return hote
 
 
 def chemin_ignore(brut):
@@ -142,7 +158,7 @@ def _interpreter_code(code, url):
     return (f'Réponse inattendue : HTTP {code}.', '')
 
 
-def diagnose_node_connection(base_url, node=None):
+def diagnose_node_connection(base_url, node=None, cle=None):
     """Éprouve la liaison avec un serveur Orion, étape par étape.
 
     Retourne un dictionnaire avec `steps` (la liste des contrôles), `payload`
@@ -152,6 +168,13 @@ def diagnose_node_connection(base_url, node=None):
     `node` sert à exclure le nœud courant du contrôle d'unicité : sans lui,
     tester un serveur déjà enregistré signalerait son propre identifiant
     comme déjà pris.
+
+    `cle` est la clé à présenter. Elle existe pour le cas qui compte le plus :
+    la PREMIÈRE liaison, où la clé vient d'être collée depuis un jeton et
+    n'est pas encore celle de ce serveur. Sans ce paramètre, le diagnostic
+    éprouvait la liaison avec l'ancienne clé — et rapportait un échec
+    d'authentification sur un jeton parfaitement valide. Omise, c'est la clé
+    de la grappe qui sert.
     """
     etapes = []
     payload = None
@@ -232,14 +255,19 @@ def diagnose_node_connection(base_url, node=None):
         f"« {public.get('role', '?')} ».",
     ))
 
-    # ── Secret partagé ───────────────────────────────────────────────────────
-    secret_local = getattr(settings, 'ORION_HA_SECRET', '')
-    if not secret_local or secret_local == 'CHANGE_ME':
+    # ── Clé de la grappe ─────────────────────────────────────────────────────
+    if cle is not None:
+        secret_local = (cle or '').strip()
+    else:
+        from apps.high_availability.models import OrionHASettings
+        secret_local = OrionHASettings.get_solo().cle_grappe
+
+    if not secret_local:
         etapes.append(_etape(
-            'Secret partagé', False,
-            "Ce serveur-ci n'a pas de secret de haute disponibilité.",
-            'Renseignez ORION_HA_SECRET dans son .env, avec la MÊME valeur sur '
-            'tous les serveurs, puis redémarrez orion-backend.',
+            'Clé de la grappe', False,
+            "Aucune clé n'a été fournie pour joindre ce serveur.",
+            'Collez le jeton de liaison affiché par le serveur en place, ou sa '
+            'clé de grappe.',
         ))
     else:
         try:
@@ -250,7 +278,7 @@ def diagnose_node_connection(base_url, node=None):
             )
         except requests.RequestException as exc:
             detail, remede = _diagnostic_reseau(exc, hote)
-            etapes.append(_etape('Secret partagé', False, detail, remede))
+            etapes.append(_etape('Clé de la grappe', False, detail, remede))
             prive = None
 
         if prive is not None:
@@ -260,28 +288,30 @@ def diagnose_node_connection(base_url, node=None):
                 except ValueError:
                     payload = None
                 etapes.append(_etape(
-                    'Secret partagé', True,
-                    'Les deux serveurs partagent le même secret.',
+                    'Clé de la grappe', True,
+                    'Le serveur distant accepte cette clé.',
                 ))
             elif prive.status_code == 403:
                 etapes.append(_etape(
-                    'Secret partagé', False,
-                    'Le serveur distant refuse notre secret (403).',
-                    'ORION_HA_SECRET diffère entre les deux serveurs, ou vaut '
-                    'encore CHANGE_ME sur le distant. Posez la même valeur des '
-                    'deux côtés et redémarrez orion-backend.',
+                    'Clé de la grappe', False,
+                    'Le serveur distant refuse cette clé (403).',
+                    'Le jeton vient peut-être d\'un autre serveur, ou la clé de '
+                    'la grappe a été régénérée depuis qu\'il a été copié. '
+                    'Reprenez le jeton sur la page « Clé de liaison » du '
+                    'serveur en place.',
                 ))
             else:
                 detail, remede = _interpreter_code(prive.status_code, url)
-                etapes.append(_etape('Secret partagé', False, detail, remede))
+                etapes.append(_etape('Clé de la grappe', False, detail, remede))
 
     # ── Identité : unicité de l'identifiant relevé ──────────────────────────
     if not node_id:
         etapes.append(_etape(
             'Identité du serveur', False,
             "Le serveur ne communique pas d'identifiant.",
-            'Renseignez ORION_NODE_ID dans son .env puis redémarrez '
-            'orion-backend.',
+            "Ouvrez sa page « Clé de liaison » : l'identifiant y est engendré "
+            'tout seul au premier affichage. Un serveur qui n\'en a pas est '
+            'resté sur une version antérieure.',
         ))
     else:
         doublon = OrionHANode.objects.filter(node_id=node_id)
@@ -295,7 +325,8 @@ def diagnose_node_connection(base_url, node=None):
                 f'« {existant.name} ».',
                 'Deux serveurs ne peuvent pas partager un identifiant : la '
                 'protection en écriture ne saurait plus lequel a la main. '
-                'Donnez à ce serveur un ORION_NODE_ID distinct.',
+                'Cela arrive quand une machine a été clonée depuis une autre. '
+                'Renommez-la depuis sa page « Clé de liaison ».',
             ))
         else:
             identite_ok = True

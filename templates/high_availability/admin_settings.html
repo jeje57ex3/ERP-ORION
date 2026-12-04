@@ -218,7 +218,7 @@
             </td>
           </tr>
           {% empty %}
-          <tr><td colspan="5" class="orion-table-empty">{% trans "Aucun serveur." %} <a href="{% url 'high_availability:admin_check_nodes' %}">{% trans "Lancer le seed" %}</a></td></tr>
+          <tr><td colspan="5" class="orion-table-empty">{% trans "Aucun serveur." %} <a href="{% url 'high_availability:admin_liaison' %}">{% trans "Enregistrer ce serveur" %}</a></td></tr>
           {% endfor %}
         </tbody>
       </table>
