@@ -244,17 +244,24 @@ def test_l_etat_est_ecrit_sur_le_disque_et_non_en_base():
 
 
 def test_le_script_installe_la_regle_sudo_de_la_mise_a_jour():
-    """Sinon le bouton ne fonctionnerait que sur une appliance neuve."""
-    texte = SCRIPT_MAJ.read_text(encoding='utf-8')
+    """Sinon le bouton ne fonctionnerait que sur une appliance neuve.
 
-    assert 'orion-maj' in texte, (
-        'update_orion.sh doit rafraichir /etc/sudoers.d/orion-maj')
+    LA POSE N'EST PLUS NOMMEE FICHIER PAR FICHIER. Les deux chemins
+    appellent scripts/orion-appliquer-systeme.sh, qui PARCOURT le dossier
+    sudoers/ : ce test garde donc la chaine complete -- le fichier existe,
+    le script des poses est appele -- et non la presence d'un nom dans un
+    script, qui etait precisement la forme fragile.
+    """
+    assert SUDOERS.is_file(), 'la regle sudo de la mise a jour a disparu'
+    assert 'orion-appliquer-systeme.sh' in SCRIPT_MAJ.read_text(
+        encoding='utf-8'), (
+        'update_orion.sh doit appeler le script des poses systeme')
 
 
 def test_le_provisionnement_installe_la_regle_sudo():
-    texte = PROVISIONING.read_text(encoding='utf-8')
-
-    assert 'installer_sudoers orion-maj' in texte
+    """Meme chaine, cote installation : une machine neuve doit l'avoir."""
+    assert 'orion-appliquer-systeme.sh' in PROVISIONING.read_text(
+        encoding='utf-8')
 
 
 # ═══ Le module Python ═══════════════════════════════════════════════════════

@@ -774,8 +774,11 @@ toutes ses écritures. Renommez-la depuis sa page Clé de liaison.
 **Les boutons du Réseau privé ou de la Répartition ne font rien.** Le compte
 `orion` n'a pas le droit sudo de lancer les scripts. Le message rapporte
 `orion is not in the sudoers file`. Vérifiez que
-`/etc/sudoers.d/orion-reseau` est installé — c'est le rôle d'`installer_sudoers`
-dans `02-deploy-orion.sh`.
+`/etc/sudoers.d/orion-reseau` est installé — c'est le rôle de
+`scripts/orion-appliquer-systeme.sh`, appelé aussi bien par l'installation
+(`02-deploy-orion.sh`) que par la mise à jour (`update_orion.sh`). Il parcourt
+le dossier `sudoers/` : il n'y a aucune liste de noms à tenir à jour, et donc
+aucun fichier à oublier. Une mise à jour suffit à poser la règle.
 
 **Des poids réglés qui ne changent rien.** Seul le DNS est activé, et le DNS
 ne sait pas exprimer de poids : il sert des parts égales. La page le signale ;

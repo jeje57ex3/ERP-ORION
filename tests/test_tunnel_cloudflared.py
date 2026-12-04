@@ -205,27 +205,45 @@ def test_chaque_fichier_sudoers_est_installe_par_la_mise_a_jour():
     """UN FICHIER DE DROITS QUE RIEN N'INSTALLE NE SERT A RIEN.
 
     Le fichier peut etre parfait et versionne : s'il n'est pas copie dans
-    /etc/sudoers.d/, les boutons echouent quand meme. Ce test relie les
-    deux, pour qu'ajouter un fichier sans l'installer devienne impossible
-    sans s'en apercevoir.
+    /etc/sudoers.d/, les boutons echouent quand meme.
+
+    CE TEST TENAIT DEUX LISTES, ET C'ETAIT LE DEFAUT QU'IL GARDAIT. Il
+    exigeait que chaque nom figure dans update_orion.sh ET dans
+    02-deploy-orion.sh, c'est-a-dire que les deux scripts tiennent chacun
+    leur liste a jour. Les deux ont diverge quand meme : orion-mesh.sh n'a
+    jamais eu de regle sudo, d'aucun cote.
+
+    Il n'y a desormais aucune liste : scripts/orion-appliquer-systeme.sh
+    PARCOURT le dossier, et les deux chemins l'appellent. Ajouter un fichier
+    suffit a l'installer, des deux cotes, sans toucher a aucun script.
     """
     dossier = Path('deployment/proxmox-appliance/sudoers')
+    poses = Path('deployment/proxmox-appliance/scripts/'
+                 'orion-appliquer-systeme.sh')
     maj = Path('deployment/proxmox-appliance/scripts/update_orion.sh')
-    deploie = Path('deployment/proxmox-appliance/provisioning/02-deploy-orion.sh')
+    deploie = Path('deployment/proxmox-appliance/provisioning/'
+                   '02-deploy-orion.sh')
 
-    texte_maj = maj.read_text(encoding='utf-8')
-    texte_deploie = deploie.read_text(encoding='utf-8')
+    assert poses.is_file(), 'le script des poses systeme a disparu'
+    texte_poses = poses.read_text(encoding='utf-8')
+    assert 'for src in "$dossier"/*' in texte_poses, (
+        'les regles sudo doivent etre posees en PARCOURANT le dossier : une '
+        'liste de noms est exactement ce qui a laisse orion-mesh.sh sans '
+        'droits')
+    assert '/etc/sudoers.d/' in texte_poses
 
-    oublies = []
-    for fichier in sorted(dossier.iterdir()):
-        if not fichier.is_file():
-            continue
-        if fichier.name not in texte_maj:
-            oublies.append(f'{fichier.name} absent de update_orion.sh')
-        if fichier.name not in texte_deploie:
-            oublies.append(f'{fichier.name} absent de 02-deploy-orion.sh')
-
+    oublies = [
+        f'{chemin.name} n\'appelle pas orion-appliquer-systeme.sh'
+        for chemin in (maj, deploie)
+        if 'orion-appliquer-systeme.sh' not in chemin.read_text(
+            encoding='utf-8')
+    ]
     assert not oublies, oublies
+
+    # Et le dossier n'est pas vide : un parcours de dossier vide passerait
+    # ce test sans rien installer.
+    fichiers = [f for f in dossier.iterdir() if f.is_file()]
+    assert len(fichiers) >= 5, [f.name for f in fichiers]
 
 
 # ── 6. Plus de commande a taper ──────────────────────────────────────────────

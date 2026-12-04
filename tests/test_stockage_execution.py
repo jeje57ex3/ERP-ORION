@@ -688,17 +688,29 @@ def test_le_provisionnement_installe_le_script_sans_droit_d_ecriture():
     Le mode 0750 avec le groupe orion donne l'exécution sans l'écriture.
     C'est l'hypothèse sur laquelle repose toute la sûreté du dispositif.
     """
-    chemin = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
-                          'provisioning', '02-deploy-orion.sh')
-    with open(chemin, encoding='utf-8') as fichier:
+    appliance = os.path.join(RACINE, 'deployment', 'proxmox-appliance')
+    # LA POSE A DEMENAGE dans scripts/orion-appliquer-systeme.sh, texte
+    # unique appele par l'installation ET par la mise a jour. Avant, chacune
+    # portait sa copie, et un ajout d'un seul cote n'arrivait jamais de
+    # l'autre.
+    with open(os.path.join(appliance, 'scripts',
+                           'orion-appliquer-systeme.sh'),
+              encoding='utf-8') as fichier:
         contenu = fichier.read()
+    with open(os.path.join(appliance, 'provisioning', '02-deploy-orion.sh'),
+              encoding='utf-8') as fichier:
+        installation = fichier.read()
 
+    assert 'orion-appliquer-systeme.sh' in installation, (
+        "l'installation doit appeler le script des poses systeme")
     assert '/usr/local/sbin/orion-stockage' in contenu
     assert re.search(r'install\s+-o\s+root\s+-g\s+orion\s+-m\s+0750',
                      contenu), (
         'Le script doit etre installe root:orion en 0750 : executable par '
         'orion, jamais inscriptible.')
-    assert 'installer_sudoers orion-stockage' in contenu
+    assert os.path.isfile(os.path.join(appliance, 'sudoers',
+                                       'orion-stockage')), (
+        'la regle sudo de la preparation des disques a disparu du depot')
 
 
 def test_la_mise_a_jour_reinstalle_les_aides_privilegiees():
@@ -714,15 +726,21 @@ def test_la_mise_a_jour_reinstalle_les_aides_privilegiees():
     Le même trou valait depuis toujours pour `orion-serveur` et les boutons
     d'extinction.
     """
-    chemin = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
-                          'scripts', 'update_orion.sh')
-    with open(chemin, encoding='utf-8') as fichier:
+    appliance = os.path.join(RACINE, 'deployment', 'proxmox-appliance')
+    with open(os.path.join(appliance, 'scripts', 'update_orion.sh'),
+              encoding='utf-8') as fichier:
+        maj = fichier.read()
+    with open(os.path.join(appliance, 'scripts',
+                           'orion-appliquer-systeme.sh'),
+              encoding='utf-8') as fichier:
         contenu = fichier.read()
 
+    assert 'orion-appliquer-systeme.sh' in maj, (
+        'La mise a jour doit appeler le script des poses systeme.')
     assert 'orion-stockage' in contenu, (
-        'La mise a jour doit reinstaller l assistant disque.')
+        'Les poses systeme doivent reinstaller l assistant disque.')
     assert '/etc/sudoers.d/' in contenu, (
-        'La mise a jour doit reinstaller les regles sudo.')
+        'Les poses systeme doivent reinstaller les regles sudo.')
     assert 'visudo -c' in contenu, (
         'Un fichier sudoers malforme casse sudo pour tout le monde : il '
         'doit etre valide AVANT mise en place.')

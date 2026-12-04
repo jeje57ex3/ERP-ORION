@@ -34,6 +34,8 @@ import pytest
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEMD = os.path.join(RACINE, 'deployment', 'proxmox-appliance', 'systemd')
 FRAGMENTS = os.path.join(SYSTEMD, 'dropins')
+POSES = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
+                     'scripts', 'orion-appliquer-systeme.sh')
 SCRIPT_MAJ = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
                           'scripts', 'update_orion.sh')
 PROVISIONNEMENT = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
@@ -255,7 +257,14 @@ def test_la_mise_a_jour_pose_les_fragments():
     disque : livrés dans le dépôt, jamais posés sur une machine déjà
     installée, donc le bouton correspondant ne faisait rien.
     """
-    texte = _lire(SCRIPT_MAJ)
+    # LA POSE A DEMENAGE dans scripts/orion-appliquer-systeme.sh, texte
+    # unique appele par l'installation ET par la mise a jour -- voir
+    # test_les_deux_scripts_posent_les_fragments_au_meme_endroit, qui garde
+    # desormais le fait qu'il n'y en a qu'UN.
+    assert 'orion-appliquer-systeme.sh' in _lire(SCRIPT_MAJ), (
+        'la mise a jour doit appeler le script des poses systeme')
+
+    texte = _lire(POSES)
 
     assert 'dropins' in texte
     assert '/etc/systemd/system/$(basename "$dossier")' in texte
@@ -263,22 +272,37 @@ def test_la_mise_a_jour_pose_les_fragments():
 
 
 def test_le_provisionnement_les_pose_aussi():
-    """Machine neuve et machine mise à jour doivent finir identiques.
+    """Machine neuve et machine mise a jour doivent finir identiques.
 
-    Sinon un correctif ne vaut que pour l'une des deux, et on s'en aperçoit
-    des mois plus tard sur celle qu'on avait oubliée.
+    Sinon un correctif ne vaut que pour l'une des deux, et on s'en apercoit
+    des mois plus tard sur celle qu'on avait oubliee. Les deux appellent
+    maintenant le meme script : elles ne peuvent plus finir differentes.
     """
-    texte = _lire(PROVISIONNEMENT)
+    assert 'orion-appliquer-systeme.sh' in _lire(PROVISIONNEMENT)
 
+    texte = _lire(POSES)
     assert 'dropins' in texte
     assert 'daemon-reload' in texte
 
 
 def test_les_deux_scripts_posent_les_fragments_au_meme_endroit():
-    """L'invariant qui empêche les deux chemins de divergar."""
-    maj = _lire(SCRIPT_MAJ)
-    prov = _lire(PROVISIONNEMENT)
+    """L'invariant qui empeche les deux chemins de diverger.
 
+    IL EST DEVENU STRUCTUREL, ET C'EST MIEUX. Comparer deux textes ne
+    garantissait que leur ressemblance a l'instant du test ; il n'y a
+    desormais qu'UN texte qui pose les fragments, et les deux chemins
+    l'appellent. Diverger demanderait d'en recreer un second, ce que
+    test_aucun_des_deux_chemins_ne_garde_sa_propre_copie interdit.
+    """
     motif = re.compile(r'/etc/systemd/system/\$\(basename "\$dossier"\)')
-    assert motif.search(maj), 'chemin de pose introuvable dans update_orion.sh'
-    assert motif.search(prov), 'chemin de pose introuvable dans le provisioning'
+
+    poseurs = [chemin for chemin in (POSES, SCRIPT_MAJ, PROVISIONNEMENT)
+               if motif.search(_lire(chemin))]
+    assert poseurs == [POSES], (
+        'la pose des fragments doit vivre dans le SEUL script commun : %s'
+        % [os.path.basename(c) for c in poseurs])
+
+    for chemin, qui in ((SCRIPT_MAJ, 'la mise a jour'),
+                        (PROVISIONNEMENT, "l'installation")):
+        assert 'orion-appliquer-systeme.sh' in _lire(chemin), (
+            '%s ne l\'appelle pas' % qui)

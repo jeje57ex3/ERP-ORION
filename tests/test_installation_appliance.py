@@ -194,6 +194,278 @@ def test_les_scripts_du_depot_sont_executables():
     )
 
 
+# ── Un seul texte pour les poses systeme ────────────────────────────────────
+#
+# CE QUE CETTE SECTION GARDE, et pourquoi elle existe.
+#
+# Quatre choses ne vivent pas dans le code applicatif : les regles sudo, les
+# unites systemd, l'assistant disque privilegie et les cles de .env. Elles
+# etaient posees DEUX FOIS, par deux textes differents -- 02-deploy-orion.sh
+# pour l'installation, update_orion.sh pour la mise a jour -- chacun avec SA
+# PROPRE LISTE ecrite a la main.
+#
+# Les deux listes ont diverge, dans les deux sens, et toujours en silence :
+#
+#   * orion-mesh.sh n'a JAMAIS eu de regle sudo, d'aucun cote : tous les
+#     boutons de l'ecran « Reseau prive » repondaient « orion is not in the
+#     sudoers file », message qui ne parle pas de WireGuard ;
+#   * orion-reseau, ajoute d'abord a l'installation seule, n'arrivait sur
+#     aucune machine deja en service ;
+#   * ORION_NODE_ID, ecrit par l'installation seule, manquait a toutes les
+#     machines installees avant son introduction.
+#
+# Il n'y a donc plus qu'un texte, scripts/orion-appliquer-systeme.sh, appele
+# par les deux chemins. Ces tests gardent cela, et non la presence d'un nom
+# de fichier dans un script : c'est le nombre de copies qui etait le defaut.
+
+POSES = os.path.join(SCRIPTS, 'orion-appliquer-systeme.sh')
+SUDOERS_DIR = os.path.join(RACINE, 'sudoers')
+MAJ = os.path.join(SCRIPTS, 'update_orion.sh')
+
+
+CONDITIONS_ADMISES = (
+    'if [ -f "$POSES_SYSTEME" ]; then',
+    'if [ -n "$POSES_SYSTEME" ]; then',
+)
+
+
+def test_les_deux_chemins_appellent_le_meme_script():
+    """Un seul texte, appele des deux cotes — sinon la divergence revient.
+
+    CE TEST A D'ABORD ETE TROP FAIBLE, et c'est une passe de mutation qui l'a
+    montre. Il se contentait de chercher le nom du script dans les deux
+    fichiers. En remplacant `if [ -f "$POSES_SYSTEME" ]` par
+    `if false && [ -f "$POSES_SYSTEME" ]` -- l'appel devenu inatteignable,
+    donc AUCUNE regle sudo posee -- il passait toujours : le nom etait
+    encore la, dans l'affectation et dans le message d'erreur.
+
+    Un test qui lit du texte ne peut pas prouver qu'une ligne s'execute. Il
+    peut en revanche exiger la FORME de la garde : l'appel n'est conditionne
+    que par la presence du script, et par rien d'autre. Toute autre condition
+    est une facon de le desactiver.
+    """
+    assert os.path.isfile(POSES), 'le script des poses systeme a disparu'
+
+    for chemin, qui in ((os.path.join(PROVISIONING, '02-deploy-orion.sh'),
+                         "l'installation"),
+                        (MAJ, 'la mise a jour')):
+        with open(chemin, encoding='utf-8') as fichier:
+            lignes = fichier.read().splitlines()
+
+        code = [(numero, ligne.strip())
+                for numero, ligne in enumerate(lignes)
+                if ligne.strip() and not ligne.strip().startswith('#')]
+
+        appels = [numero for numero, ligne in code
+                  if 'bash "$POSES_SYSTEME"' in ligne]
+        assert appels, (
+            '%s n\'APPELLE pas le script des poses systeme : elle en porte '
+            'donc sa propre copie, et les deux vont diverger.' % qui)
+
+        # La condition qui enveloppe l'appel : la derniere ligne « if »
+        # rencontree en remontant depuis lui.
+        for numero in appels:
+            gardes = [ligne for position, ligne in code
+                      if position < numero and ligne.startswith('if ')]
+            assert gardes, '%s : appel sans garde' % qui
+            assert gardes[-1] in CONDITIONS_ADMISES, (
+                '%s : l\'appel est conditionne par « %s », qui n\'est pas une '
+                'simple verification de presence. Un appel inatteignable ne '
+                'pose AUCUNE regle sudo, et le nom du script resterait '
+                'visible dans le fichier.' % (qui, gardes[-1]))
+
+
+def test_aucun_des_deux_chemins_ne_garde_sa_propre_copie():
+    """La copie retiree ne doit pas repousser.
+
+    Une liste de fichiers sudoers, une fonction d'installation ou une
+    completion de .env ecrite dans l'un des deux scripts recreerait
+    exactement le defaut : deux textes jumeaux, dont un seul recoit les
+    ajouts.
+    """
+    interdits = {
+        'installer_sudoers': 'fonction d\'installation des regles sudo',
+        'completer_env': 'completion du .env',
+        'rafraichir_unites_systemd': 'rafraichissement des unites systemd',
+        '/etc/sudoers.d/': 'ecriture directe dans /etc/sudoers.d/',
+    }
+    fautes = []
+    for chemin in (os.path.join(PROVISIONING, '02-deploy-orion.sh'), MAJ):
+        with open(chemin, encoding='utf-8') as fichier:
+            lignes = fichier.read().splitlines()
+        for numero, ligne in enumerate(lignes, 1):
+            nue = ligne.strip()
+            if nue.startswith('#') or not nue:
+                continue
+            for motif, quoi in interdits.items():
+                if motif in nue:
+                    fautes.append('%s:%d — %s' % (
+                        os.path.basename(chemin), numero, quoi))
+    assert fautes == [], (
+        'ces lignes recreent une copie locale des poses systeme :\n  '
+        + '\n  '.join(fautes))
+
+
+def test_les_regles_sudo_sont_posees_sans_aucune_liste():
+    """UNE LISTE DE NOMS EST CE QUI A LAISSE orion-mesh.sh SANS DROITS.
+
+    Le script doit PARCOURIR le dossier. Tant qu'il le parcourt, ajouter un
+    fichier suffit a l'installer ; des qu'il nomme ses fichiers un par un,
+    ajouter un fichier sans penser a la liste redevient possible — et c'est
+    arrive.
+    """
+    with open(POSES, encoding='utf-8') as fichier:
+        texte = fichier.read()
+
+    assert 'for src in "$dossier"/*' in texte, (
+        'les regles sudo doivent etre posees en parcourant le dossier')
+
+    # Seules les lignes de CODE comptent. Un commentaire a parfaitement le
+    # droit de nommer « orion-maj » pour expliquer de quelle regle depend la
+    # commande de redemarrage de Celery — et c'est ce qu'il fait.
+    code = [
+        ligne for ligne in texte.splitlines()
+        if ligne.strip() and not ligne.strip().startswith('#')
+    ]
+    # orion-stockage est AUSSI le nom de l'assistant disque privilegie, que
+    # ce script installe legitimement par son chemin. Seule sa presence en
+    # tant que fichier sudoers serait une liste, et elle est indiscernable
+    # ici : on l'exclut plutot que de rendre le controle approximatif.
+    a_controler = [nom for nom in sorted(os.listdir(SUDOERS_DIR))
+                   if nom != 'orion-stockage']
+
+    nommes = sorted({nom for nom in a_controler
+                     for ligne in code if nom in ligne})
+    assert nommes == [], (
+        'ces fichiers sudoers sont nommes en dur alors que le dossier est '
+        'parcouru — la liste est de retour : %s' % nommes)
+
+
+def test_chaque_fichier_sudoers_est_valide_avant_mise_en_place():
+    """Un fichier malforme dans /etc/sudoers.d/ casse sudo pour TOUT LE
+    MONDE, y compris pour le reparer : il doit passer visudo -c d'abord."""
+    with open(POSES, encoding='utf-8') as fichier:
+        texte = fichier.read()
+    assert re.search(r'if\s+!\s+visudo\s+-c', texte), (
+        'visudo -c doit CONDITIONNER la mise en place, pas seulement etre '
+        'appele')
+
+
+def test_la_mise_a_jour_appelle_la_version_fraiche_du_script():
+    """SINON IL FAUT LANCER LA MISE A JOUR DEUX FOIS.
+
+    bash lit son propre script au fil de l'execution : un bloc ecrit DANS
+    update_orion.sh ne prend effet qu'au lancement SUIVANT -- le script le
+    dit lui-meme. Appeler /opt/orion/scripts/ en revanche, apres que
+    `rafraichir_scripts` l'a repose depuis le depot, execute le texte que le
+    git pull vient d'apporter. C'est ce qui fait qu'une seule mise a jour
+    suffit pour qu'une nouvelle regle sudo arrive.
+    """
+    with open(MAJ, encoding='utf-8') as fichier:
+        texte = fichier.read()
+
+    position_rafraichissement = texte.index('rafraichir_scripts ||')
+    position_appel = texte.index('orion-appliquer-systeme.sh')
+    assert position_rafraichissement < position_appel, (
+        'les poses systeme doivent etre appelees APRES le rafraichissement '
+        'des scripts, sinon la version executee est la precedente')
+
+    assert '$ORION_HOME/scripts/orion-appliquer-systeme.sh' in texte, (
+        'la mise a jour doit preferer la copie rafraichie de /opt/orion/'
+        'scripts a celle du depot')
+
+
+def test_toute_cle_du_env_est_rattrapee_ou_justifiee():
+    """LE CONTROLE QUI REND LA DIVERGENCE IMPOSSIBLE A AJOUTER EN SILENCE.
+
+    Une cle ajoutee au .env que l'installation ecrit n'arrive JAMAIS sur une
+    machine deja en service, sauf si le rattrapage la connait. Ce test
+    compare les deux listes et force une decision : soit la cle entre dans
+    CLES_DE_RATTRAPAGE, soit elle figure ci-dessous avec sa raison.
+
+    Les raisons ne sont pas decoratives : chacune a ete MESUREE dans
+    erp_btp/settings/. « DB_USER » vaut « orion » a l'installation et
+    « root » par defaut — l'ecrire changerait de compte sans changer le mot
+    de passe. Les trois drapeaux de securite valent False a l'installation
+    et True par defaut — les ecrire DESACTIVERAIT la redirection HTTPS et
+    l'attribut Secure des cookies.
+    """
+    with open(os.path.join(PROVISIONING, '02-deploy-orion.sh'),
+              encoding='utf-8') as fichier:
+        installation = fichier.read()
+    with open(POSES, encoding='utf-8') as fichier:
+        poses = fichier.read()
+
+    # SEUL LE CORPS DU HEREDOC COMPTE. Lire tout le script attraperait ses
+    # variables de travail -- VM_IP, FERNET_KEY, NODE_RANK -- qui ne sont pas
+    # des cles de .env et n'ont rien a rattraper.
+    debut = installation.index('cat > "$ENV_FILE" <<EOF')
+    corps = installation[debut:]
+    corps = corps[:corps.index('\nEOF\n')]
+
+    ecrites = set(re.findall(r'^([A-Z][A-Z0-9_]*)="', corps, re.MULTILINE))
+    assert len(ecrites) > 30, ('les cles du .env ne sont plus reconnues : %d'
+                               % len(ecrites))
+
+    table = poses[poses.index('CLES_DE_RATTRAPAGE=('):]
+    table = table[:table.index('\n)')]
+    rattrapees = set(re.findall(r"'([A-Z][A-Z0-9_]*)=", table))
+
+    SANS_RATTRAPAGE = {
+        'SECRET_KEY': 'secret : en regenerer un deconnecte toutes les sessions',
+        'DB_PASSWORD': 'secret propre a la machine',
+        'DB_ROOT_PASSWORD': 'secret propre a la machine',
+        'ORION_SECRET_ENCRYPTION_KEY': (
+            'cle Fernet : une cle neuve rend illisible tout ce qu elle a chiffre'),
+        'ORION_HA_SECRET': (
+            'cle de grappe : vit desormais en base, reprise une seule fois'),
+        'ALLOWED_HOSTS': 'depend de l IP et des domaines de CETTE machine',
+        'CSRF_TRUSTED_ORIGINS': 'depend des domaines de CETTE machine',
+        'CORS_ALLOWED_ORIGINS': 'depend des domaines de CETTE machine',
+        'ORION_LOGIN_DOMAIN': 'domaine de CE deploiement',
+        'ORION_FRONTEND_DOMAIN': 'domaine de CE deploiement',
+        'ORION_NS_DOMAIN': 'domaine de CE deploiement',
+        'ORION_NODE_DOMAIN': 'sous-domaine de CETTE machine',
+        'SIECLE_STORE_DOMAIN': 'domaine de CE deploiement',
+        'SIECLE_STORE_URL': 'domaine de CE deploiement',
+        'LUNEA_STORE_DOMAIN': 'domaine de CE deploiement',
+        'LUNEA_STORE_URL': 'domaine de CE deploiement',
+        'DB_ENGINE': 'une machine qui tourne a deja une base valide',
+        'DB_NAME': 'une machine qui tourne a deja une base valide',
+        'DB_USER': (
+            'vaut « orion » a l installation et « root » par defaut : '
+            'changer de compte sans changer le mot de passe couperait la base'),
+        'DB_HOST': 'une machine qui tourne a deja une base valide',
+        'DB_PORT': 'une machine qui tourne a deja une base valide',
+        'REDIS_URL': 'une machine qui tourne a deja des files valides',
+        'CACHE_URL': 'une machine qui tourne a deja des files valides',
+        'SECURE_SSL_REDIRECT': (
+            'False a l installation, True par defaut : l ecrire desactiverait '
+            'la redirection HTTPS'),
+        'SESSION_COOKIE_SECURE': (
+            'False a l installation, True par defaut : l ecrire retirerait '
+            'l attribut Secure du cookie de session'),
+        'CSRF_COOKIE_SECURE': (
+            'False a l installation, True par defaut : l ecrire retirerait '
+            'l attribut Secure du cookie CSRF'),
+        'BACKUP_DIR': (
+            'l installation ecrit /opt/orion/backups/, le defaut rend '
+            '<depot>/backups : l ecrire DEPLACERAIT les sauvegardes'),
+        'LOG_DIR': 'meme raison que BACKUP_DIR',
+        'DEBUG': 'production.py le fixe a False, le .env ne peut pas le relever',
+        'DJANGO_SETTINGS_MODULE': (
+            'sans elle rien ne demarre : elle est donc deja presente partout'),
+    }
+
+    oubliees = sorted(ecrites - rattrapees - set(SANS_RATTRAPAGE))
+    assert oubliees == [], (
+        'ces cles sont ecrites par l installation et ni rattrapees ni '
+        'justifiees : une machine deja en service ne les recevra jamais. '
+        'Ajoutez-les a CLES_DE_RATTRAPAGE dans '
+        'orion-appliquer-systeme.sh, ou a SANS_RATTRAPAGE ici avec la '
+        'raison MESUREE dans erp_btp/settings/ : %s' % oubliees)
+
+
 # ── L'ordre des étapes est du code, non un commentaire ──────────────────────
 
 def test_l_orchestrateur_execute_07_avant_03():
