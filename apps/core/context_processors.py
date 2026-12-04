@@ -540,10 +540,25 @@ NAV_MODULES = [
             {'label': _('Mises à jour'),       'url_name': 'system_updates:dashboard',        'icon_img': 'mises_a_jour.png', 'icon': 'ti-cloud-download'},
             {'label': _('Centre sauvegardes'), 'url_name': 'backup_center:dashboard',          'icon_img': 'centre_sauvegardes.png', 'icon': 'ti-server-2'},
             {'label': _('Haute dispo.'),       'url_name': 'high_availability:admin_settings', 'icon_img': 'haute_dispo.png', 'icon': 'ti-server'},
-            {'label': _('Nœuds HA'),           'url_name': 'high_availability:admin_nodes',    'icon_img': 'noeuds_ha.png', 'icon': 'ti-sitemap'},
-            {'label': _('Relier serveurs'),    'url_name': 'high_availability:admin_cluster',  'icon_img': 'noeuds_ha.png', 'icon': 'ti-binary-tree'},
+            {'label': _('Serveurs reliés'),    'url_name': 'high_availability:admin_nodes',    'icon_img': 'noeuds_ha.png', 'icon': 'ti-sitemap',
+             'synonymes': 'Nœuds HA nodes grappe cluster membres'},
+            # « Relier serveurs » pointait sur la grappe par convention de
+            # nommage, supprimee : une entree de menu qui mene a une URL qui
+            # n'existe plus leve NoReverseMatch au RENDU DU MENU, donc sur
+            # toutes les pages de l'ERP a la fois. Elle pointe desormais sur la
+            # liaison par cle, qui fait le meme travail en un collage.
+            {'label': _('Clé de liaison'),     'url_name': 'high_availability:admin_liaison',  'icon_img': 'noeuds_ha.png', 'icon': 'ti-key',
+             'synonymes': 'jeton token relier raccorder appairage rejoindre grappe secret'},
+            {'label': _('Répartition charge'), 'url_name': 'high_availability:admin_repartition', 'icon_img': 'noeuds_ha.png', 'icon': 'ti-scale',
+             'synonymes': 'load balancing équilibrage poids nginx DNS secours bascule'},
             {'label': _('Réseau privé'),       'url_name': 'high_availability:admin_mesh',     'icon_img': 'noeuds_ha.png', 'icon': 'ti-shield-lock'},
             {'label': _('Basculement HA'),     'url_name': 'high_availability:admin_failover', 'icon_img': 'basculement_ha.png', 'icon': 'ti-arrows-left-right'},
+            # La page de replication existait sans qu'aucun lien ni aucune
+            # entree de menu n'y mene : elle ne s'atteignait qu'en tapant
+            # son adresse. C'est elle qui dit si la base suit, donc la
+            # premiere a consulter quand une bascule inquiete.
+            {'label': _('Réplication'),        'url_name': 'high_availability:admin_replication', 'icon_img': 'noeuds_ha.png', 'icon': 'ti-database',
+             'synonymes': 'retard lag base de données MySQL réplica'},
             {'label': _('Paramètres'),         'url_name': 'private_saas:saas_settings',       'icon_img': 'params_saas.png', 'icon': 'ti-adjustments'},
             # Sans cette entree la page existe et personne ne la trouve --
             # le defaut que le commentaire d'« Ops — Fiabilite » decrit juste

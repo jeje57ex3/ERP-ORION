@@ -8,10 +8,12 @@ class HAActiveNodeWriteProtectionMiddleware:
     SAFE_PATHS = [
         '/ha/health/',
         '/ha/public-health/',
-        # La validation reciproque est un POST, et le candidat est par
-        # definition un noeud NON actif : sans cette exemption il se
-        # verrait refuser sa propre adhesion a la grappe.
-        '/ha/join-check/',
+        # LA LIAISON EST UN POST QUI ECRIT, adresse a un serveur qui
+        # n'est PAS l'actif -- c'est meme la definition d'un serveur qu'on
+        # relie. Sans cette exemption, un serveur secondaire refusait la
+        # liaison qu'on tentait d'etablir avec lui, et le message parlait
+        # d'ecriture refusee la ou il s'agissait d'une adhesion.
+        '/ha/liaison/',
         # Le vote d'election est un POST qui ECRIT (une voix par epoque,
         # persistee avant d'etre annoncee), et il est adresse a des noeuds
         # NON actifs par definition -- c'est tout l'objet d'une election.
@@ -43,7 +45,9 @@ class HAActiveNodeWriteProtectionMiddleware:
             return self.get_response(request)
 
         lock = OrionHAClusterLock.get_lock()
-        current_node_id = getattr(settings, 'ORION_NODE_ID', 'orion-primary')
+        from apps.high_availability import identite
+
+        current_node_id = identite.identifiant_local()
         if lock.active_node_id != current_node_id:
             return HttpResponseForbidden(
                 "Ce serveur Orion n'est pas le nœud actif. Écriture refusée."

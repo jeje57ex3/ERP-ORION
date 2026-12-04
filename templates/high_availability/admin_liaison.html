@@ -1,0 +1,368 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% comment %}
+  UNE SEULE PAGE POUR LES DEUX SENS DE LA LIAISON.
+
+  Le module en avait trois — convention de nommage, raccordement par URL,
+  échange de clés WireGuard — et aucune ne disait ce qu'il fallait faire sur
+  l'AUTRE machine. D'où l'ordre de cette page, qui est celui du geste :
+
+    1. Ce qu'on COPIE depuis ce serveur (le jeton).
+    2. Ce qu'on COLLE venant d'un autre.
+    3. Ce qui est déjà relié.
+{% endcomment %}
+
+{% block content %}
+<div class="orion-record-page">
+
+  <div class="orion-record-header">
+    <div class="orion-record-header-left">
+      <p class="orion-record-ref">{% trans "Super Admin · Haute disponibilité" %}</p>
+      <h1 class="orion-record-title">{% trans "Clé de liaison" %}</h1>
+      <p class="orion-record-subtitle text-muted small mb-0">
+        {% trans "Une clé, des identifiants. Un serveur se relie en collant un jeton — en local comme à distance." %}
+      </p>
+    </div>
+    <div class="orion-record-toolbar">
+      <a class="orion-btn" href="{% url 'high_availability:admin_nodes' %}">{% trans "Serveurs reliés" %}</a>
+      <a class="orion-btn" href="{% url 'high_availability:admin_repartition' %}">{% trans "Répartition" %}</a>
+      <a class="orion-btn" href="{% url 'high_availability:admin_mesh' %}">{% trans "Réseau privé" %}</a>
+      <a class="orion-btn" href="{% url 'high_availability:admin_settings' %}">{% trans "Paramètres HA" %}</a>
+    </div>
+  </div>
+
+  {% if messages %}
+    {% for msg in messages %}
+      <div class="orion-alert {% if msg.tags == 'error' %}danger{% elif msg.tags == 'warning' %}warning{% elif msg.tags == 'success' %}success{% else %}info{% endif %}">{{ msg }}</div>
+    {% endfor %}
+  {% endif %}
+
+  {# ── 1. Identité de CE serveur ───────────────────────────────────────── #}
+  <div class="orion-record-panel">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Ce serveur" %}</h3>
+    </div>
+    <div class="orion-record-panel-body">
+
+      <table class="orion-table">
+        <tbody>
+          <tr>
+            <th style="width:220px;">{% trans "Identifiant" %}</th>
+            <td>
+              <code>{{ identite.node_id }}</code>
+              {% if identite.origine == 'environnement' %}
+                <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">
+                  {% trans "Repris du fichier .env de cette machine, pour ne pas changer d'identité au cours de la mise à jour. Les installations neuves en reçoivent un tout seules." %}
+                </p>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <th>{% trans "Rang de préséance" %}</th>
+            <td>{{ identite.rang }}</td>
+          </tr>
+          <tr>
+            <th>{% trans "Clé de la grappe" %}</th>
+            <td>
+              <code>{{ settings_obj.cle_abregee }}</code>
+              <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">
+                {% trans "Abrégée volontairement : la clé entière est dans le jeton ci-dessous, et un écran qu'on partage ou qu'on projette la divulguerait." %}
+                {% if settings_obj.cle_grappe_posee_le %}
+                  {% trans "Posée le" %} {{ settings_obj.cle_grappe_posee_le|date:"d/m/Y à H:i" }}.
+                {% endif %}
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <th>{% trans "Adresse publique" %}</th>
+            <td>
+              {% if adresse_locale %}
+                <code>{{ adresse_locale }}</code>
+              {% else %}
+                <span class="orion-badge warning dot">{% trans "à renseigner" %}</span>
+              {% endif %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {% comment %} L'adresse ne peut pas être devinée : l'en-tête Host de la requête
+         courante peut être un nom interne, une IP ou celui d'un proxy. {% endcomment %}
+      <form method="post" novalidate style="margin-top:12px;">
+        {% csrf_token %}
+        {% for field in form_adresse %}
+          <div class="orion-form-row">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}
+              <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">{{ field.help_text }}</p>
+            {% endif %}
+            {% if field.errors %}
+              <p style="font-size:12px;margin:4px 0 0;color:var(--orion-danger);">{{ field.errors|first }}</p>
+            {% endif %}
+          </div>
+        {% endfor %}
+        <div class="orion-form-actions">
+          <button type="submit" name="action" value="adresse" class="orion-btn">
+            {% trans "Enregistrer l'adresse" %}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# ── 2. Le jeton à copier ────────────────────────────────────────────── #}
+  <div class="orion-record-panel" style="margin-top:12px;">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Jeton à copier vers un autre serveur" %}</h3>
+    </div>
+    <div class="orion-record-panel-body">
+      {% if jeton %}
+        <p class="orion-text-muted" style="font-size:13px;">
+          {% trans "Copiez cette chaîne, puis collez-la dans « Relier un serveur » sur l'AUTRE machine. Elle porte l'adresse, l'identifiant et la clé : il n'y a rien d'autre à recopier." %}
+        </p>
+        <textarea class="orion-form-control" rows="3" readonly
+                  onclick="this.select()"
+                  style="font-family:monospace;font-size:12px;">{{ jeton }}</textarea>
+        <div class="orion-alert warning" style="margin-top:12px;">
+          {% trans "Ce jeton contient la clé de la grappe. Il se transmet comme un mot de passe : qui l'obtient peut relier un serveur à la vôtre." %}
+        </div>
+      {% else %}
+        <div class="orion-alert warning">{{ defaut_jeton }}</div>
+      {% endif %}
+
+      <form method="post" style="margin-top:12px;"
+            onsubmit="return confirm('{% trans "Régénérer la clé coupera les serveurs déjà reliés jusqu\'à ce qu\'ils reçoivent la nouvelle. Continuer ?" %}');">
+        {% csrf_token %}
+        <button type="submit" name="action" value="regenerer" class="orion-btn danger">
+          {% trans "Régénérer la clé de la grappe" %}
+        </button>
+        <p class="orion-text-muted" style="font-size:12px;margin:6px 0 0;">
+          {% trans "À faire si le jeton a fuité. Les serveurs déjà reliés recevront la nouvelle clé par la réplication ; ceux dont la réplication ne fonctionne pas devront être reliés de nouveau avec un jeton frais." %}
+        </p>
+      </form>
+    </div>
+  </div>
+
+  {# ── 3. Relier un autre serveur ──────────────────────────────────────── #}
+  <div class="orion-record-grid" style="margin-top:12px;">
+
+    <div class="orion-record-panel">
+      <div class="orion-record-panel-header">
+        <h3 class="orion-record-panel-title">{% trans "Relier un serveur" %}</h3>
+      </div>
+      <div class="orion-record-panel-body">
+        <form method="post" novalidate>
+          {% csrf_token %}
+
+          {% if form.non_field_errors %}
+            <div class="orion-alert danger">{{ form.non_field_errors }}</div>
+          {% endif %}
+
+          <div class="orion-form-row">
+            <label for="{{ form.jeton.id_for_label }}">{{ form.jeton.label }}</label>
+            {{ form.jeton }}
+            <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">{{ form.jeton.help_text }}</p>
+            {% if form.jeton.errors %}
+              <p style="font-size:12px;margin:4px 0 0;color:var(--orion-danger);">{{ form.jeton.errors|first }}</p>
+            {% endif %}
+          </div>
+
+          {% comment %} Saisie détaillée : porte de secours, repliée. Le jeton se perd —
+             clé régénérée, adresse reçue par téléphone, réparation depuis une
+             sauvegarde — et une porte de secours verrouillée ne sert à rien. {% endcomment %}
+          <details style="margin:8px 0 12px;" {% if form.adresse.errors or form.cle.errors %}open{% endif %}>
+            <summary style="cursor:pointer;font-size:13px;">
+              {% trans "Pas de jeton ? Saisir l'adresse et la clé à la main" %}
+            </summary>
+            <div style="margin-top:10px;">
+              {% for field in form %}
+                {% if field.name != 'jeton' %}
+                  <div class="orion-form-row">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}
+                      <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">{{ field.help_text }}</p>
+                    {% endif %}
+                    {% if field.errors %}
+                      <p style="font-size:12px;margin:4px 0 0;color:var(--orion-danger);">{{ field.errors|first }}</p>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              {% endfor %}
+            </div>
+          </details>
+
+          <div class="orion-form-actions">
+            <button type="submit" name="action" value="tester" class="orion-btn">
+              {% trans "Tester" %}
+            </button>
+            <button type="submit" name="action" value="relier" class="orion-btn primary">
+              {% trans "Relier ce serveur" %}
+            </button>
+            <button type="submit" name="action" value="rejoindre" class="orion-btn">
+              {% trans "Rejoindre sa grappe" %}
+            </button>
+          </div>
+
+          <table class="orion-table" style="margin-top:12px;">
+            <tbody>
+              <tr>
+                <th style="width:150px;">{% trans "Tester" %}</th>
+                <td style="font-size:12px;">{% trans "N'écrit rien. Éprouve la liaison avec la clé fournie." %}</td>
+              </tr>
+              <tr>
+                <th>{% trans "Relier" %}</th>
+                <td style="font-size:12px;">
+                  {% trans "Ajoute ce serveur à LA grappe de celui-ci. Les deux machines s'enregistrent mutuellement et échangent leurs clés de réseau privé en un seul aller-retour." %}
+                </td>
+              </tr>
+              <tr>
+                <th>{% trans "Rejoindre" %}</th>
+                <td style="font-size:12px;">
+                  {% trans "L'inverse : CE serveur adopte la clé du jeton et entre dans la grappe de l'autre. À utiliser sur une machine neuve. Si la liaison échoue, la clé est remise comme elle était." %}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </form>
+      </div>
+    </div>
+
+    {# ── Épreuve de la liaison ─────────────────────────────────────────── #}
+    <div class="orion-record-panel">
+      <div class="orion-record-panel-header">
+        <h3 class="orion-record-panel-title">{% trans "Épreuve de la liaison" %}</h3>
+      </div>
+      <div class="orion-record-panel-body">
+        {% if not compte_rendu %}
+          <p class="orion-text-muted">{% trans "Collez un jeton et lancez le test." %}</p>
+          <p class="orion-text-muted" style="font-size:12px;">
+            {% trans "Cinq contrôles : résolution du nom, joignabilité, clé de la grappe, identité, état de la base. Chaque échec nomme sa cause probable et son remède — six causes très différentes donnent sinon le même « le serveur ne répond pas »." %}
+          </p>
+        {% else %}
+          {% with diagnostic=compte_rendu.diagnostic %}
+            {% if diagnostic.ok %}
+              <div class="orion-alert success">{% trans "Liaison opérationnelle." %}</div>
+            {% elif diagnostic.identity_ok %}
+              <div class="orion-alert warning">
+                {% trans "Serveur identifié, mais des points restent à corriger. La liaison est possible ; traitez-les avant de compter sur ce serveur." %}
+              </div>
+            {% else %}
+              <div class="orion-alert danger">
+                {% trans "Liaison inexploitable : le serveur ne peut pas être identifié de façon fiable." %}
+              </div>
+            {% endif %}
+
+            <table class="orion-table">
+              <tbody>
+                {% for step in diagnostic.steps %}
+                <tr>
+                  <td style="width:96px;vertical-align:top;">
+                    {% if step.ok %}
+                      <span class="orion-badge success dot">{% trans "OK" %}</span>
+                    {% else %}
+                      <span class="orion-badge danger dot">{% trans "À corriger" %}</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <strong>{{ step.name }}</strong><br>
+                    <span style="font-size:12px;">{{ step.detail }}</span>
+                    {% if step.remedy %}
+                      <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">{{ step.remedy }}</p>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+
+            {% if diagnostic.node_id %}
+              <p class="orion-text-muted" style="font-size:12px;margin-top:8px;">
+                {% trans "Identifiant relevé sur le serveur" %} : <code>{{ diagnostic.node_id }}</code>
+              </p>
+            {% endif %}
+          {% endwith %}
+
+          {% comment %} Le réseau privé est rapporté séparément : son échec n'annule pas
+             la liaison, et le confondre avec elle ferait croire à un échec
+             total là où deux serveurs d'un même réseau local n'en ont aucun
+             besoin. {% endcomment %}
+          {% if compte_rendu.reseau_prive %}
+            <div class="orion-alert {% if compte_rendu.reseau_prive.ok %}success{% else %}warning{% endif %}" style="margin-top:12px;">
+              <strong>{% trans "Réseau privé" %}</strong> — {{ compte_rendu.reseau_prive.detail }}
+            </div>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# ── 4. État des liaisons ────────────────────────────────────────────── #}
+  <div class="orion-record-panel" style="margin-top:12px;">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Serveurs de la grappe" %}</h3>
+    </div>
+    <div class="orion-record-panel-body" style="padding:0;">
+      <table class="orion-table">
+        <thead>
+          <tr>
+            <th>{% trans "Rang" %}</th>
+            <th>{% trans "Serveur" %}</th>
+            <th>{% trans "Identifiant" %}</th>
+            <th>{% trans "Adresse" %}</th>
+            <th>{% trans "Joignable" %}</th>
+            <th>{% trans "Réseau privé" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ligne in etat.lignes %}
+          <tr>
+            <td>{{ ligne.node.priority }}</td>
+            <td>
+              {{ ligne.node.name }}
+              {% if ligne.est_ce_serveur %}
+                <span class="orion-badge info dot">{% trans "ce serveur" %}</span>
+              {% endif %}
+              {% if ligne.node.is_current_active %}
+                <span class="orion-badge success dot">{% trans "actif" %}</span>
+              {% endif %}
+            </td>
+            <td><code style="font-size:11px;">{{ ligne.node.node_id }}</code></td>
+            <td style="font-size:12px;">{{ ligne.node.base_url|default:"—" }}</td>
+            <td>
+              {% if ligne.est_ce_serveur %}
+                <span class="orion-text-muted" style="font-size:12px;">—</span>
+              {% elif ligne.joignable %}
+                <span class="orion-badge success dot">{{ ligne.age_battement }} s</span>
+              {% elif ligne.age_battement %}
+                <span class="orion-badge danger dot">{{ ligne.age_battement }} s</span>
+              {% else %}
+                <span class="orion-badge warning dot">{% trans "jamais" %}</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if ligne.est_ce_serveur %}
+                <span class="orion-text-muted" style="font-size:12px;">—</span>
+              {% elif ligne.reseau_prive %}
+                <span class="orion-badge success dot">{% trans "clé échangée" %}</span>
+              {% else %}
+                <span class="orion-badge warning dot">{% trans "sans clé" %}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6" class="orion-text-muted" style="padding:16px;">
+              {% trans "Aucun serveur. Celui-ci apparaîtra dès que vous aurez enregistré son adresse ci-dessus." %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

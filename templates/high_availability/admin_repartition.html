@@ -1,0 +1,353 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% comment %}
+  RÉPARTITION DE CHARGE ET SERVEURS DE SECOURS, SUR UN SEUL ÉCRAN.
+
+  Les deux se règlent ensemble : un serveur qui encaisse la moitié du trafic
+  et qu'on n'a pas autorisé à prendre la main laisse, à sa chute, la moitié
+  des visiteurs sans destination. Deux écrans séparés rendaient cette
+  contradiction invisible.
+
+  L'ordre de la page suit l'ordre du raisonnement : d'abord ce qui ne va pas,
+  puis la règle, puis serveur par serveur, puis l'application.
+{% endcomment %}
+
+{% block content %}
+<div class="orion-record-page">
+
+  <div class="orion-record-header">
+    <div class="orion-record-header-left">
+      <p class="orion-record-ref">{% trans "Super Admin · Haute disponibilité" %}</p>
+      <h1 class="orion-record-title">{% trans "Répartition de charge" %}</h1>
+      <p class="orion-record-subtitle text-muted small mb-0">
+        {% trans "Qui sert le trafic, dans quelle proportion, et qui prend la main en cas de panne." %}
+      </p>
+    </div>
+    <div class="orion-record-toolbar">
+      <a class="orion-btn" href="{% url 'high_availability:admin_liaison' %}">{% trans "Clé de liaison" %}</a>
+      <a class="orion-btn" href="{% url 'high_availability:admin_nodes' %}">{% trans "Serveurs reliés" %}</a>
+      <a class="orion-btn" href="{% url 'high_availability:admin_failover' %}">{% trans "Basculement" %}</a>
+      <a class="orion-btn" href="{% url 'high_availability:admin_settings' %}">{% trans "Paramètres HA" %}</a>
+    </div>
+  </div>
+
+  {% if messages %}
+    {% for msg in messages %}
+      <div class="orion-alert {% if msg.tags == 'error' %}danger{% elif msg.tags == 'warning' %}warning{% elif msg.tags == 'success' %}success{% else %}info{% endif %}">{{ msg }}</div>
+    {% endfor %}
+  {% endif %}
+
+  {# ── Ce qui ne va pas, en premier ─────────────────────────────────────── #}
+  {% if avertissements %}
+    <div class="orion-alert warning">
+      <strong>{% trans "À savoir avant d'appliquer" %}</strong>
+      <ul style="margin:8px 0 0;padding-left:20px;">
+        {% for avis in avertissements %}
+          <li style="margin-bottom:4px;">{{ avis }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {# ── Pourquoi deux leviers ────────────────────────────────────────────── #}
+  <div class="orion-record-panel">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Les deux leviers, et ce que chacun fait" %}</h3>
+    </div>
+    <div class="orion-record-panel-body">
+      <p class="orion-text-muted" style="font-size:13px;">
+        {% trans "Orion est ce qu'on répartit : il ne voit pas les requêtes qui ne lui parviennent pas, et la décision d'envoyer un visiteur vers tel serveur se prend donc en amont de lui. D'où ces deux leviers, qui ne font pas la même chose." %}
+      </p>
+      <table class="orion-table">
+        <thead>
+          <tr>
+            <th style="width:120px;">{% trans "Levier" %}</th>
+            <th>{% trans "Ce qu'il apporte" %}</th>
+            <th>{% trans "Ce qu'il ne fait pas" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>DNS</strong></td>
+            <td style="font-size:12px;">
+              {% trans "Plusieurs enregistrements pour un même nom. Un serveur tombé quitte le tour : c'est la disponibilité." %}
+            </td>
+            <td style="font-size:12px;">
+              {% trans "Les poids. Le DNS ne sait pas les exprimer : trois serveurs donnent trois parts égales. Et un résolveur garde sa réponse en cache, donc le retrait d'un serveur mort n'est jamais instantané." %}
+            </td>
+          </tr>
+          <tr>
+            <td><strong>nginx</strong></td>
+            <td style="font-size:12px;">
+              {% trans "Les poids pour de vrai, la santé testée activement, et un visiteur qui garde son serveur." %}
+            </td>
+            <td style="font-size:12px;">
+              {% trans "Le serveur qui porte ce bloc devient le point de passage de TOUT le trafic : s'il tombe, les autres ne servent plus à rien." %}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="orion-text-muted" style="font-size:12px;">
+        {% trans "Les deux ensemble donnent ce qu'on attend : le DNS écarte les serveurs morts, nginx distribue derrière selon les poids." %}
+      </p>
+    </div>
+  </div>
+
+  {# ── Réglages ─────────────────────────────────────────────────────────── #}
+  <div class="orion-record-panel" style="margin-top:12px;">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Règle et serveurs de secours" %}</h3>
+    </div>
+    <div class="orion-record-panel-body">
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="orion-alert danger">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% for field in form %}
+          <div class="orion-form-row">
+            {% if field.field.widget.input_type == 'checkbox' %}
+              <label for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+            {% else %}
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+            {% endif %}
+            {% if field.help_text %}
+              <p class="orion-text-muted" style="font-size:12px;margin:4px 0 0;">{{ field.help_text }}</p>
+            {% endif %}
+            {% if field.errors %}
+              <p style="font-size:12px;margin:4px 0 0;color:var(--orion-danger);">{{ field.errors|first }}</p>
+            {% endif %}
+          </div>
+        {% endfor %}
+
+        <div class="orion-form-actions">
+          <button type="submit" name="action" value="enregistrer" class="orion-btn primary">
+            {% trans "Enregistrer les réglages" %}
+          </button>
+        </div>
+        <p class="orion-text-muted" style="font-size:12px;margin-top:8px;">
+          {% trans "Enregistrer n'applique rien : les deux boutons du bas touchent le trafic de production, et on doit pouvoir relire ce qu'ils feront avant de les presser." %}
+        </p>
+      </form>
+    </div>
+  </div>
+
+  {# ── Serveur par serveur ──────────────────────────────────────────────── #}
+  <div class="orion-record-panel" style="margin-top:12px;">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Part de chaque serveur" %}</h3>
+    </div>
+    <div class="orion-record-panel-body" style="padding:0;">
+      <table class="orion-table">
+        <thead>
+          <tr>
+            <th>{% trans "Serveur" %}</th>
+            <th>{% trans "Rôle de trafic" %}</th>
+            <th style="width:90px;">{% trans "Poids" %}</th>
+            <th style="width:110px;">{% trans "Part reçue" %}</th>
+            <th style="width:80px;">{% trans "Rang" %}</th>
+            <th style="width:120px;">{% trans "Peut la main" %}</th>
+            <th>{% trans "Dans le tour" %}</th>
+            <th style="width:110px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ligne in tableau.lignes %}
+          {% comment %} Le <form> vit dans la DERNIÈRE cellule, et les champs le
+             désignent par l'attribut `form` du HTML5. Placé directement dans
+             le <tr>, il serait hissé hors du tableau par le navigateur et le
+             bouton enverrait un formulaire vide. {% endcomment %}
+          <tr>
+              <td style="vertical-align:top;">
+                <strong>{{ ligne.node.name }}</strong>
+                {% if ligne.est_ce_serveur %}
+                  <span class="orion-badge info dot">{% trans "ce serveur" %}</span>
+                {% endif %}
+                {% if ligne.node.is_current_active %}
+                  <span class="orion-badge success dot">{% trans "actif" %}</span>
+                {% endif %}
+                <br><code style="font-size:11px;">{{ ligne.hote|default:ligne.node.node_id }}</code>
+              </td>
+              <td style="vertical-align:top;">{{ ligne.form.role_trafic }}</td>
+              <td style="vertical-align:top;">{{ ligne.form.poids_repartition }}</td>
+              <td style="vertical-align:top;">
+                {% if ligne.dans_la_rotation %}
+                  <strong>{{ ligne.part|floatformat:1 }} %</strong>
+                  {% if not tableau.poids_appliques %}
+                    <br><span class="orion-text-muted" style="font-size:11px;">{% trans "parts égales" %}</span>
+                  {% endif %}
+                {% else %}
+                  <span class="orion-text-muted">0 %</span>
+                {% endif %}
+              </td>
+              <td style="vertical-align:top;">{{ ligne.form.priority }}</td>
+              <td style="vertical-align:top;font-size:12px;">
+                <label style="display:block;">{{ ligne.form.is_failover_target }} {% trans "promu" %}</label>
+                <label style="display:block;">{{ ligne.form.allow_auto_failover }} {% trans "auto." %}</label>
+              </td>
+              <td style="vertical-align:top;font-size:12px;">
+                {% if ligne.dans_la_rotation %}
+                  <span class="orion-badge success dot">{% trans "oui" %}</span>
+                  {% if ligne.lectures_seules %}
+                    <br><span class="orion-text-muted" style="font-size:11px;">
+                      {% trans "lectures seules : hors rotation DNS, et dans un amont nginx séparé" %}
+                    </span>
+                  {% endif %}
+                {% else %}
+                  <span class="orion-badge warning dot">{% trans "non" %}</span>
+                  <br><span class="orion-text-muted" style="font-size:11px;">{{ ligne.motif }}</span>
+                {% endif %}
+              </td>
+              <td style="vertical-align:top;">
+                <form method="post" id="repartition-{{ ligne.node.pk }}">
+                  {% csrf_token %}
+                  <input type="hidden" name="node_pk" value="{{ ligne.node.pk }}">
+                  <button type="submit" name="action" value="serveur" class="orion-btn sm">
+                    {% trans "Enregistrer" %}
+                  </button>
+                </form>
+                <a href="{% url 'high_availability:admin_node_detail' ligne.node.pk %}"
+                   class="orion-btn sm" style="margin-top:4px;">{% trans "Fiche" %}</a>
+              </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="8" class="orion-text-muted" style="padding:16px;">
+              {% trans "Aucun serveur." %}
+              <a href="{% url 'high_availability:admin_liaison' %}">{% trans "Reliez-en un" %}</a>.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {# ── Ordre de reprise ─────────────────────────────────────────────────── #}
+  <div class="orion-record-panel" style="margin-top:12px;">
+    <div class="orion-record-panel-header">
+      <h3 class="orion-record-panel-title">{% trans "Ordre de reprise en cas de panne" %}</h3>
+    </div>
+    <div class="orion-record-panel-body" style="padding:0;">
+      <table class="orion-table">
+        <thead>
+          <tr>
+            <th style="width:70px;">{% trans "Rang" %}</th>
+            <th>{% trans "Serveur" %}</th>
+            <th>{% trans "Peut prendre la main" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entree in precedence %}
+          <tr>
+            <td>{{ entree.node.priority }}</td>
+            <td>
+              {{ entree.node.name }}
+              {% if entree.node.is_current_active %}
+                <span class="orion-badge success dot">{% trans "actif" %}</span>
+              {% endif %}
+            </td>
+            <td style="font-size:12px;">
+              {% if entree.eligible %}
+                <span class="orion-badge success dot">{% trans "oui" %}</span>
+              {% else %}
+                <span class="orion-badge warning dot">{% trans "non" %}</span>
+                <span class="orion-text-muted">{{ entree.reason }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="3" class="orion-text-muted" style="padding:16px;">
+              {% trans "Aucun serveur ne peut reprendre la main." %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {# ── Application ──────────────────────────────────────────────────────── #}
+  <div class="orion-record-grid" style="margin-top:12px;">
+
+    <div class="orion-record-panel">
+      <div class="orion-record-panel-header">
+        <h3 class="orion-record-panel-title">{% trans "Publier la rotation DNS" %}</h3>
+      </div>
+      <div class="orion-record-panel-body">
+        {% if plan_dns.nom %}
+          <p style="font-size:13px;">
+            {% trans "Nom à faire tourner" %} : <code>{{ plan_dns.nom }}</code>
+          </p>
+        {% else %}
+          <div class="orion-alert warning">
+            {% trans "Aucun nom à faire tourner n'est renseigné : il n'y a rien à publier." %}
+          </div>
+        {% endif %}
+
+        <p class="orion-text-muted" style="font-size:12px;">
+          {% trans "Ce que la publication écrirait, un enregistrement CNAME par serveur :" %}
+        </p>
+        <ul style="font-size:12px;">
+          {% for hote in plan_dns.hotes %}
+            <li><code>{{ hote }}</code></li>
+          {% empty %}
+            <li class="orion-text-muted">{% trans "aucun — la publication serait refusée" %}</li>
+          {% endfor %}
+        </ul>
+
+        {% if plan_dns.ecartes %}
+          <p class="orion-text-muted" style="font-size:12px;margin-top:8px;">{% trans "Écartés" %} :</p>
+          <ul style="font-size:12px;">
+            {% for ecarte in plan_dns.ecartes %}
+              <li><code>{{ ecarte.hote }}</code> — {{ ecarte.motif }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+
+        <form method="post" style="margin-top:10px;">
+          {% csrf_token %}
+          <button type="submit" name="action" value="dns" class="orion-btn primary"
+                  {% if not plan_dns.hotes %}disabled{% endif %}>
+            {% trans "Publier maintenant" %}
+          </button>
+        </form>
+        <p class="orion-text-muted" style="font-size:12px;margin-top:8px;">
+          {% trans "Les ajouts se font avant les retraits : dans cet ordre, le nom résout toujours vers au moins un serveur valide. Seuls les CNAME de ce nom sont touchés ; les enregistrements d'un autre type sont laissés intacts. Une rotation vide est refusée — supprimer le dernier enregistrement rendrait le site injoignable, cette page comprise." %}
+        </p>
+      </div>
+    </div>
+
+    <div class="orion-record-panel">
+      <div class="orion-record-panel-header">
+        <h3 class="orion-record-panel-title">{% trans "Poser le bloc nginx" %}</h3>
+      </div>
+      <div class="orion-record-panel-body">
+        <p class="orion-text-muted" style="font-size:12px;">
+          {% trans "Ce qui serait écrit sur CE serveur :" %}
+        </p>
+        <textarea class="orion-form-control" rows="14" readonly
+                  onclick="this.select()"
+                  style="font-family:monospace;font-size:11px;">{{ config_nginx }}</textarea>
+
+        <form method="post" style="margin-top:10px;">
+          {% csrf_token %}
+          <button type="submit" name="action" value="nginx" class="orion-btn primary"
+                  {% if not settings_obj.repartition_nginx_active %}disabled{% endif %}>
+            {% trans "Poser et recharger nginx" %}
+          </button>
+        </form>
+        <p class="orion-text-muted" style="font-size:12px;margin-top:8px;">
+          {% trans "La configuration est validée avant le rechargement : un bloc fautif accepté puis rechargé couperait le site, et cette page avec lui. En cas d'échec de validation, l'ancien bloc est remis." %}
+        </p>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

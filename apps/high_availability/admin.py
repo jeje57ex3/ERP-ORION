@@ -10,14 +10,29 @@ from apps.high_availability.models import (
 
 @admin.register(OrionHANode)
 class OrionHANodeAdmin(admin.ModelAdmin):
-    list_display = ('node_id', 'name', 'role', 'priority', 'status', 'is_current_active', 'is_failover_target', 'last_heartbeat_at')
-    list_filter = ('role', 'status', 'is_current_active', 'is_enabled')
+    list_display = ('node_id', 'name', 'role', 'priority', 'status', 'is_current_active', 'role_trafic', 'poids_repartition', 'last_heartbeat_at')
+    list_filter = ('role', 'status', 'is_current_active', 'is_enabled', 'role_trafic')
     search_fields = ('node_id', 'name', 'region')
     readonly_fields = ('created_at', 'updated_at', 'last_heartbeat_at', 'last_health_payload')
     ordering = ('priority',)
     fieldsets = (
         ('Identité', {'fields': ('node_id', 'name', 'role', 'priority', 'region')}),
         ('Réseau', {'fields': ('base_url', 'public_ip', 'private_ip')}),
+        ('Réseau privé', {
+            'fields': ('cle_wireguard', 'endpoint_wireguard'),
+            'description': (
+                "Échangées toutes seules par la liaison par clé. "
+                "Les saisir ici ne sert qu'au rattrapage."
+            ),
+        }),
+        ('Répartition de charge', {
+            'fields': ('role_trafic', 'poids_repartition'),
+            'description': (
+                "Un champ absent d'un fieldset est invisible dans cet écran : "
+                "ces deux-là décident si le serveur reçoit du trafic, et dans "
+                "quelle proportion."
+            ),
+        }),
         ('État', {'fields': ('status', 'is_enabled', 'is_current_active', 'is_failover_target', 'allow_auto_failover')}),
         ('Réplication', {'fields': ('database_role', 'database_status', 'replication_lag_seconds', 'media_sync_status', 'media_last_sync_at')}),
         ('Heartbeat', {'fields': ('last_heartbeat_at', 'last_health_payload', 'app_version', 'git_commit')}),

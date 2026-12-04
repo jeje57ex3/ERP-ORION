@@ -74,6 +74,10 @@ class OrionHANodeForm(forms.ModelForm):
             'is_current_active',
             'is_failover_target',
             'allow_auto_failover',
+            'role_trafic',
+            'poids_repartition',
+            'cle_wireguard',
+            'endpoint_wireguard',
             'notes',
         ]
 
@@ -103,95 +107,217 @@ class OrionHANodeForm(forms.ModelForm):
         return cleaned_data
 
 
-class OrionHAConnectForm(forms.Form):
-    """Raccordement d'un serveur au cluster : le strict nécessaire.
+class OrionHALiaisonForm(forms.Form):
+    """Relier un serveur : un jeton collé, ou trois champs saisis.
 
-    L'identifiant du nœud n'y figure pas, volontairement. Il est relevé sur le
-    serveur distant, seule source qui ne puisse pas se désynchroniser de son
-    ORION_NODE_ID — et un identifiant saisi à la main qui en diffère donne un
-    serveur qui refuse toutes les écritures sans que rien ne l'explique.
+    POURQUOI LES DEUX. Le jeton est la voie normale — une chaîne, un
+    collage, rien à retaper. Mais il se perd : on régénère la clé, on reçoit
+    l'adresse par téléphone, on répare une liaison depuis une sauvegarde. La
+    saisie détaillée est la porte de secours, et une porte de secours
+    verrouillée ne sert à rien.
+
+    `clean` tranche entre les deux et renvoie TOUJOURS les trois valeurs sous
+    `adresse`, `node_id` et `cle`, si bien que la vue n'a jamais à savoir
+    laquelle des deux voies a été prise.
     """
 
-    base_url = forms.CharField(
-        label='Adresse du serveur',
-        max_length=200,
-        help_text='Son sous-domaine propre, par exemple serveur2.exemple.fr. '
-                  'Le https:// est ajouté si vous l\'omettez.',
+    jeton = forms.CharField(
+        label='Jeton de liaison', required=False,
+        widget=forms.Textarea(attrs={'rows': 3}),
+        help_text='Copié depuis la page « Clé de liaison » de l\'autre '
+                  'serveur. Il porte à lui seul l\'adresse, l\'identifiant '
+                  'et la clé.',
     )
-    name = forms.CharField(label='Nom affiché', max_length=180)
-    priority = forms.IntegerField(
-        label='Rang de préséance',
-        min_value=1,
-        help_text='1 reprend la main en priorité. Indépendant du rôle courant.',
+
+    adresse = forms.CharField(
+        label='Adresse du serveur', max_length=200, required=False,
+        help_text='Ex. serveur2.exemple.fr. Le https:// est ajouté si vous '
+                  'l\'omettez.',
     )
-    region = forms.CharField(label='Emplacement', max_length=80, required=False)
-    is_failover_target = forms.BooleanField(
-        label='Peut recevoir la main', required=False, initial=True,
+    node_id = forms.CharField(
+        label='Identifiant du serveur', max_length=120, required=False,
+        help_text='Facultatif : il est de toute façon relevé sur le serveur '
+                  'lui-même. Renseigné, il sert de contrôle.',
     )
-    allow_auto_failover = forms.BooleanField(
-        label='Promotion automatique autorisée', required=False, initial=True,
+    cle = forms.CharField(
+        label='Clé de la grappe', max_length=128, required=False,
+        help_text='Celle affichée par l\'autre serveur.',
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # La feuille de style ne cible nommément que text/email/tel : un champ
-        # entier, rendu en <input type="number">, resterait sans habillage.
         for champ in self.fields.values():
             if not isinstance(champ.widget, forms.CheckboxInput):
                 champ.widget.attrs.setdefault('class', 'orion-form-control')
 
+    def clean(self):
+        donnees = super().clean()
+        jeton_brut = (donnees.get('jeton') or '').strip()
 
-class OrionHAClusterForm(forms.ModelForm):
-    """Réglages de la grappe : un domaine, un motif, et c'est tout.
+        if jeton_brut:
+            from apps.high_availability.jeton import JetonInvalide, lire_jeton
 
-    Le rang et l'adresse de chaque serveur se déduisent du nommage, au lieu
-    d'être saisis séparément pour chaque machine — deux données qui pouvaient
-    se contredire.
+            try:
+                lu = lire_jeton(jeton_brut)
+            except JetonInvalide as exc:
+                # L'erreur est portée par le champ « jeton » et non par le
+                # formulaire entier : c'est là que l'exploitant doit regarder,
+                # et un message global le laisserait chercher.
+                self.add_error('jeton', str(exc))
+                return donnees
+
+            donnees['adresse'] = lu['adresse']
+            donnees['node_id'] = lu['node_id']
+            donnees['cle'] = lu['cle']
+            return donnees
+
+        manquants = [
+            etiquette for champ, etiquette in
+            (('adresse', 'l\'adresse'), ('cle', 'la clé'))
+            if not (donnees.get(champ) or '').strip()
+        ]
+        if manquants:
+            raise forms.ValidationError(
+                'Collez un jeton de liaison, ou renseignez au minimum '
+                + ' et '.join(manquants) + '.'
+            )
+        return donnees
+
+
+class OrionHAAdresseLocaleForm(forms.Form):
+    """Adresse à laquelle les AUTRES serveurs joignent celui-ci.
+
+    Demandée séparément parce que ce serveur ne peut pas la deviner : il voit
+    l'en-tête Host de la requête en cours, qui peut être un nom interne, une
+    adresse IP, ou le nom d'un proxy. Et elle entre dans le jeton — un jeton
+    portant une adresse que personne d'autre ne résout ne sert à rien.
     """
+
+    adresse = forms.CharField(
+        label='Adresse publique de ce serveur', max_length=200,
+        help_text='Son sous-domaine propre, ex. serveur1.exemple.fr. C\'est '
+                  'cette adresse qui entre dans le jeton.',
+    )
+    nom = forms.CharField(
+        label='Nom affiché', max_length=180, required=False,
+        help_text='Facultatif. Ex. « Siège, Lille ».',
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for champ in self.fields.values():
+            champ.widget.attrs.setdefault('class', 'orion-form-control')
+
+
+class OrionHARepartitionForm(forms.ModelForm):
+    """Réglages de la répartition de charge et des serveurs de secours."""
 
     class Meta:
         model = OrionHASettings
         fields = [
-            'cluster_base_domain',
-            'node_name_pattern',
-            'cluster_max_nodes',
-            'cluster_use_https',
+            'repartition_active',
+            'repartition_strategie',
+            'repartition_retrait_auto',
+            'repartition_dns_active',
+            'repartition_dns_nom',
+            'repartition_nginx_active',
+            'repartition_nginx_port',
+            'preferred_secondary_node',
+            'failback_policy',
+            'failback_min_stable_seconds',
         ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['preferred_secondary_node'].queryset = (
+            OrionHANode.objects.filter(is_enabled=True).order_by('priority')
+        )
+        self.fields['preferred_secondary_node'].label = 'Serveur de secours préféré'
         for champ in self.fields.values():
             if not isinstance(champ.widget, forms.CheckboxInput):
                 champ.widget.attrs.setdefault('class', 'orion-form-control')
 
-    def clean_node_name_pattern(self):
-        motif = (self.cleaned_data.get('node_name_pattern') or '').strip()
-        if '{n}' not in motif:
+    def clean_repartition_dns_nom(self):
+        nom = (self.cleaned_data.get('repartition_dns_nom') or '').strip()
+        nom = nom.strip('.').lower()
+        if nom.startswith('http://') or nom.startswith('https://'):
             raise forms.ValidationError(
-                'Le motif doit contenir {n}, remplacé par le rang du serveur '
-                '(ex. serveur{n}).'
+                "Indiquez le nom seul, sans https:// : c'est un nom DNS, pas "
+                'une adresse de page.'
             )
-        if '.' in motif:
-            raise forms.ValidationError(
-                'Le motif ne porte que le préfixe, sans point : le domaine de '
-                'la grappe est ajouté automatiquement.'
-            )
-        return motif
+        return nom
 
-    def clean_cluster_base_domain(self):
-        base = (self.cleaned_data.get('cluster_base_domain') or '').strip()
-        base = base.strip('.').lower()
-        if base.startswith('http://') or base.startswith('https://'):
-            raise forms.ValidationError(
-                "Indiquez le domaine seul, sans https:// — le schéma est "
-                'choisi par la case ci-dessous.'
+    def clean(self):
+        donnees = super().clean()
+
+        if donnees.get('repartition_dns_active') and not donnees.get('repartition_dns_nom'):
+            # Bloquant, et non un simple avertissement : activer la
+            # répartition DNS sans nom à publier donne une case cochée qui ne
+            # fait rien, et c'est précisément le genre de réglage qu'on croit
+            # en service.
+            self.add_error(
+                'repartition_dns_nom',
+                'Obligatoire dès que la répartition par DNS est activée : '
+                "sans nom, il n'y a rien à faire tourner.",
             )
-        if base and '.' not in base:
-            raise forms.ValidationError(
-                'Domaine incomplet : il faut un nom de domaine entier '
-                '(ex. exemple.fr).'
+
+        port = donnees.get('repartition_nginx_port')
+        if port is not None and not (1 <= port <= 65535):
+            self.add_error(
+                'repartition_nginx_port', 'Un port va de 1 à 65535.',
             )
-        return base
+
+        return donnees
+
+
+class OrionHAPoidsForm(forms.ModelForm):
+    """Poids et rôle de trafic d'UN serveur, édités depuis le tableau.
+
+    Un formulaire par ligne, plutôt qu'un formulaire géant : on règle la
+    répartition serveur par serveur, en regardant la part que chacun reçoit.
+    """
+
+    class Meta:
+        model = OrionHANode
+        fields = [
+            'role_trafic',
+            'poids_repartition',
+            'is_failover_target',
+            'allow_auto_failover',
+            'priority',
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        # UN FORM PLACÉ DANS UN <tr> EST HISSÉ HORS DU TABLEAU PAR LE
+        # NAVIGATEUR. C'est la règle d'analyse HTML : un <form> ne peut pas
+        # être l'enfant direct d'une ligne de tableau, et le navigateur le
+        # déplace avant la table — ses champs se retrouvent alors en dehors,
+        # et le bouton envoie un formulaire vide. Le défaut ne se voit pas à
+        # la lecture du gabarit, seulement à l'usage.
+        #
+        # L'attribut `form` du HTML5 résout cela proprement : les champs
+        # restent dans leurs cellules et désignent le formulaire par son
+        # identifiant, posé dans une seule cellule.
+        ancre = f'repartition-{self.instance.pk}' if self.instance.pk else ''
+
+        for champ in self.fields.values():
+            if not isinstance(champ.widget, forms.CheckboxInput):
+                champ.widget.attrs.setdefault('class', 'orion-form-control')
+            if ancre:
+                champ.widget.attrs['form'] = ancre
+
+    def clean_poids_repartition(self):
+        poids = self.cleaned_data.get('poids_repartition')
+        role = (self.data.get('role_trafic') or '').strip()
+        if not poids and role in ('lectures_ecritures', 'lectures_seules'):
+            raise forms.ValidationError(
+                'Un poids nul écarte ce serveur du tour alors que son rôle '
+                "l'y inscrit : les deux réglages se contrediraient. Mettez au "
+                'moins 1, ou choisissez « Hors rotation ».'
+            )
+        return poids
 
 
 class OrionHAMeshForm(forms.ModelForm):
@@ -245,7 +371,18 @@ class OrionHAMeshForm(forms.ModelForm):
 
 
 class OrionHAPeerForm(forms.Form):
-    """Déclaration d'un pair WireGuard.
+    """Déclaration d'un pair WireGuard À LA MAIN — porte de secours.
+
+    CE N'EST PLUS LA VOIE NORMALE. Les clés WireGuard sont échangées toutes
+    seules par la liaison : on colle un jeton, et les deux serveurs se
+    déclarent mutuellement. Ce formulaire n'existe plus que pour les cas où
+    cet échange ne peut pas aboutir — WireGuard absent d'un côté au moment de
+    la liaison, clé régénérée sur une machine, réparation depuis une
+    sauvegarde.
+
+    Il est conservé parce qu'une porte de secours verrouillée ne sert à rien :
+    sans elle, une liaison dont l'échange de clés a échoué serait
+    irrécupérable depuis l'interface, et il faudrait un terminal.
 
     L'adresse privée n'est pas demandée : elle se déduit du rang. Demander les
     deux permettrait de les saisir en désaccord.
@@ -253,11 +390,13 @@ class OrionHAPeerForm(forms.Form):
 
     rang = forms.IntegerField(
         label='Rang du serveur', min_value=1,
-        help_text='Son rang dans la grappe : 2 pour serveur2, 3 pour serveur3…',
+        help_text='Son rang dans la grappe, tel que la liste des serveurs '
+                  "reliés l'affiche.",
     )
     cle_publique = forms.CharField(
         label='Clé publique WireGuard',
-        help_text="Affichée par « Initialiser » sur l'autre serveur.",
+        help_text="Affichée par « Initialiser » sur l'autre serveur. "
+                  'Normalement inutile : la liaison la relève seule.',
     )
     endpoint = forms.CharField(
         label='Adresse publique et port', required=False,

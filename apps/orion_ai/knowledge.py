@@ -147,7 +147,18 @@ def index_pages(user=None, company=None):
                 'libelle': libelle,
                 'url': adresse,
                 'url_name': nom_url,
-                'recherche': normaliser(f'{titre_module} {libelle} {nom_url}'),
+                # LES SYNONYMES SONT INDEXES, PAS AFFICHES.
+                #
+                # Un libellé est choisi pour être clair dans la barre de
+                # navigation, et c'est rarement le mot que l'on tape. « Nœuds
+                # HA » est devenu « Serveurs reliés » : plus clair, et
+                # introuvable pour qui cherche « nœuds », « grappe » ou
+                # « cluster ». Le libellé ne peut pas porter tous les mots
+                # d'une même chose ; la clé `synonymes` les porte à sa place.
+                'recherche': normaliser(
+                    f'{titre_module} {libelle} {nom_url} '
+                    f'{entree.get("synonymes") or ""}'
+                ),
             })
     return tuple(pages)
 

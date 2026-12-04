@@ -121,14 +121,14 @@ Le mécanisme sait se réparer : si `run_system_update` échoue, `update_orion.s
 | `ORION_HA_FAILOVER_AFTER_SECONDS` | 120 · `int` | Délai d'indisponibilité avant bascule. |
 | `ORION_HA_MAX_REPLICATION_LAG_SECONDS` | 10 · `int` | Retard de réplication au-delà duquel la bascule est refusée, pour ne pas promouvoir un nœud en retard. |
 | `ORION_HA_REQUIRE_MANUAL_CONFIRMATION` | True · `bool` | Exige une confirmation humaine avant de basculer. |
-| `ORION_HA_SECRET` | 'CHANGE_ME' | Secret partagé authentifiant les échanges entre nœuds. |
-| `ORION_NODE_ID` | 'orion-primary' | Identifiant de ce nœud. |
-| `ORION_NODE_PRIORITY` | 1 · `int` | Priorité à la promotion ; le plus élevé gagne. |
+| `ORION_HA_SECRET` | 'CHANGE_ME' | **Reprise seule.** La clé de la grappe vit désormais en base, visible et modifiable depuis *Haute disponibilité → Clé de liaison*. Cette valeur n'est lue qu'une fois, pour adopter la clé d'une grappe déjà en service. Toute valeur commençant par `CHANGE_ME` est tenue pour un gabarit et ignorée. |
+| `ORION_NODE_ID` | 'orion-primary' | **Reprise seule.** L'identité vit désormais dans `var/orion-node.json`, un fichier LOCAL — elle ne peut pas vivre en base, qui est répliquée entre serveurs. Cette valeur n'est lue qu'une fois, à la création du fichier, pour qu'un serveur en production garde l'identité que le verrou de grappe connaît déjà. |
+| `ORION_NODE_PRIORITY` | 1 · `int` | **Reprise seule.** Le rang de préséance est dans le même fichier local, et se règle depuis l'interface. |
 | `ORION_NODE_REGION` | 'local' | Région du nœud, à titre informatif. |
 | `ORION_NODE_ROLE` | 'primary' | Rôle du nœud (primaire ou secondaire). |
-| `ORION_PRIMARY_URL` | *(vide)* | URL du nœud primaire. |
-| `ORION_SECONDARY_1_URL` | *(vide)* | URL du premier secondaire. |
-| `ORION_SECONDARY_2_URL` | *(vide)* | URL du second secondaire. |
+| `ORION_PRIMARY_URL` | *(vide)* | **Sans effet.** Lu par `seed_default_ha_nodes`, supprimée : elle créait trois serveurs aux identifiants figés, dont deux fictions sans adresse, et posait le verrou de grappe sur « orion-primary » quel que soit l'identifiant réel de la machine — ce qui faisait refuser toutes ses écritures à tout autre serveur. Les adresses viennent maintenant de la liaison. |
+| `ORION_SECONDARY_1_URL` | *(vide)* | **Sans effet**, même raison. |
+| `ORION_SECONDARY_2_URL` | *(vide)* | **Sans effet**, même raison. |
 
 ## Intelligence artificielle
 

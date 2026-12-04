@@ -92,6 +92,55 @@ class OrionHANode(models.Model):
     media_sync_status = models.CharField(max_length=40, default='unknown')
     media_last_sync_at = models.DateTimeField(null=True, blank=True)
 
+    # ─── Répartition de charge ───────────────────────────────────────────────
+    # Le poids et le rôle de trafic sont SÉPARÉS du rang de préséance, qui ne
+    # concerne que la bascule. Les confondre serait une erreur de conception :
+    # un serveur peut parfaitement encaisser la moitié des lectures tout en
+    # étant le dernier qu'on veut voir prendre la main, et l'inverse se
+    # rencontre tout autant.
+    ROLE_TRAFIC_CHOICES = [
+        ('lectures_ecritures', 'Lectures et écritures'),
+        ('lectures_seules', 'Lectures seules'),
+        ('secours', 'Secours — aucun trafic tant que tout va bien'),
+        ('hors_rotation', 'Hors rotation — jamais de trafic'),
+    ]
+
+    role_trafic = models.CharField(
+        max_length=24, choices=ROLE_TRAFIC_CHOICES, default='secours',
+        verbose_name='Rôle dans la répartition',
+        help_text='« Secours » est le défaut : un serveur neuf ne reçoit pas '
+                  'de trafic avant que vous le décidiez.',
+    )
+
+    poids_repartition = models.PositiveSmallIntegerField(
+        default=10,
+        verbose_name='Poids',
+        help_text='Part relative du trafic. Deux serveurs à 10 et 30 se '
+                  'partagent 25 % / 75 %. Ignoré par le DNS, qui ne sait pas '
+                  'exprimer de poids.',
+    )
+
+    # ─── Réseau privé : clés échangées par la liaison ────────────────────────
+    # Ces deux champs sont ce qui a supprimé l'échange de clés à la main.
+    # Auparavant il fallait, sur chaque machine, afficher sa clé publique
+    # WireGuard, la recopier sur l'autre, et recommencer dans l'autre sens —
+    # pour chaque paire de serveurs. Avec n serveurs, n(n−1) copies.
+    #
+    # La liaison les relève désormais toute seule auprès du serveur distant et
+    # les consigne ici. Comme la base est répliquée, un troisième serveur
+    # relié au premier reçoit du même coup les clés de tous les autres.
+    cle_wireguard = models.CharField(
+        max_length=64, blank=True,
+        verbose_name='Clé publique WireGuard',
+        help_text='Relevée automatiquement lors de la liaison.',
+    )
+
+    endpoint_wireguard = models.CharField(
+        max_length=200, blank=True,
+        verbose_name='Point de contact WireGuard',
+        help_text='Hôte et port UDP, relevés lors de la liaison.',
+    )
+
     notes = models.TextField(blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -138,6 +187,19 @@ class OrionHANode(models.Model):
         )
 
     @property
+    def sert_du_trafic(self):
+        """Ce serveur a-t-il vocation à recevoir du trafic de visiteurs ?
+
+        Ne regarde QUE la volonté de l'exploitant, pas la santé du serveur :
+        les deux questions se posent séparément et se répondent à des moments
+        différents. `repartition.membres_de_la_rotation` combine les deux, et
+        c'est là que l'état du moment entre en jeu.
+        """
+        return self.is_enabled and self.role_trafic in (
+            'lectures_ecritures', 'lectures_seules',
+        )
+
+    @property
     def claims_to_be_writable(self):
         """Le serveur se dit inscriptible d'après son dernier bilan de santé.
 
@@ -181,38 +243,106 @@ class OrionHASettings(models.Model):
         help_text='Autoriser la bascule vers le second serveur secondaire si le premier est indisponible.',
     )
 
-    # ─── Grappe : convention de nommage ──────────────────────────────────────
-    # Raccorder un serveur demandait de saisir son adresse complète et son rang
-    # à la main, pour chaque machine. Avec une convention, les deux se
-    # déduisent : « serveur2.exemple.fr » EST le serveur de rang 2. Le rang
-    # n'est donc plus une donnée à tenir à jour séparément de l'adresse, et ces
-    # deux-là ne peuvent plus se contredire.
-    cluster_base_domain = models.CharField(
-        max_length=200, blank=True,
-        verbose_name='Domaine de la grappe',
-        help_text='Ex. exemple.fr — les serveurs y seront cherchés sous le '
-                  'motif ci-dessous.',
+    # ─── Clé de la grappe ────────────────────────────────────────────────────
+    # LA CLÉ A QUITTÉ LE FICHIER .env POUR LA BASE, ET C'EST TOUT L'OBJET.
+    #
+    # Elle vivait dans `ORION_HA_SECRET`, à poser à l'identique dans le `.env`
+    # de chaque machine, suivi d'un redémarrage de `orion-backend`. Trois
+    # conséquences :
+    #
+    #   1. Aucune page ne pouvait la lire, la montrer ni la changer. Relier un
+    #      serveur exigeait un terminal — alors que tout le reste de
+    #      l'administration se fait depuis l'interface.
+    #   2. Sa valeur par défaut, « CHANGE_ME », faisait paraître la haute
+    #      disponibilité réglée alors qu'elle refusait tout.
+    #   3. Deux valeurs différentes donnaient un 403 que rien ne distinguait
+    #      d'un pare-feu.
+    #
+    # En base, elle est RÉPLIQUÉE : la poser une fois la porte à tous les
+    # serveurs de la grappe. Seule la toute première liaison doit la
+    # transporter à la main, par le jeton.
+    #
+    # EN CLAIR, ET DÉLIBÉRÉMENT. La chiffrer supposerait
+    # `ORION_SECRET_ENCRYPTION_KEY` dans le `.env` — c'est-à-dire exactement
+    # la dépendance qu'on vient de supprimer, déplacée d'un cran. Son exposition
+    # est celle d'un `.env` lisible par qui a la machine : inchangée.
+    cle_grappe = models.CharField(
+        max_length=128, blank=True,
+        verbose_name='Clé de la grappe',
+        help_text='Engendrée automatiquement. Tous les serveurs reliés '
+                  'partagent cette clé.',
     )
 
-    node_name_pattern = models.CharField(
-        max_length=60, default='serveur{n}',
-        verbose_name='Motif de nommage',
-        help_text='{n} est remplacé par le rang : serveur1, serveur2… Le rang '
-                  '1 est le serveur principal.',
+    cle_grappe_posee_le = models.DateTimeField(null=True, blank=True)
+
+    # ─── Répartition de charge ───────────────────────────────────────────────
+    # L'ERP est ce qu'on répartit : il ne peut pas se répartir lui-même. Deux
+    # leviers, et ils ne font pas la même chose — d'où deux interrupteurs
+    # séparés plutôt qu'un seul :
+    #
+    #   DNS    : plusieurs enregistrements pour un même nom. Assure la
+    #            DISPONIBILITÉ (un serveur tombé quitte le tour) mais ignore
+    #            les poids : trois serveurs donnent trois parts égales.
+    #   nginx  : un bloc « upstream » sur le serveur de tête. Applique les
+    #            POIDS pour de vrai, mais fait de ce serveur le point de
+    #            passage de tout le trafic.
+    #
+    # Les deux ensemble donnent ce qu'on attend : le DNS écarte les serveurs
+    # morts, nginx distribue le reste selon les poids.
+    repartition_active = models.BooleanField(
+        default=False,
+        verbose_name='Répartir la charge entre les serveurs',
+        help_text='Décoché, tout le trafic va au seul serveur actif, comme '
+                  'avant.',
     )
 
-    cluster_max_nodes = models.PositiveSmallIntegerField(
-        default=8,
-        verbose_name='Rangs à explorer',
-        help_text='La recherche essaie les rangs 1 à N. Un rang absent est '
-                  'simplement ignoré.',
+    STRATEGIE_CHOICES = [
+        ('poids', 'Selon les poids — chaque serveur reçoit sa part'),
+        ('tourniquet', 'Tour de rôle — parts égales, poids ignorés'),
+        ('moindre_charge', 'Au moins chargé — vers qui a le moins de connexions'),
+        ('ip_collante', 'Par client — un visiteur garde son serveur'),
+    ]
+
+    repartition_strategie = models.CharField(
+        max_length=20, choices=STRATEGIE_CHOICES, default='poids',
+        verbose_name='Règle de répartition',
+        help_text='« Par client » est nécessaire si les sessions ne sont pas '
+                  'partagées entre serveurs.',
     )
 
-    cluster_use_https = models.BooleanField(
+    repartition_dns_active = models.BooleanField(
+        default=False,
+        verbose_name='Répartir par le DNS (Cloudflare)',
+        help_text='Plusieurs enregistrements pour un même nom. Les poids ne '
+                  "s'appliquent pas : le DNS ne sait pas les exprimer.",
+    )
+
+    repartition_dns_nom = models.CharField(
+        max_length=180, blank=True,
+        verbose_name='Nom à faire tourner',
+        help_text='Ex. « app » ou « app.exemple.fr ». Vos domaines publics '
+                  'pointent vers ce nom par CNAME.',
+    )
+
+    repartition_nginx_active = models.BooleanField(
+        default=False,
+        verbose_name='Répartir par nginx (poids réels)',
+        help_text='Pose un bloc « upstream » sur CE serveur. Il devient alors '
+                  'le point de passage du trafic.',
+    )
+
+    repartition_nginx_port = models.PositiveIntegerField(
+        default=9000,
+        verbose_name='Port applicatif des serveurs',
+        help_text='Port sur lequel nginx joint Orion sur chaque serveur.',
+    )
+
+    repartition_retrait_auto = models.BooleanField(
         default=True,
-        verbose_name='Joindre les serveurs en HTTPS',
-        help_text='À décocher pour une grappe de test en réseau local, sans '
-                  'certificat.',
+        verbose_name='Retirer du tour un serveur en panne',
+        help_text='Un serveur que la surveillance voit tomber quitte la '
+                  'rotation, et y revient de lui-même. À décocher ferait '
+                  'servir des erreurs à une part de vos visiteurs.',
     )
 
     # ─── Réseau privé entre sites ────────────────────────────────────────────
@@ -377,7 +507,77 @@ class OrionHASettings(models.Model):
     @classmethod
     def get_solo(cls):
         obj, _ = cls.objects.get_or_create(id=1)
+        # La clé est posée à la première lecture, jamais laissée vide. Sans
+        # cela, la haute disponibilité s'affichait réglée tout en refusant
+        # chaque appel, parce que `ORION_HA_SECRET` valait encore
+        # « CHANGE_ME » — un état qu'aucun écran ne nommait.
+        if not obj.cle_grappe:
+            obj.poser_cle(cls._cle_de_reprise(), tracer=False)
         return obj
+
+    @staticmethod
+    def _cle_de_reprise():
+        """Clé reprise de l'ancien `.env`, ou tirée au sort.
+
+        Reprendre `ORION_HA_SECRET` est ce qui permet à une grappe DÉJÀ en
+        service de passer à ce mécanisme sans se couper : les deux serveurs
+        lisent la même valeur de leur `.env`, l'adoptent chacun, et continuent
+        de se parler. Sans cette reprise, le déploiement de cette version
+        rendait les serveurs muets l'un à l'autre jusqu'à une nouvelle liaison
+        manuelle.
+        """
+        from django.conf import settings as reglages
+
+        ancien = (getattr(reglages, 'ORION_HA_SECRET', '') or '').strip()
+
+        # TOUT CE QUI COMMENCE PAR « CHANGE_ME » EST UN GABARIT, PAS UNE CLÉ.
+        #
+        # Le test portait sur l'égalité exacte avec « CHANGE_ME », qui est le
+        # défaut de `base.py`. Mais le gabarit livré,
+        # deployment/appliance/templates/.env.example, porte
+        # « CHANGE_ME_HA_SECRET » — une valeur différente, qu'une égalité
+        # stricte adopte comme une vraie clé. Deux appliances déployées depuis
+        # ce gabarit auraient alors partagé une clé publiquement connue, en se
+        # parlant parfaitement : rien n'aurait signalé le problème.
+        if ancien and not ancien.upper().startswith('CHANGE_ME'):
+            return ancien
+        return OrionHASettings.engendrer_cle()
+
+    @staticmethod
+    def engendrer_cle():
+        """Clé de grappe neuve : 43 caractères, 256 bits d'entropie."""
+        import secrets
+
+        return secrets.token_urlsafe(32)
+
+    def poser_cle(self, cle, tracer=True):
+        """Écrit la clé de grappe et la date de pose."""
+        self.cle_grappe = (cle or '').strip()
+        self.cle_grappe_posee_le = timezone.now() if tracer else self.cle_grappe_posee_le
+        self.save(update_fields=['cle_grappe', 'cle_grappe_posee_le'])
+        return self.cle_grappe
+
+    def regenerer_cle(self):
+        """Remplace la clé par une neuve.
+
+        Coupe la grappe jusqu'à ce que chaque autre serveur reçoive la
+        nouvelle — par la réplication s'ils la reçoivent, par un nouveau jeton
+        sinon. L'interface le dit avant d'agir.
+        """
+        return self.poser_cle(self.engendrer_cle())
+
+    @property
+    def cle_abregee(self):
+        """Clé réduite à ses extrémités, pour l'affichage.
+
+        Montrer la clé entière sur un écran qu'on partage, qu'on photographie
+        ou qu'on projette la divulgue. Les extrémités suffisent à vérifier que
+        deux serveurs portent la même.
+        """
+        cle = self.cle_grappe or ''
+        if len(cle) <= 12:
+            return '•' * len(cle)
+        return f'{cle[:6]}…{cle[-4:]}'
 
 
 class OrionHAReplicationStatus(models.Model):

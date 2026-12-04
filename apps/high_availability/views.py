@@ -1,19 +1,16 @@
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 
-from apps.high_availability import mesh_service
-from apps.high_availability.cluster import explorer_grappe, raccorder_grappe
-from apps.high_availability.connection import (
-    diagnose_node_connection,
-    normaliser_base_url,
-    prochain_rang_libre,
-)
+from apps.high_availability import identite, liaison, mesh_service, repartition
+from apps.high_availability.connection import diagnose_node_connection
 from apps.high_availability.forms import (
-    OrionHAClusterForm,
+    OrionHAAdresseLocaleForm,
+    OrionHALiaisonForm,
     OrionHAMeshForm,
-    OrionHAPeerForm,
-    OrionHAConnectForm,
     OrionHANodeForm,
+    OrionHAPeerForm,
+    OrionHAPoidsForm,
+    OrionHARepartitionForm,
     OrionHASettingsForm,
 )
 from apps.high_availability.models import (
@@ -29,7 +26,6 @@ from apps.high_availability.services import (
     count_healthy_secondaries,
     get_active_node,
     select_best_failover_target,
-    update_node_from_health,
 )
 from apps.high_availability.failover import run_manual_failover_to_node
 from apps.high_availability.takeover import precedence_order
@@ -95,134 +91,179 @@ def ha_node_detail_view(request, pk):
 
 
 @super_admin_required
-def ha_connect_node_view(request):
-    """Raccorde un serveur au cluster, apres epreuve de la liaison.
+def ha_liaison_view(request):
+    """Clé de liaison de ce serveur, et raccordement d'un autre.
 
-    Deux actions sur le même formulaire : « tester », qui ne touche à rien, et
-    « raccorder », qui refait le test puis enregistre. Le test est refait à
-    l'enregistrement à dessein : un résultat affiché depuis plusieurs minutes
-    ne prouve plus rien.
+    UNE SEULE PAGE POUR LES DEUX SENS, et c'est voulu. L'ancien module en
+    avait trois — « Relier serveurs » pour la convention, « Raccorder » pour
+    l'URL manuelle, « Réseau privé » pour les clés — et aucune ne disait ce
+    qu'il fallait faire sur l'autre machine. Ici, le haut de la page porte ce
+    qu'on COPIE, le bas ce qu'on COLLE.
 
-    Seul le contrôle d'identité bloque l'enregistrement. Les autres défauts
-    sont affichés comme avertissements : une base encore inscriptible, par
-    exemple, est grave, mais la fiche du serveur n'est pas nuisible en
-    elle-même et la règle de retour la refusera de toute façon.
+    La fiche de ce serveur est créée au premier affichage : c'est ce qui
+    remplace `manage.py ha_seed`, et c'est le seul moyen d'avoir une adresse
+    locale sans passer par un terminal.
     """
-    diagnostic = None
+    settings_obj = OrionHASettings.get_solo()
+    liaison.assurer_fiche_locale()
 
-    if request.method == 'POST':
-        form = OrionHAConnectForm(request.POST)
-        action = request.POST.get('action', 'test')
+    action = request.POST.get('action', '') if request.method == 'POST' else ''
+    form = OrionHALiaisonForm()
+    form_adresse = OrionHAAdresseLocaleForm(initial={
+        'adresse': liaison.adresse_locale(settings_obj),
+        'nom': (OrionHANode.objects.filter(
+            node_id=identite.identifiant_local()).values_list('name', flat=True)
+            .first() or ''),
+    })
+    compte_rendu = None
 
+    if action == 'adresse':
+        form_adresse = OrionHAAdresseLocaleForm(request.POST)
+        if form_adresse.is_valid():
+            liaison.assurer_fiche_locale(
+                adresse=form_adresse.cleaned_data['adresse'],
+                nom=form_adresse.cleaned_data.get('nom') or '',
+            )
+            messages.success(request, 'Adresse de ce serveur enregistrée.')
+            return redirect('high_availability:admin_liaison')
+
+    elif action == 'regenerer':
+        settings_obj.regenerer_cle()
+        messages.warning(
+            request,
+            'Clé de la grappe régénérée. Les serveurs déjà reliés ne '
+            'répondront plus tant qu\'ils ne l\'auront pas reçue — par la '
+            'réplication si elle fonctionne, par un nouveau jeton sinon.',
+        )
+        return redirect('high_availability:admin_liaison')
+
+    elif action in ('tester', 'relier', 'rejoindre'):
+        form = OrionHALiaisonForm(request.POST)
         if form.is_valid():
-            url, _hote = normaliser_base_url(form.cleaned_data['base_url'])
-            diagnostic = diagnose_node_connection(url)
+            adresse = form.cleaned_data['adresse']
+            node_id = form.cleaned_data.get('node_id') or ''
+            cle = form.cleaned_data['cle']
 
-            if action == 'connect':
-                if not diagnostic['identity_ok']:
-                    messages.error(
-                        request,
-                        "Raccordement refusé : le serveur n'a pas pu être "
-                        'identifié de manière fiable. Corrigez les points '
-                        'signalés ci-dessous, puis retestez.',
-                    )
-                else:
-                    node = OrionHANode.objects.create(
-                        node_id=diagnostic['node_id'],
-                        name=form.cleaned_data['name'],
-                        role='secondary',
-                        status='healthy' if diagnostic['ok'] else 'warning',
-                        base_url=url,
-                        region=form.cleaned_data['region'],
-                        priority=form.cleaned_data['priority'],
-                        is_enabled=True,
-                        is_current_active=False,
-                        is_failover_target=form.cleaned_data['is_failover_target'],
-                        allow_auto_failover=form.cleaned_data['allow_auto_failover'],
-                    )
-                    if diagnostic['payload']:
-                        update_node_from_health(node, diagnostic['payload'])
-                    messages.success(
-                        request,
-                        f'Serveur « {node.name} » raccordé au cluster sous '
-                        f"l'identifiant {node.node_id}.",
-                    )
+            if action == 'tester':
+                # Éprouve SANS rien écrire, et avec la clé fournie plutôt que
+                # celle de ce serveur : c'est tout l'intérêt du bouton avant
+                # de s'engager.
+                compte_rendu = {
+                    'diagnostic': diagnose_node_connection(adresse, cle=cle),
+                    'ok': None, 'detail': '', 'node': None,
+                    'reseau_prive': None,
+                }
+            elif action == 'relier':
+                compte_rendu = liaison.relier(adresse, node_id, cle, settings_obj)
+                if compte_rendu['ok']:
+                    messages.success(request, compte_rendu['detail'])
                     return redirect('high_availability:admin_nodes')
-    else:
-        form = OrionHAConnectForm(initial={'priority': prochain_rang_libre()})
+                messages.error(request, compte_rendu['detail'])
+            else:
+                try:
+                    compte_rendu = liaison.rejoindre(
+                        adresse, node_id, cle, settings_obj,
+                    )
+                except liaison.LiaisonRefusee as exc:
+                    compte_rendu = None
+                    messages.error(request, str(exc))
+                else:
+                    if compte_rendu['ok']:
+                        messages.success(request, compte_rendu['detail'])
+                        return redirect('high_availability:admin_nodes')
+                    messages.error(request, compte_rendu['detail'])
 
-    return render(request, 'high_availability/admin_connect.html', {
+    jeton, defaut_jeton = liaison.jeton_local(settings_obj)
+
+    return render(request, 'high_availability/admin_liaison.html', {
         'form': form,
-        'diagnostic': diagnostic,
-        'nodes': OrionHANode.objects.all().order_by('priority'),
+        'form_adresse': form_adresse,
+        'settings_obj': settings_obj,
+        'identite': identite.identite_locale(),
+        'adresse_locale': liaison.adresse_locale(settings_obj),
+        'jeton': jeton,
+        'defaut_jeton': defaut_jeton,
+        'compte_rendu': compte_rendu,
+        'etat': liaison.etat_des_liaisons(),
     })
 
 
 @super_admin_required
-def ha_cluster_view(request):
-    """Relie les serveurs par convention de nommage, avec validation croisee.
+def ha_repartition_view(request):
+    """Répartition de charge et serveurs de secours, sur un seul écran.
 
-    Trois actions sur une seule page : enregistrer les reglages de la grappe,
-    explorer les rangs, puis raccorder ceux qui sont valides. L'exploration ne
-    modifie rien -- elle sonde et rapporte.
+    LES DEUX ENSEMBLE, parce qu'ils se règlent ensemble. Un serveur qui
+    encaisse la moitié du trafic et qu'on n'a pas autorisé à prendre la main
+    laisse, à sa chute, la moitié des visiteurs sans destination. Séparer les
+    deux écrans rendait cette contradiction invisible.
 
-    Le raccordement REFAIT l'exploration avant d'ecrire : un resultat affiche
-    depuis plusieurs minutes ne prouve plus rien, et un serveur peut etre tombe
-    entre-temps.
+    Quatre actions : enregistrer, régler un serveur, publier le DNS, poser le
+    bloc nginx. Les deux dernières touchent le trafic de production, et c'est
+    pourquoi elles ne sont PAS faites à l'enregistrement : on règle, on relit
+    ce que cela donnerait, puis on applique.
     """
     settings_obj = OrionHASettings.get_solo()
     action = request.POST.get('action', '') if request.method == 'POST' else ''
-    exploration = None
 
-    if action == 'save':
-        form = OrionHAClusterForm(request.POST, instance=settings_obj)
+    form = OrionHARepartitionForm(instance=settings_obj)
+    resultat = None
+
+    if action == 'enregistrer':
+        form = OrionHARepartitionForm(request.POST, instance=settings_obj)
         if form.is_valid():
             obj = form.save(commit=False)
             obj.updated_by = request.user
             obj.save()
-            messages.success(request, 'Reglages de la grappe enregistres.')
-            return redirect('high_availability:admin_cluster')
-    else:
-        form = OrionHAClusterForm(instance=settings_obj)
-
-    if action in ('scan', 'join'):
-        if not settings_obj.cluster_base_domain:
-            messages.error(
+            messages.success(
                 request,
-                "Renseignez d'abord le domaine de la grappe, puis enregistrez.",
+                'Réglages de répartition enregistrés. Ils ne sont pas encore '
+                'appliqués : utilisez « Publier le DNS » et « Poser le bloc '
+                'nginx » ci-dessous.',
             )
+            return redirect('high_availability:admin_repartition')
+
+    elif action == 'serveur':
+        node = get_object_or_404(OrionHANode, pk=request.POST.get('node_pk'))
+        form_node = OrionHAPoidsForm(request.POST, instance=node)
+        if form_node.is_valid():
+            form_node.save()
+            messages.success(request, f'Réglages de « {node.name} » enregistrés.')
         else:
-            exploration = explorer_grappe(settings_obj)
+            for champ, erreurs in form_node.errors.items():
+                for erreur in erreurs:
+                    messages.error(request, f'{node.name} — {erreur}')
+        return redirect('high_availability:admin_repartition')
 
-            if action == 'join':
-                resultat = raccorder_grappe(exploration, settings_obj)
-                poses = len(resultat['poses'])
-                ignores = len(resultat['ignores'])
-                if poses:
-                    messages.success(
-                        request,
-                        f'{poses} serveur(s) raccorde(s) a la grappe.',
-                    )
-                if ignores:
-                    messages.warning(
-                        request,
-                        f'{ignores} serveur(s) ecarte(s) : validation incomplete. '
-                        'Voir les motifs ci-dessous.',
-                    )
-                if not poses and not ignores:
-                    messages.info(
-                        request,
-                        'Aucun serveur Orion trouve aux rangs explores.',
-                    )
-                # Nouvelle exploration pour refleter l'etat ecrit en base.
-                exploration = explorer_grappe(settings_obj)
+    elif action == 'dns':
+        resultat = repartition.appliquer_dns(settings_obj)
+        (messages.success if resultat['ok'] else messages.error)(
+            request, resultat['detail'],
+        )
+        return redirect('high_availability:admin_repartition')
 
-    return render(request, 'high_availability/admin_cluster.html', {
+    elif action == 'nginx':
+        ok, detail = repartition.appliquer_nginx(settings_obj)
+        (messages.success if ok else messages.error)(request, detail)
+        return redirect('high_availability:admin_repartition')
+
+    tableau = repartition.membres_de_la_rotation(settings_obj)
+
+    # Un formulaire par ligne : on règle serveur par serveur, en voyant la
+    # part que chacun reçoit juste à côté.
+    for ligne in tableau['lignes']:
+        ligne['form'] = OrionHAPoidsForm(instance=ligne['node'])
+
+    return render(request, 'high_availability/admin_repartition.html', {
         'form': form,
         'settings_obj': settings_obj,
-        'exploration': exploration,
-        'nodes': OrionHANode.objects.all().order_by('priority'),
+        'tableau': tableau,
+        'avertissements': repartition.avertissements(settings_obj),
+        'plan_dns': repartition.plan_dns(settings_obj),
+        'config_nginx': repartition.config_nginx(settings_obj),
+        'precedence': repartition.serveurs_de_secours(settings_obj),
+        'resultat': resultat,
     })
+
 
 @super_admin_required
 def ha_mesh_view(request):

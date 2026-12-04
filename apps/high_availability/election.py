@@ -43,7 +43,6 @@ disponible dans tous les cas.
 """
 
 import requests as http_requests
-from django.conf import settings
 from django.utils import timezone
 
 from apps.high_availability.models import OrionHANode, OrionHASettings
@@ -52,7 +51,9 @@ DELAI_VOTE = 8  # secondes ; un serveur qui tarde autant est hors quorum
 
 
 def identifiant_local():
-    return getattr(settings, 'ORION_NODE_ID', '') or ''
+    from apps.high_availability import identite
+
+    return identite.identifiant_local()
 
 
 def majorite(total_serveurs):
@@ -171,7 +172,7 @@ def _demander_voix(serveur, epoque, candidat_id):
     if not base:
         return {'accordee': False, 'raison': 'Aucune adresse connue.'}
 
-    secret = getattr(settings, 'ORION_HA_SECRET', '')
+    secret = OrionHASettings.get_solo().cle_grappe
     try:
         reponse = http_requests.post(
             base + '/ha/vote/',

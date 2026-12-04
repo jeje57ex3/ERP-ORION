@@ -334,6 +334,11 @@ installer_sudoers orion-serveur  "extinction/redemarrage depuis l'ERP"
 installer_sudoers orion-stockage "preparation des disques depuis l'ERP"
 installer_sudoers orion-maj      "declenchement de la mise a jour systeme"
 installer_sudoers orion-cloudflared "pilotage du tunnel Cloudflare depuis l'ERP"
+# orion-mesh.sh n'avait AUCUNE regle sudo : tous les boutons de la page
+# Reseau prive echouaient en « orion is not in the sudoers file », l'ecran
+# existant et rien ne se passant. Le meme fichier couvre desormais
+# orion-repartition.sh, qui ecrit dans /etc/nginx/conf.d.
+installer_sudoers orion-reseau   "reseau prive et repartition de charge depuis l'ERP"
 
 # L'assistant disque lui-meme. Mode 0750 et groupe orion : « orion » doit
 # pouvoir l'EXECUTER et jamais l'ECRIRE. S'il pouvait le modifier, la regle

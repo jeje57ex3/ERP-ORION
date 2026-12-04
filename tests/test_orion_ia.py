@@ -265,10 +265,29 @@ def test_outil_trouver_page_rend_des_adresses(django_user_model):
 
 
 def test_une_recherche_sans_ligature_trouve_la_page_qui_en_a_une():
-    """Verification de bout en bout : personne ne tape « Nœuds » au clavier."""
+    """Verification de bout en bout : personne ne tape « Nœuds » au clavier.
+
+    CE QUE CE TEST TIENT N'A PAS CHANGE, SA CIBLE SI. La ligature vivait dans
+    le libelle du menu (« Nœuds HA ») ; cette page s'appelle desormais
+    « Serveurs relies », plus clair dans la barre de navigation et introuvable
+    pour qui cherche « noeuds ». La ligature vit maintenant dans les synonymes
+    de l'entree : indexes, jamais affiches. Une question tapee en ASCII doit
+    toujours atteindre une entree ecrite avec « œ ».
+    """
     pages = knowledge.chercher_pages('noeuds ha')
     assert pages
-    assert any('HA' in p['libelle'] for p in pages)
+    assert 'high_availability:admin_nodes' in {p['url_name'] for p in pages}
+
+    from apps.core.context_processors import NAV_MODULES
+
+    entree = [
+        e for module in NAV_MODULES
+        for e in (module.get('children') or [])
+        if e.get('url_name') == 'high_availability:admin_nodes'
+    ][0]
+    assert 'œ' in f'{entree.get("label")}{entree.get("synonymes") or ""}', (
+        "plus aucune ligature indexee : ce test ne mesurerait plus rien"
+    )
 
 
 # ── Périmètre de l'utilisateur ──────────────────────────────────────────────

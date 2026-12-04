@@ -570,7 +570,14 @@ SUDOERS_DIR="$ORION_HOME/backend/deployment/proxmox-appliance/sudoers"
 # orion-cloudflared : sans lui, les boutons de l'ecran Cloudflare
 # echouent sur « orion is not in the sudoers file » -- l'ecran existe,
 # les boutons s'affichent, et rien ne se passe.
-for nom in orion-serveur orion-stockage orion-maj orion-cloudflared; do
+#
+# orion-reseau : meme defaut, deja present AVANT la repartition de charge.
+# orion-mesh.sh n'avait AUCUNE regle sudo : tous les boutons de l'ecran
+# « Reseau prive » echouaient en production depuis leur mise en service, et
+# le message ne parlait pas de WireGuard mais de sudoers. Une installation
+# deja en service ne recoit ses droits que par ici : les ajouter au seul
+# 02-deploy-orion.sh ne servirait qu'aux appliances neuves.
+for nom in orion-serveur orion-stockage orion-maj orion-cloudflared orion-reseau; do
   src="$SUDOERS_DIR/$nom"
   if [ ! -f "$src" ]; then
     echo "  $nom : source absente, ignoré."

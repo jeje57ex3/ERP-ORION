@@ -116,6 +116,17 @@ class CloudflareClient:
     def patch_dns_record(self, zone_id, record_id, **payload):
         return self._request('PATCH', f'/zones/{zone_id}/dns_records/{record_id}', json=payload)
 
+    def delete_dns_record(self, zone_id, record_id):
+        """Supprime un enregistrement DNS.
+
+        Ajouté pour la rotation de répartition de charge, qui doit retirer du
+        tour le sous-domaine d'un serveur sorti de service. C'est la seule
+        opération de ce client qui détruise quelque chose : l'appelant lui
+        passe un identifiant d'enregistrement qu'il a lui-même relevé et
+        filtré, jamais un nom.
+        """
+        return self._request('DELETE', f'/zones/{zone_id}/dns_records/{record_id}')
+
     def get_zone_setting(self, zone_id, setting_name):
         return self._request('GET', f'/zones/{zone_id}/settings/{setting_name}')
 
