@@ -136,6 +136,28 @@ class CampagneEmail(models.Model):
         help_text='Texte simple. « {prenom} », « {nom} » et « {entreprise} » '
                   'sont remplacés pour chaque destinataire.')
 
+    # ─── Les blocs visuels ─────────────────────────────────────────────────
+    #
+    # VIDE PAR DÉFAUT, ET C'EST CE QUI PROTÈGE LES CAMPAGNES EXISTANTES.
+    # Quand cette liste est vide, l'envoi se fait exactement comme avant :
+    # le texte de `corps`, en clair, sans HTML. Elle n'est pas un
+    # remplacement de `corps` mais une couche au-dessus : dès qu'elle
+    # contient un bloc, le courriel part en deux versions — le HTML
+    # fabriqué à partir des blocs, et le texte brut tiré des mêmes blocs.
+    #
+    # `corps` reste donc utile : c'est la version texte des campagnes qui
+    # n'ont pas de blocs, et le brouillon de celles qui en ont.
+    #
+    # AUCUN HTML N'EST STOCKÉ ICI. Chaque bloc est un dictionnaire de
+    # valeurs ({'type': 'titre', 'texte': '…'}), et le HTML est fabriqué à
+    # l'envoi par `apps/core/mail_charte.py`, qui échappe tout. C'est ce qui
+    # permet d'offrir une mise en forme sans ouvrir une injection dans le
+    # courriel des clients de l'exploitant.
+    blocs = models.JSONField(
+        'Blocs du message', default=list, blank=True,
+        help_text='Composés à l’écran. Laissés vides, le courriel part en '
+                  'texte simple avec le contenu du champ « Message ».')
+
     cible = models.CharField(
         'Destinataires', max_length=30, choices=CIBLE_CHOIX,
         default='clients_actifs')

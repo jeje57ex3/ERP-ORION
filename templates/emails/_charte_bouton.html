@@ -1,0 +1,26 @@
+{% comment %}
+  Un bouton de courriel. Attend `libelle` et `adresse`.
+
+  C'EST UN TABLEAU, PAS UN <a> STYLÉ, et ce n'est pas un choix esthétique :
+  Outlook sur Windows n'applique ni `padding` ni `border-radius` à une
+  balise <a>. Le bouton s'y réduisait au texte, sans fond cliquable autour —
+  le lien marchait, mais rien ne ressemblait à un bouton.
+
+  Repris en inclusion plutôt que recopié dans chaque gabarit : il y en avait
+  cinq copies, dont deux avaient déjà divergé sur l'arrondi.
+{% endcomment %}
+<table width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td align="center" style="padding:8px 0 24px">
+      <table border="0" cellpadding="0" cellspacing="0"{% if charte.bouton_pleine_largeur %} width="100%"{% endif %}>
+        <tr>
+          <td align="center" bgcolor="{{ charte_couleurs.bouton|default:'#2563EB' }}"
+              style="border-radius:{{ charte.rayon_bouton|default:10 }}px;background:{{ charte_couleurs.bouton|default:'#2563EB' }}">
+            <a href="{{ adresse }}"
+               style="display:inline-block;padding:14px 32px;color:{{ charte_couleurs.bouton_texte|default:'#FFFFFF' }};font-size:{{ charte.taille_texte|default:15 }}px;font-weight:700;text-decoration:none;border-radius:{{ charte.rayon_bouton|default:10 }}px">{{ libelle }}</a>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>

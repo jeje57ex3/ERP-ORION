@@ -1,0 +1,324 @@
+{% extends "erp_base.html" %}
+
+{% block title %}Charte des e-mails{% endblock %}
+
+{% block content %}
+<div class="orion-page-header">
+  <div>
+    <p class="orion-page-eyebrow">Paramètres · {{ company }}</p>
+    <h1 class="orion-page-title">Charte des e-mails</h1>
+  </div>
+  <div class="d-flex gap-2">
+    <form method="post" action="{% url 'core_charte_mail:essai' %}" style="margin:0">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary">
+        <i class="bi bi-send me-1"></i>M’envoyer un essai
+      </button>
+    </form>
+  </div>
+</div>
+
+{% if messages %}
+{% for msg in messages %}
+<div class="orion-alert {% if msg.tags == 'error' %}danger{% elif msg.tags == 'warning' %}warning{% else %}success{% endif %} mb-3">{{ msg }}</div>
+{% endfor %}
+{% endif %}
+
+{% comment %}
+  CE QUE L'ÉCRAN DIT EN ARRIVANT, avant tout formulaire : ce réglage change
+  l'apparence de TOUS les courriels de l'entreprise, pas seulement celui que
+  l'aperçu montre. Quelqu'un qui ouvre la page pour « essayer » doit le
+  savoir avant de toucher une couleur, pas après.
+{% endcomment %}
+<div class="orion-alert {% if deja_enregistree %}info{% else %}warning{% endif %} mb-3">
+  {% comment %}
+    LA LISTE EST EXACTE, ET VÉRIFIÉE. J'y avais d'abord écrit « devis,
+    factures » : c'est faux — aucun module de l'ERP n'envoie de devis ni de
+    facture par courriel, ce sont des PDF que l'on télécharge ou imprime.
+    Annoncer une portée plus large que la réalité conduirait l'exploitant à
+    croire sa charte appliquée là où elle ne l'est pas.
+  {% endcomment %}
+  {% if deja_enregistree %}
+    Cette charte habille les courriels de <strong>{{ company }}</strong> :
+    codes d’accès à l’ERP et à l’espace client, courriels d’inscription au
+    portail (confirmation d’adresse, attente, validation, refus),
+    notification interne de nouvelle demande, et campagnes commerciales.
+    {% if charte.modifiee_le %}
+      Dernière modification le {{ charte.modifiee_le|date:"d/m/Y à H:i" }}
+      {% if charte.modifiee_par %}par {{ charte.modifiee_par.get_full_name|default:charte.modifiee_par.username }}{% endif %}.
+    {% endif %}
+  {% else %}
+    <strong>Aucune charte enregistrée pour {{ company }}.</strong>
+    Les courriels utilisent donc les couleurs de l’entreprise
+    (<code>{{ palette_effective.entete }}</code> pour l’en-tête,
+    <code>{{ palette_effective.bouton }}</code> pour les boutons) et son
+    logo. Vous pouvez enregistrer sans rien changer : l’apparence restera
+    la même.
+  {% endif %}
+</div>
+
+<form method="post" enctype="multipart/form-data" id="formulaire-charte">
+  {% csrf_token %}
+
+  <div class="row g-4">
+
+    {% comment %} ── Colonne gauche : les réglages ──────────────────────── {% endcomment %}
+    <div class="col-12 col-xl-7">
+
+      {% if formulaire.non_field_errors %}
+        <div class="orion-alert danger mb-3">{{ formulaire.non_field_errors }}</div>
+      {% endif %}
+
+      <div class="orion-card mb-3">
+        <div class="orion-card-header">
+          <h2 style="font-size:15px;font-weight:600;margin:0">En-tête et logo</h2>
+        </div>
+        <div style="padding:20px">
+          {% include "core/_charte_champ.html" with champ=formulaire.afficher_entete %}
+          {% include "core/_charte_champ.html" with champ=formulaire.logo %}
+          {% comment %}
+            CE QUE L'APERÇU NE PEUT PAS MONTRER, dit clairement.
+
+            Un fichier tout juste choisi n'est pas encore écrit sur le
+            serveur : son adresse mène à une image qui n'existe pas, et ce
+            n'est même pas celle qu'il aura après enregistrement. L'aperçu
+            montre donc le logo DÉJÀ enregistré — le seul qui partirait si
+            un courriel était expédié maintenant. Sans cette phrase,
+            l'exploitant voit un logo inchangé et croit que son choix n'a
+            pas été pris en compte.
+          {% endcomment %}
+          <div class="orion-alert info" style="margin:-8px 0 16px;font-size:12.5px">
+            L’aperçu de droite affiche le logo <strong>déjà enregistré</strong>.
+            Un fichier que vous venez de choisir n’y paraîtra
+            qu’<strong>après avoir enregistré la charte</strong>.
+          </div>
+          {% include "core/_charte_champ.html" with champ=formulaire.logo_position %}
+          {% include "core/_charte_champ.html" with champ=formulaire.logo_hauteur %}
+          {% include "core/_charte_champ.html" with champ=formulaire.entete_titre %}
+          {% include "core/_charte_champ.html" with champ=formulaire.entete_sous_titre %}
+        </div>
+      </div>
+
+      <div class="orion-card mb-3">
+        <div class="orion-card-header">
+          <h2 style="font-size:15px;font-weight:600;margin:0">Couleurs</h2>
+        </div>
+        <div style="padding:20px">
+          <p style="font-size:12.5px;opacity:.8;margin:0 0 16px">
+            Un champ vide veut dire <strong>« reprends celle de
+            l’entreprise »</strong>. Videz-le pour revenir à l’automatique ;
+            le carré de couleur est là pour choisir, pas pour effacer.
+          </p>
+          {% for champ in champs_couleur %}
+            <div class="mb-3">
+              <label for="{{ champ.id_for_label }}" class="form-label"
+                     style="font-size:13px;font-weight:600;margin-bottom:4px">
+                {{ champ.label }}
+              </label>
+              <div class="d-flex align-items-center gap-2">
+                <input type="color" class="orion-pastille"
+                       data-pour="{{ champ.auto_id }}"
+                       aria-label="Choisir {{ champ.label }}"
+                       style="width:42px;height:38px;padding:2px;border-radius:8px;border:1px solid rgba(127,127,127,.35);background:transparent;cursor:pointer">
+                {{ champ }}
+                <button type="button" class="btn btn-sm btn-outline-secondary orion-vider"
+                        data-pour="{{ champ.auto_id }}" title="Revenir à l’automatique">
+                  auto
+                </button>
+              </div>
+              {% if champ.help_text %}
+                <div style="font-size:12px;opacity:.75;margin-top:4px">{{ champ.help_text }}</div>
+              {% endif %}
+              {% for erreur in champ.errors %}
+                <div style="font-size:12.5px;color:var(--orion-danger,#b91c1c);margin-top:4px">{{ erreur }}</div>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="orion-card mb-3">
+        <div class="orion-card-header">
+          <h2 style="font-size:15px;font-weight:600;margin:0">Formes</h2>
+        </div>
+        <div style="padding:20px">
+          {% include "core/_charte_champ.html" with champ=formulaire.largeur_max %}
+          {% include "core/_charte_champ.html" with champ=formulaire.rayon_carte %}
+          {% include "core/_charte_champ.html" with champ=formulaire.rayon_bouton %}
+          {% include "core/_charte_champ.html" with champ=formulaire.rayon_image %}
+          {% include "core/_charte_champ.html" with champ=formulaire.bouton_pleine_largeur %}
+          {% include "core/_charte_champ.html" with champ=formulaire.bordure_carte %}
+          {% include "core/_charte_champ.html" with champ=formulaire.ombre_carte %}
+        </div>
+      </div>
+
+      <div class="orion-card mb-3">
+        <div class="orion-card-header">
+          <h2 style="font-size:15px;font-weight:600;margin:0">Texte</h2>
+        </div>
+        <div style="padding:20px">
+          {% include "core/_charte_champ.html" with champ=formulaire.police %}
+          {% include "core/_charte_champ.html" with champ=formulaire.taille_texte %}
+          {% include "core/_charte_champ.html" with champ=formulaire.alignement_titres %}
+          <p style="font-size:12.5px;opacity:.8;margin:12px 0 0">
+            Les quatre polices proposées sont présentes sur les systèmes des
+            destinataires. Une police web ne fonctionnerait pas :
+            Gmail, Outlook et Apple Mail ignorent <code>@font-face</code>,
+            et le rendu réel serait celui d’une police de repli.
+          </p>
+        </div>
+      </div>
+
+      <div class="orion-card mb-3">
+        <div class="orion-card-header">
+          <h2 style="font-size:15px;font-weight:600;margin:0">Pied de page</h2>
+        </div>
+        <div style="padding:20px">
+          {% include "core/_charte_champ.html" with champ=formulaire.pied_signature %}
+          {% include "core/_charte_champ.html" with champ=formulaire.pied_texte %}
+        </div>
+      </div>
+
+      <div class="d-flex gap-2 mb-4">
+        <button type="submit" class="orion-btn primary">
+          <i class="bi bi-check me-1"></i>Enregistrer la charte
+        </button>
+        <a href="{% url 'core:dashboard' %}" class="btn btn-outline-secondary">Annuler</a>
+      </div>
+    </div>
+
+    {% comment %} ── Colonne droite : l'aperçu ─────────────────────────────
+
+      L'aperçu est un <iframe> et non un bloc de la page. Le courriel rendu
+      porte ses propres <html>, <body> et son fond : posé dans cette page,
+      son <body> serait ignoré et ses styles se mêleraient à ceux de l'ERP.
+      L'aperçu montrerait alors autre chose que ce qui part réellement.
+
+      Le HTML arrive par `srcdoc`, pas par `src` : c'est du contenu en
+      ligne, donc la politique d'affichage en cadre du dépôt n'a pas à être
+      assouplie pour cet écran.
+    ────────────────────────────────────────────────────────────────────── {% endcomment %}
+    <div class="col-12 col-xl-5">
+      <div class="orion-card" style="position:sticky;top:16px">
+        <div class="orion-card-header d-flex justify-content-between align-items-center">
+          <h2 style="font-size:15px;font-weight:600;margin:0">Aperçu</h2>
+          <span id="etat-apercu" style="font-size:12px;opacity:.7"></span>
+        </div>
+        <div style="padding:12px">
+          <p style="font-size:12px;opacity:.75;margin:0 0 10px">
+            Courriel de démonstration, mis à jour à chaque modification.
+            Il contient un bloc de chaque sorte pour qu’un réglage sans
+            effet se remarque.
+          </p>
+          <iframe id="apercu-charte" title="Aperçu du courriel"
+                  style="width:100%;height:720px;border:1px solid rgba(127,127,127,.25);border-radius:10px;background:#fff"></iframe>
+          <p style="font-size:12px;opacity:.75;margin:10px 0 0">
+            Un aperçu dans un navigateur n’est pas une preuve : Gmail et
+            Outlook retirent des styles que celui-ci affiche. Utilisez
+            <strong>« M’envoyer un essai »</strong> avant d’annoncer la
+            charte posée.
+          </p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</form>
+
+<script>
+(function () {
+  var formulaire = document.getElementById('formulaire-charte');
+  var cadre = document.getElementById('apercu-charte');
+  var etat = document.getElementById('etat-apercu');
+  if (!formulaire || !cadre) { return; }
+
+  var adresse = "{% url 'core_charte_mail:apercu' %}";
+  var jeton = formulaire.querySelector('[name=csrfmiddlewaretoken]');
+  var enCours = null;
+  var minuteur = null;
+
+  /* LE SÉLECTEUR NATIF PILOTE LE CHAMP TEXTE, jamais l'inverse comme
+     source de vérité : un <input type="color"> ne peut pas être vide, et
+     « vide » est ici la valeur qui veut dire « couleur de l'entreprise ».
+     Le champ texte est donc ce qui est envoyé ; la pastille n'est qu'un
+     moyen de le remplir. */
+  function accorderPastilles() {
+    document.querySelectorAll('.orion-pastille').forEach(function (pastille) {
+      var champ = document.getElementById(pastille.getAttribute('data-pour'));
+      if (!champ) { return; }
+      var valeur = (champ.value || '').trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(valeur)) {
+        pastille.value = valeur;
+        pastille.style.opacity = '1';
+      } else {
+        /* Pas de valeur : la pastille s'efface visuellement pour ne pas
+           faire croire qu'une couleur est choisie. */
+        pastille.style.opacity = '.35';
+      }
+    });
+  }
+
+  document.querySelectorAll('.orion-pastille').forEach(function (pastille) {
+    pastille.addEventListener('input', function () {
+      var champ = document.getElementById(pastille.getAttribute('data-pour'));
+      if (champ) {
+        champ.value = pastille.value;
+        champ.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+  });
+
+  document.querySelectorAll('.orion-vider').forEach(function (bouton) {
+    bouton.addEventListener('click', function () {
+      var champ = document.getElementById(bouton.getAttribute('data-pour'));
+      if (champ) {
+        champ.value = '';
+        champ.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+  });
+
+  function rafraichir() {
+    accorderPastilles();
+    if (enCours) { enCours.abort(); }
+    enCours = new AbortController();
+    etat.textContent = 'mise à jour…';
+
+    var donnees = new FormData(formulaire);
+    fetch(adresse, {
+      method: 'POST',
+      body: donnees,
+      credentials: 'same-origin',
+      headers: jeton ? { 'X-CSRFToken': jeton.value } : {},
+      signal: enCours.signal
+    })
+      .then(function (reponse) {
+        if (!reponse.ok) { throw new Error(reponse.status); }
+        return reponse.text();
+      })
+      .then(function (html) {
+        cadre.removeAttribute('src');
+        cadre.srcdoc = html;
+        etat.textContent = '';
+      })
+      .catch(function (souci) {
+        if (souci.name === 'AbortError') { return; }
+        etat.textContent = 'aperçu indisponible';
+      });
+  }
+
+  /* ATTENDRE AVANT DE RENDRE. Sans ce délai, taper une couleur à la main
+     lançait une requête par caractère ; la dernière arrivée n'était pas
+     forcément la dernière partie, et l'aperçu se figeait sur une valeur
+     intermédiaire. */
+  function programmer() {
+    if (minuteur) { clearTimeout(minuteur); }
+    minuteur = setTimeout(rafraichir, 250);
+  }
+
+  formulaire.addEventListener('input', programmer);
+  formulaire.addEventListener('change', programmer);
+  rafraichir();
+})();
+</script>
+{% endblock %}

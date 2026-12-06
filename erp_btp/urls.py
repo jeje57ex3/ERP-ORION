@@ -206,6 +206,19 @@ urlpatterns = [
     path('orion-admin/courriels/',
          include('apps.core.mail_urls', namespace='core_mail')),
 
+    # L'apparence des courriels, UNE PAR ENTREPRISE -- d'ou le montage sous
+    # « erp/ » et non sous « orion-admin/ », qui est le domaine du
+    # superadmin de l'appliance. Les reglages d'envoi ci-dessus (serveur
+    # SMTP) sont uniques pour la machine ; la charte ne l'est pas.
+    #
+    # Pourquoi une page plutot que des gabarits : les couleurs etaient
+    # ecrites en dur dans chaque gabarit d'e-mail, si bien que toutes les
+    # entreprises recevaient celles de la premiere marque pour laquelle le
+    # gabarit avait ete ecrit.
+    path('erp/charte-email/',
+         include('apps.core.charte_mail_urls',
+                 namespace='core_charte_mail')),
+
     # L'installeur Windows est produit hors du depot (c'est un binaire de
     # plusieurs dizaines de Mo). L'exploitant le depose ici, et le bouton de
     # telechargement apparait de lui-meme sur le profil de chacun.

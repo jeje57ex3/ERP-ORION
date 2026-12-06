@@ -100,6 +100,19 @@ PREFIXES_PUBLICS = (
     'seo/og/',              # Vignettes Open Graph — faites pour être partagées
     'companies/logos/',
     'companies/favicons/',
+    # LE LOGO DES COURRIELS, ET IL NE PEUT PAS ÊTRE AILLEURS QU'ICI.
+    #
+    # Ce fichier n'est pas chargé par un navigateur de l'ERP mais par la
+    # MESSAGERIE DU DESTINATAIRE — Gmail, Outlook, Apple Mail — qui ne
+    # porte aucune session et, pour plusieurs d'entre elles, passe par un
+    # relais d'images anonyme. Au niveau authentifié, ou au refus par
+    # défaut, le logo ne s'afficherait dans AUCUN courriel : l'écran de
+    # charte montrerait une image que personne ne reçoit.
+    #
+    # Ce qui est exposé est le logo que l'entreprise met déjà sur ses pages
+    # publiques de connexion (`companies/logos/`, juste au-dessus) : même
+    # nature, même décision.
+    'charte_email/logos/',
     'carriers/',            # Logos de transporteurs, affichés au panier
     'builder_assets/',      # Images posées dans l'éditeur visuel de pages
     'community/posts/',     # Publications de la communauté publique
