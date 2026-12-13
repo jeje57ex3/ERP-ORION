@@ -367,6 +367,57 @@ def test_l_utilisateur_verrouille_LIT_la_raison_sur_son_ecran(client, salarie,
 
 
 @pytest.mark.django_db
+def test_le_verrou_n_authentifie_plus_pendant_qu_il_bloque(client, salarie,
+                                                          entreprise,
+                                                          cache_vide):
+    """LE VERROU DOIT EPARGNER LE HACHAGE, C'EST SA RAISON D'ETRE.
+
+    `login_view` vérifie le verrou AVANT `is_valid()`, et son commentaire
+    explique pourquoi : vérifier après reviendrait à hacher le mot de passe
+    proposé à chaque essai, c'est-à-dire à offrir à l'attaquant exactement
+    le coût qu'on cherche à lui imposer.
+
+    LA PROTECTION ETAIT ANNULEE PAR LE RENDU. La vue passait le formulaire
+    LIÉ à `render()`, et le gabarit appelle
+    « {% if form.non_field_errors %} » — ce qui déclenche `full_clean()`,
+    donc `AuthenticationForm.clean()`, donc `authenticate()`. Le travail
+    évité en haut de la vue était refait quinze lignes plus bas.
+
+    CONSTATE SUR LA PRODUCTION LE 13/12/2026 : onze « Connexion echouee »
+    journalisées dans les trente secondes suivant la pose d'un verrou,
+    alors que ce chemin de la vue n'appelle `authenticate()` nulle part.
+    Ces faux échecs rendaient aussi le journal trompeur — ils ressemblaient
+    à des tentatives qui n'avaient pas eu lieu.
+
+    ON COMPTE LE SIGNAL, et non les lignes du journal : `user_login_failed`
+    n'est émis que par `authenticate()`. C'est la mesure la plus directe du
+    fait qu'on veut interdire.
+    """
+    from django.contrib.auth.signals import user_login_failed
+
+    adresse = reverse('accounts:login')
+    for _ in range(5):
+        client.post(adresse, {'username': 'pedro', 'password': 'faux'})
+
+    authentifications = []
+
+    def compter(**kwargs):
+        authentifications.append(1)
+
+    user_login_failed.connect(compter)
+    try:
+        client.post(adresse, {'username': 'pedro',
+                              'password': 'encore-faux'})
+    finally:
+        user_login_failed.disconnect(compter)
+
+    assert authentifications == [], (
+        f'{len(authentifications)} authentification(s) executee(s) pendant '
+        'le verrou : le cout du hachage est offert a l’attaquant, et le '
+        'journal se remplit d’echecs qui ne sont pas des tentatives')
+
+
+@pytest.mark.django_db
 def test_le_verrou_expire_de_lui_meme(client, salarie, entreprise,
                                       cache_vide):
     """LE VERROU EST TEMPORAIRE, ET C'EST UN CHOIX.
