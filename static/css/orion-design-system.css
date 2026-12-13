@@ -160,15 +160,41 @@
   border-bottom-color: var(--orion-border);
 }
 
+/* COULEURS ECRITES EN DUR ICI, ET CE N'EST PAS UNE NEGLIGENCE.
+ *
+ * Ces deux regles portaient « color: var(--orion-text) » et
+ * « color: var(--orion-muted) ». Le bloc [data-theme="dark"] ci-dessus
+ * redefinit pourtant ces deux variables en clair (#F0F4F9 et #AEBBCD) --
+ * mais cette redefinition NE S'APPLIQUE JAMAIS.
+ *
+ * POURQUOI. « :root » et « [data-theme="dark"] » ont la MEME specificite,
+ * (0,1,0) : une pseudo-classe contre un selecteur d'attribut. C'est donc
+ * l'ordre de chargement qui tranche, et base.html charge
+ * orion-desktop.css puis orion-ui.css APRES cette feuille. Toutes deux
+ * reposent « :root { --orion-text: #16243A } ». La valeur sombre gagne
+ * donc, y compris en mode sombre.
+ *
+ * CE QUE CELA DONNAIT, MESURE LE 13/12/2026 SUR L'ECRAN DE CONNEXION :
+ * texte saisi #16243A sur fond #121E31, soit un contraste de 1,07:1. On
+ * tapait son mot de passe en aveugle. Le fond, lui, s'affichait bien --
+ * il est ecrit en dur (--orion-brown-900), pas pris a une variable volee.
+ * C'est cette asymetrie qui rendait le defaut invisible a la lecture :
+ * la regle AVAIT l'air correcte.
+ *
+ * ON NE CORRIGE PAS L'ORDRE DE CHARGEMENT. Quinze variables du mode
+ * sombre sont volees de la meme facon ; les rendre toutes effectives
+ * repeindrait l'ERP entier pour quiconque a Windows en mode sombre, ce
+ * que personne n'a relu. Voir docs/ et le message de ce commit.
+ */
 [data-theme="dark"] .form-control,
 [data-theme="dark"] .form-select {
   background: var(--orion-brown-900);
   border-color: var(--orion-border);
-  color: var(--orion-text);
+  color: #F0F4F9;
 }
 
 [data-theme="dark"] .form-control::placeholder {
-  color: var(--orion-muted);
+  color: #AEBBCD;
 }
 
 /* Legacy class coverage for dark mode */
