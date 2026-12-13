@@ -143,8 +143,12 @@ def habillage_du_site(request):
     contexte['gabarit_parent'] = '%s/base.html' % famille
     contexte['url_demande_acces'] = _url_demande_acces(site, famille)
     # L'en-tête de la famille électricité se pose sur la photo du hero
-    # UNIQUEMENT sur l'accueil. Ici il n'y a pas de photo derrière : opaque,
-    # sinon du texte clair s'afficherait sur un fond clair.
+    # UNIQUEMENT sur l'accueil. Ici il n'y a pas de photo derrière : opaque.
+    #
+    # Opaque ne veut PAS dire clair : l'état opaque peint le fond en
+    # « --site-sombre » (#222220). Le texte de l'en-tête reste clair dans
+    # les deux cas. Cette ligne disait le contraire, et le lien « Espace
+    # client » en avait tiré du noir sur noir.
     contexte['entete_sur_photo'] = False
     contexte['page_courante'] = 'espace-client'
     return contexte

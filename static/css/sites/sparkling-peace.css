@@ -251,9 +251,11 @@
   gap: 8px;
   padding: 11px 18px;
   border-radius: 999px;
-  border: 1px solid rgba(34, 34, 32, .22);
+  /* CLAIR DANS LES DEUX ETATS, ET C'EST MESURE. Voir le commentaire
+     ci-dessous : l'en-tete opaque est SOMBRE, pas clair. */
+  border: 1px solid rgba(255, 255, 255, .45);
   background: transparent;
-  color: var(--site-text);
+  color: #FFFFFF;
   font-weight: 600;
   font-size: 14px;
   white-space: nowrap;
@@ -261,26 +263,41 @@
 }
 
 .sp-connexion:hover {
-  border-color: var(--site-primary);
-  background: rgba(255, 255, 255, .55);
+  border-color: #FFFFFF;
+  background: rgba(255, 255, 255, .14);
 }
 
 .sp-connexion i { font-size: 17px; line-height: 1; }
 
 /*
- * SUR LA PHOTO DU HERO, l'en-tete est transparent et le texte passe en
- * clair : une bordure sombre y serait invisible et le libelle illisible.
- * On suit « sp-entete--opaque » plutot que de deviner la page.
+ * L'EN-TETE EST SOMBRE DANS SES DEUX ETATS, ET C'EST TOUT LE DEFAUT CORRIGE
+ * ICI.
+ *
+ * Ce lien portait « color: var(--site-text) » (#1C1A18) et une bordure
+ * « rgba(34, 34, 32, .22) », puis repassait au blanc par une exception
+ * « .sp-entete:not(.sp-entete--opaque) ». Le raisonnement etait ecrit en
+ * toutes lettres a trois endroits -- ici, dans « header.html » et dans
+ * « habillage.py » -- et il etait faux : « sans photo derriere, du texte
+ * clair sur fond clair serait illisible ».
+ *
+ * Or « .sp-entete--opaque » pose « background: var(--site-sombre) », soit
+ * #222220. Le fond des pages interieures n'est pas clair : il est presque
+ * noir. L'exception rendait donc le lien lisible LA OU IL L'ETAIT DEJA, et
+ * le laissait en noir sur noir partout ailleurs.
+ *
+ * MESURE : #1C1A18 sur #222220 donne 1,09:1 -- le seuil du texte courant
+ * est 4,5:1. La bordure, elle, tombait a 1,00:1 : exactement la couleur du
+ * fond, donc aucune pastille visible non plus. Au survol le fond passait a
+ * « rgba(255, 255, 255, .55) », soit 6,31:1 : le libelle n'apparaissait
+ * qu'une fois le curseur dessus. En blanc, on mesure 15,94:1.
+ *
+ * LA PREUVE QUE L'EN-TETE EST SOMBRE EST DANS LA FEUILLE ELLE-MEME : le
+ * logo (« color: #FFFFFF ») et les entrees de menu
+ * (« rgba(255, 255, 255, .92) ») n'ont JAMAIS distingue les deux etats. Si
+ * l'etat opaque etait clair, le menu entier serait invisible sur les pages
+ * interieures -- pas seulement ce lien. Il n'y a donc rien a distinguer :
+ * une seule regle, claire sur sombre, comme ses voisines.
  */
-.sp-entete:not(.sp-entete--opaque) .sp-connexion {
-  border-color: rgba(255, 255, 255, .45);
-  color: #FFFFFF;
-}
-
-.sp-entete:not(.sp-entete--opaque) .sp-connexion:hover {
-  border-color: #FFFFFF;
-  background: rgba(255, 255, 255, .14);
-}
 
 /* ── Le hero ──────────────────────────────────────────────────────────── */
 
@@ -548,13 +565,15 @@
 .sp-site a.sp-btn--contour { color: var(--site-text); }
 .sp-site a.sp-tel { color: var(--site-text); white-space: nowrap; }
 
-/* MEME RAISON QUE CI-DESSUS, et meme piege. « .sp-connexion », 0,1,0, est
- * battu par « .orion-site a { color: inherit } », 0,1,1 : le lien aurait
- * herite de la couleur de l'en-tete -- donc du blanc, sur fond blanc,
- * partout ailleurs que sur la photo du hero. On qualifie, et on redit la
- * couleur du bloc transparent pour que les deux regles s'accordent. */
-.sp-site a.sp-connexion { color: var(--site-text); }
-.sp-site .sp-entete:not(.sp-entete--opaque) a.sp-connexion { color: #FFFFFF; }
+/* MEME RAISON QUE CI-DESSUS. « .sp-connexion », 0,1,0, est battu par
+ * « .orion-site a { color: inherit } », 0,1,1 : sans qualifier, le lien
+ * heriterait de la couleur de l'en-tete. On qualifie donc, et on redit la
+ * meme couleur que le bloc plus haut.
+ *
+ * IL N'Y A PLUS DEUX REGLES. Celle qui suivait posait « var(--site-text) »
+ * pour les pages interieures, en supposant leur en-tete clair ; il est
+ * #222220. Elle mesurait 1,09:1. Voir le bloc « .sp-connexion ». */
+.sp-site a.sp-connexion { color: #FFFFFF; }
 
 /* LE MENU DE LANGUE AURAIT SUBI LE MEME SORT.
  *

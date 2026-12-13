@@ -3,9 +3,18 @@
   L'EN-TETE DE LA MAQUETTE.
 
   Il est POSE SUR la photo du hero sur la page d'accueil (position
-  absolue, fond transparent), et redevient opaque ailleurs : sans photo
-  derriere, du texte clair sur fond clair serait illisible. C'est le
+  absolue, fond transparent), et redevient opaque ailleurs. C'est le
   gabarit qui le dit, par « entete_sur_photo ».
+
+  L'ETAT OPAQUE EST SOMBRE, PAS CLAIR. Il porte
+  « background: var(--site-sombre) », soit #222220. Le texte de l'en-tete
+  reste donc clair dans les DEUX etats -- c'est pourquoi le logo et les
+  entrees de menu sont en blanc sans distinguer la page.
+
+  Cette ligne affirmait l'inverse (« du texte clair sur fond clair serait
+  illisible »), et le lien « Espace client » en avait tire sa couleur : du
+  #1C1A18 sur du #222220, mesure a 1,09:1, donc invisible sur toutes les
+  pages interieures.
 {% endcomment %}
 <header class="sp-entete {% if not entete_sur_photo %}sp-entete--opaque{% endif %}">
   <div class="site-container sp-entete__inner">
