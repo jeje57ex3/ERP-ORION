@@ -510,6 +510,8 @@ def cleanup_old_backups():
     from apps.backups.models import BackupJob, BackupSchedule
     from datetime import timedelta
 
+    from . import storage as backup_storage
+
     deleted = 0
     for schedule in BackupSchedule.objects.filter(is_active=True, retention_days__gt=0):
         cutoff = timezone.now() - timedelta(days=schedule.retention_days)
@@ -520,11 +522,17 @@ def cleanup_old_backups():
             created_at__lt=cutoff,
         )
         for job in old_jobs:
-            if job.file_path and os.path.exists(job.file_path):
-                try:
-                    os.remove(job.file_path)
-                except OSError:
-                    pass
+            # PAR `storage.delete_file`, ET C'EST UNE CORRECTION. Ce bloc
+            # appelait `os.remove(job.file_path)` en direct : sur une
+            # destination SMB, `file_path` est un chemin UNC, `os.remove`
+            # échouait, l'exception était avalée par le `except OSError:
+            # pass` — et la ligne en base disparaissait quand même. Le
+            # fichier restait donc sur le partage réseau POUR TOUJOURS,
+            # sans plus rien en base pour le désigner. Le helper, lui,
+            # connaît les deux cas, et résout les chemins relatifs écrits
+            # avant que la validation n'existe.
+            if job.file_path:
+                backup_storage.delete_file(job)
             job.delete()
             deleted += 1
     return deleted

@@ -24,7 +24,10 @@ class BackupDestination(models.Model):
     # ── Disque / dossier local (autre disque, disque externe, point de montage) ──
     local_path = models.CharField(
         'Chemin local', max_length=500, blank=True,
-        help_text=r'Ex: E:\Sauvegardes (Windows) ou /mnt/backup-disk (Linux).',
+        help_text='Chemin ABSOLU sur le serveur, par exemple '
+                  '/mnt/sauvegardes. Un chemin Windows (D:\\Sauvegardes) ne '
+                  'désigne rien sur une appliance Linux : il y serait créé '
+                  'comme un sous-dossier de l’ERP, invisible de la purge.',
     )
 
     # ── Partage réseau SMB/CIFS ──
