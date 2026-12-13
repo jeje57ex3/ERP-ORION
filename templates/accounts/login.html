@@ -93,6 +93,36 @@
       <p class="login-subtitle">{{ brand_tagline|default:default_tagline }}</p>
     </div>
 
+    {% comment %}
+    LES BANDEAUX « messages », ET ILS N'ETAIENT AFFICHES NULLE PART.
+
+    Signale le 13/12/2026 : « j'ai le bon mot de passe mais Orion ne me
+    laisse pas entrer ». Le compte etait verrouille par la protection
+    anti-force-brute, apres cinq essais rates -- rates parce que le texte
+    saisi etait invisible (voir le correctif du meme jour sur
+    orion-design-system.css).
+
+    La vue POSE pourtant le message qui explique tout, par
+    « messages.error(request, refus) » (apps/accounts/views.py), et ce
+    message est soigneusement redige : il annonce la duree restante et
+    suggere la reinitialisation. Ce gabarit n'affichait que
+    « form.non_field_errors ». Le message partait donc a la poubelle.
+
+    ET LE VERROU SORT AVANT is_valid() : quand il est pose, le mot de
+    passe propose n'est meme pas verifie -- c'est voulu, pour ne pas
+    offrir a l'attaquant le cout du hachage. Sans bandeau, l'ecran est
+    donc rigoureusement indiscernable d'un mot de passe refuse, et
+    l'utilisateur legitime reessaie, ce qui rallonge son propre verrou.
+
+    Le gabarit du portail client, lui, les affichait depuis toujours.
+    {% endcomment %}
+    {% for message in messages %}
+    <div class="orion-alert {% if message.level_tag == 'error' %}danger{% elif message.level_tag == 'success' %}success{% elif message.level_tag == 'warning' %}warning{% else %}info{% endif %}">
+      <i class="bi {% if message.level_tag == 'error' or message.level_tag == 'warning' %}bi-exclamation-triangle{% else %}bi-info-circle{% endif %} me-2"></i>
+      {{ message }}
+    </div>
+    {% endfor %}
+
     <!-- Erreurs -->
     {% if form.non_field_errors %}
     <div class="orion-alert danger">

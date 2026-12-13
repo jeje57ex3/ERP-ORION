@@ -331,6 +331,42 @@ def test_le_bon_mot_de_passe_est_refuse_pendant_le_verrou(client, salarie,
 
 
 @pytest.mark.django_db
+def test_l_utilisateur_verrouille_LIT_la_raison_sur_son_ecran(client, salarie,
+                                                             entreprise,
+                                                             cache_vide):
+    """LE MESSAGE DOIT ATTEINDRE L'ECRAN, PAS SEULEMENT LE CONTEXTE.
+
+    Signalé le 13/12/2026 : « j'ai le bon mot de passe mais Orion ne me
+    laisse pas entrer ». Le compte était verrouillé, la vue posait bien
+    son message — et `templates/accounts/login.html` n'affichait aucun
+    bandeau `messages`. Le message partait à la poubelle.
+
+    LE TEST JUSTE AU-DESSUS NE POUVAIT PAS LE VOIR : il lit
+    `reponse.context['messages']`, c'est-à-dire ce que la vue a DÉPOSÉ.
+    Le dépôt fonctionnait parfaitement. C'est le rendu qui manquait — et
+    un test qui mesure le mécanisme au lieu du résultat laisse passer
+    exactement ce genre de défaut.
+
+    LA CONSÉQUENCE ÉTAIT CIRCULAIRE. Le verrou sort AVANT `is_valid()`,
+    donc le bon mot de passe n'est même pas vérifié : l'écran était
+    rigoureusement indiscernable d'un mot de passe refusé. L'utilisateur
+    légitime réessayait, et rallongeait ainsi son propre verrou.
+    """
+    adresse = reverse('accounts:login')
+    for _ in range(5):
+        client.post(adresse, {'username': 'pedro', 'password': 'faux'})
+
+    reponse = client.post(adresse, {'username': 'pedro',
+                                    'password': 'un-mot-de-passe-solide-42'})
+    page = reponse.content.decode('utf-8')
+
+    assert 'tentatives' in page, (
+        'la page rendue ne dit RIEN du verrou : l’utilisateur ne peut pas '
+        'distinguer un compte suspendu d’un mot de passe faux')
+    assert 'suspendu' in page
+
+
+@pytest.mark.django_db
 def test_le_verrou_expire_de_lui_meme(client, salarie, entreprise,
                                       cache_vide):
     """LE VERROU EST TEMPORAIRE, ET C'EST UN CHOIX.
