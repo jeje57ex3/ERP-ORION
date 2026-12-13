@@ -290,74 +290,34 @@ ln -sfn "$ENV_FILE" "$ORION_HOME/docker/.env"
 
 chown -R orion:orion "$ORION_HOME"
 
-# ─── Droit d'eteindre et de redemarrer depuis l'interface ───────────────────────
+# ─── Les poses systeme : regles sudo, assistant disque, unites, .env ──────────
 #
-# orion-backend.service tourne sous « User=orion », qui n'est pas
-# administrateur. Sans cette regle, les boutons « Redemarrer » et
-# « Eteindre » de l'ecran Mises a jour s'affichent et echouent avec
-# « orion is not in the sudoers file » : l'ecran existe, rien ne se passe.
+# CE BLOC N'EXISTE PLUS ICI, ET C'EST LE POINT DE LA CORRECTION.
 #
-# VALIDATION AVANT INSTALLATION, et c'est imperatif : un fichier malforme
-# dans /etc/sudoers.d/ casse sudo pour TOUT LE MONDE, y compris pour le
-# reparer. On ecrit donc dans un fichier temporaire, on le fait verifier par
-# « visudo -c », et on ne le met en place qu'ensuite.
-SUDOERS_DIR="$ORION_HOME/backend/deployment/proxmox-appliance/sudoers"
-
-# Une fonction plutot que deux blocs recopies : il y a maintenant deux
-# fichiers sudoers, et un troisieme viendra. Deux blocs jumeaux auraient
-# fini par diverger -- l'un valide par visudo, l'autre non.
-installer_sudoers() {
-  nom="$1"
-  pourquoi="$2"
-  src="$SUDOERS_DIR/$nom"
-  dst="/etc/sudoers.d/$nom"
-
-  if [ ! -f "$src" ]; then
-    echo "[02] ATTENTION : $src introuvable, sudoers non installe." >&2
-    return
-  fi
-
-  tmp="$(mktemp)"
-  install -m 0440 -o root -g root "$src" "$tmp"
-  if visudo -c -f "$tmp" >/dev/null 2>&1; then
-    install -m 0440 -o root -g root "$tmp" "$dst"
-    echo "[02] sudoers : $dst installe ($pourquoi)."
-  else
-    echo "[02] ATTENTION : $src est refuse par visudo -c." >&2
-    echo "[02]             Non installe. $pourquoi : indisponible" >&2
-    echo "[02]             jusqu'a correction." >&2
-  fi
-  rm -f "$tmp"
-}
-
-installer_sudoers orion-serveur  "extinction/redemarrage depuis l'ERP"
-installer_sudoers orion-stockage "preparation des disques depuis l'ERP"
-installer_sudoers orion-maj      "declenchement de la mise a jour systeme"
-installer_sudoers orion-cloudflared "pilotage du tunnel Cloudflare depuis l'ERP"
-# orion-mesh.sh n'avait AUCUNE regle sudo : tous les boutons de la page
-# Reseau prive echouaient en « orion is not in the sudoers file », l'ecran
-# existant et rien ne se passant. Le meme fichier couvre desormais
-# orion-repartition.sh, qui ecrit dans /etc/nginx/conf.d.
-installer_sudoers orion-reseau   "reseau prive et repartition de charge depuis l'ERP"
-
-# L'assistant disque lui-meme. Mode 0750 et groupe orion : « orion » doit
-# pouvoir l'EXECUTER et jamais l'ECRIRE. S'il pouvait le modifier, la regle
-# sudo qui l'autorise equivaudrait a un acces root complet, puisqu'il
-# suffirait de reecrire le fichier avant de l'appeler.
-STOCKAGE_SRC="$ORION_HOME/backend/deployment/proxmox-appliance/scripts/orion-stockage"
-if [ -f "$STOCKAGE_SRC" ]; then
-  install -o root -g orion -m 0750 "$STOCKAGE_SRC" /usr/local/sbin/orion-stockage
-  echo "[02] assistant disque : /usr/local/sbin/orion-stockage installe."
-  # sgdisk vient de gdisk, et partprobe de parted : sans eux, la
-  # preparation d'un disque echoue au milieu plutot qu'au depart.
-  if ! command -v sgdisk >/dev/null 2>&1 || ! command -v partprobe >/dev/null 2>&1; then
-    echo "[02] Installation de gdisk et parted (requis par l'assistant disque)..."
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gdisk parted >/dev/null 2>&1 \
-      || echo "[02] ATTENTION : gdisk/parted non installes." >&2
-  fi
+# Il portait sa propre fonction `installer_sudoers` et sa propre liste de
+# cinq noms, tandis qu'update_orion.sh portait les siennes, differentes. Deux
+# listes jumelles finissent toujours par diverger, et la divergence est muette
+# des deux cotes : un fichier ajoute ici seulement n'arrive jamais sur une
+# machine deja en service, un fichier ajoute la-bas seulement n'arrive jamais
+# sur une machine neuve. orion-mesh.sh est reste sans AUCUNE regle sudo
+# pendant toute sa mise en service pour cette raison exacte.
+#
+# Le texte unique vit dans scripts/orion-appliquer-systeme.sh, appele par
+# l'installation ET par la mise a jour. Il ne tient plus aucune liste de
+# fichiers sudoers : il parcourt le dossier.
+#
+# Appele depuis le CLONE et non depuis /opt/orion/scripts : cette etape 02
+# tourne AVANT l'etape 07, qui est celle qui peuple /opt/orion/scripts.
+POSES_SYSTEME="$ORION_HOME/backend/deployment/proxmox-appliance/scripts/orion-appliquer-systeme.sh"
+if [ -f "$POSES_SYSTEME" ]; then
+  ORION_HOME="$ORION_HOME" ENV_FILE="$ENV_FILE" \
+    bash "$POSES_SYSTEME" "$ORION_HOME/backend" \
+    || echo "[02] ATTENTION : poses systeme incompletes, voir ci-dessus." >&2
 else
-  echo "[02] ATTENTION : $STOCKAGE_SRC introuvable." >&2
-  echo "[02]             L'ajout de disque depuis l'ERP sera indisponible." >&2
+  echo "[02] ERREUR : $POSES_SYSTEME introuvable." >&2
+  echo "[02]          Ni les regles sudo ni l'assistant disque ne sont" >&2
+  echo "[02]          installes : tous les boutons de l'ERP qui touchent au" >&2
+  echo "[02]          systeme repondront « orion is not in the sudoers file »." >&2
 fi
 
 echo "[02] Terminé."

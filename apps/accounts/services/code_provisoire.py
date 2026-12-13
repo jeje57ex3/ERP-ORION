@@ -35,7 +35,7 @@ rien. La seule issue en cas d'échec d'envoi est d'en renvoyer un autre
 import logging
 
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives, send_mail
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import get_random_string
@@ -109,6 +109,69 @@ def corps_du_message(utilisateur, code, request=None):
     )
 
 
+def _version_habillee(utilisateur, code, texte, request=None):
+    """La version HTML, habillée par la charte. `None` si rien ne l'habille.
+
+    **LE TEXTE RESTE LA VERSION DE RÉFÉRENCE**, et le HTML n'est qu'une
+    alternative. C'est l'inverse du réflexe habituel, et c'est voulu : ce
+    message porte un code à recopier. Si une messagerie refuse le HTML, le
+    code doit rester lisible — et les filtres anti-indésirables notent
+    défavorablement un message HTML sans équivalent texte, ce qu'un
+    courriel portant un accès ne peut pas se permettre.
+
+    **`None` EST UN CAS NORMAL, PAS UNE PANNE.** Un compte sans entreprise
+    courante — un superadmin de l'appliance, un compte tout juste créé —
+    n'a pas de charte à appliquer. On repart alors sur l'envoi texte seul,
+    exactement comme avant : ce courriel ne doit jamais échouer à cause de
+    son apparence.
+    """
+    profil = getattr(utilisateur, 'profile', None)
+    company = getattr(profil, 'current_company', None)
+    if company is None:
+        return None
+
+    try:
+        from apps.core import mail_charte
+
+        nom = (utilisateur.get_full_name() or utilisateur.username).strip()
+        blocs = [
+            {'type': 'titre', 'texte': 'Votre accès à Orion ERP'},
+            {'type': 'paragraphe',
+             'texte': 'Bonjour %s,\n\nUn compte vient d’être créé pour vous '
+                      'sur Orion ERP.' % nom},
+            {'type': 'code', 'etiquette': 'Identifiant',
+             'texte': utilisateur.username},
+            {'type': 'code', 'etiquette': 'Code provisoire', 'texte': code},
+            {'type': 'bouton', 'texte': 'Aller à la connexion',
+             'url': _adresse_de_connexion(request)},
+            {'type': 'paragraphe',
+             'texte': 'Ce code ne sert qu’une fois : dès votre première '
+                      'connexion, l’application vous demandera de choisir '
+                      'votre propre mot de passe. Personne d’autre que vous '
+                      'ne connaît ce code — pas même l’administrateur qui a '
+                      'créé le compte.'},
+            {'type': 'paragraphe',
+             'texte': 'Si vous n’attendiez pas ce message, ignorez-le et '
+                      'signalez-le à votre administrateur : le compte '
+                      'restera inutilisable tant que personne ne s’y '
+                      'connecte.'},
+        ]
+        racine = ''
+        if request is not None:
+            racine = '%s://%s' % (request.scheme, request.get_host())
+        return mail_charte.rendre_html(
+            mail_charte.charte_de(company), blocs, base_url=racine,
+            titre_document='Votre accès à Orion ERP')
+    except Exception as exc:
+        # UNE APPARENCE RATÉE NE DOIT PAS RETENIR UN CODE D'ACCÈS. Sans ce
+        # filet, une charte abîmée empêcherait toute création de compte, et
+        # le motif affiché à l'administrateur parlerait de rendu, pas
+        # d'accès.
+        journal.warning('Habillage du code non rendu (%s) : envoi en texte '
+                        'seul.', exc)
+        return None
+
+
 def envoyer_le_code(utilisateur, code, request=None):
     """Envoie le code. Rend (envoyé, motif de l'échec).
 
@@ -121,14 +184,27 @@ def envoyer_le_code(utilisateur, code, request=None):
     if not utilisateur.email:
         return False, 'aucune adresse de courriel sur ce compte'
 
+    texte = corps_du_message(utilisateur, code, request)
+    html = _version_habillee(utilisateur, code, texte, request)
+
     try:
-        envoyes = send_mail(
-            subject='Votre accès à Orion ERP',
-            message=corps_du_message(utilisateur, code, request),
-            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
-            recipient_list=[utilisateur.email],
-            fail_silently=False,
-        )
+        if html is None:
+            envoyes = send_mail(
+                subject='Votre accès à Orion ERP',
+                message=texte,
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+                recipient_list=[utilisateur.email],
+                fail_silently=False,
+            )
+        else:
+            message = EmailMultiAlternatives(
+                subject='Votre accès à Orion ERP',
+                body=texte,
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+                to=[utilisateur.email],
+            )
+            message.attach_alternative(html, 'text/html')
+            envoyes = message.send(fail_silently=False)
     except Exception as exc:
         journal.warning(
             'Code provisoire non envoyé à %s (compte %s) : %s',

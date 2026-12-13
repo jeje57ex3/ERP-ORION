@@ -1,0 +1,27 @@
+{% comment %}
+  Un champ du formulaire de charte : étiquette, contrôle, aide, erreurs.
+
+  Écrit à la main plutôt que par `{{ formulaire|crispy }}` pour une raison
+  précise : les couleurs demandent une pastille et un bouton « auto » à
+  côté du champ, ce que crispy ne sait pas insérer. Avoir les deux rendus
+  côte à côte aurait donné deux apparences différentes dans le même écran.
+{% endcomment %}
+<div class="mb-3">
+  {% if champ.field.widget.input_type == 'checkbox' %}
+    <div class="form-check">
+      {{ champ }}
+      <label for="{{ champ.id_for_label }}" class="form-check-label"
+             style="font-size:13px;font-weight:600">{{ champ.label }}</label>
+    </div>
+  {% else %}
+    <label for="{{ champ.id_for_label }}" class="form-label"
+           style="font-size:13px;font-weight:600;margin-bottom:4px">{{ champ.label }}</label>
+    {{ champ }}
+  {% endif %}
+  {% if champ.help_text %}
+    <div style="font-size:12px;opacity:.75;margin-top:4px">{{ champ.help_text }}</div>
+  {% endif %}
+  {% for erreur in champ.errors %}
+    <div style="font-size:12.5px;color:var(--orion-danger,#b91c1c);margin-top:4px">{{ erreur }}</div>
+  {% endfor %}
+</div>

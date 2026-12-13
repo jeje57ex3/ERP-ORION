@@ -225,13 +225,26 @@ def envoyer_le_code(compte, code, request=None, base_url=''):
             'entreprise': compte.company.name}
         texte = corps_du_message(compte, code, request, base_url)
         try:
-            html = render_to_string(GABARIT, {
+            from apps.core.mail_charte import contexte_de_charte
+
+            # LA RACINE SERT AUX IMAGES DU COURRIEL. Un logo en
+            # « /media/… » apparaît cassé dans une messagerie, qui ne
+            # connaît pas l'origine — alors qu'il s'affiche très bien dans
+            # un navigateur ouvert sur l'ERP.
+            racine = base_url or (
+                '%s://%s' % (request.scheme, request.get_host())
+                if request is not None else '')
+
+            contexte = {
                 'compte': compte,
                 'prenom': compte.first_name or compte.full_name,
                 'company': compte.company,
                 'code': code,
                 'url_connexion': _adresse_de_connexion(request, base_url),
-            })
+            }
+            contexte.update(contexte_de_charte(compte.company,
+                                               base_url=racine))
+            html = render_to_string(GABARIT, contexte)
         except Exception as exc:
             # Un gabarit absent ou cassé ne doit pas empêcher la remise : le
             # texte porte déjà tout ce qu'il faut pour se connecter.

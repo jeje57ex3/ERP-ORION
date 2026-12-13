@@ -20,17 +20,27 @@ l'adresse. Trois propriétés en découlent, et chacune compte :
   qu'un destinataire excédé signale le message comme indésirable faute de
   pouvoir partir.
 
-**LE TEXTE EST ENVOYÉ EN CLAIR, PAS EN HTML.** Un corps composé par
-l'exploitant et rendu en HTML serait une injection dans le courriel de ses
-propres clients ; et un message texte franchit mieux les filtres qu'un HTML
-bricolé. Le gabarit se limite donc à trois substitutions nommées.
+**CE QUI A CHANGÉ, ET POURQUOI LA RAISON D'ORIGINE TIENT TOUJOURS.** Ce
+module n'envoyait que du texte brut, et la raison était juste : un corps
+*écrit en HTML par l'exploitant* et envoyé tel quel serait une injection
+dans le courriel de ses propres clients.
+
+Depuis la charte des courriels, une campagne peut porter des **blocs** —
+`{'type': 'titre', 'texte': '…'}` — et part alors en deux versions, HTML et
+texte. L'injection reste impossible parce que **l'exploitant ne saisit
+jamais de HTML** : il saisit des valeurs, et `apps/core/mail_charte.py`
+fabrique le HTML en échappant chacune. La différence n'est pas une
+tolérance nouvelle, c'est un changement de qui écrit les balises.
+
+Sans blocs, l'envoi est inchangé : texte seul, par le même appel
+qu'auparavant.
 """
 
 import logging
 
 from django.conf import settings
 from django.core import signing
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives, send_mail
 from django.urls import reverse
 from django.utils import timezone
 
@@ -169,8 +179,14 @@ def destinataires(campagne):
 #  Composer et envoyer
 # ═══════════════════════════════════════════════════════════════════════════
 
-def composer(campagne, nom, prenom, url_refus):
-    """Le corps du message pour ce destinataire.
+#: Les champs d'un bloc qui portent du texte visible, donc susceptibles de
+#: contenir « {prenom} ». `url` n'y est PAS : substituer dans une adresse
+#: permettrait de fabriquer une destination à partir du nom d'un client.
+CHAMPS_PERSONNALISABLES = ('texte', 'alt')
+
+
+def personnaliser(texte, campagne, nom, prenom):
+    """Remplace les trois marqueurs nommés dans un texte.
 
     **`str.replace` ET NON `str.format`.** Un corps saisi par l'exploitant
     contient tôt ou tard une accolade — un prix « {remise} », un extrait de
@@ -178,13 +194,75 @@ def composer(campagne, nom, prenom, url_refus):
     `IndexError` au milieu d'un envoi, pour un texte parfaitement
     légitime. On remplace trois marqueurs nommés, et rien d'autre.
     """
-    corps = campagne.corps or ''
+    sortie = texte or ''
     for marqueur, valeur in (
             ('{prenom}', prenom or ''),
             ('{nom}', nom or ''),
             ('{entreprise}', campagne.company.name),
     ):
-        corps = corps.replace(marqueur, valeur)
+        sortie = sortie.replace(marqueur, valeur)
+    return sortie
+
+
+def blocs_personnalises(campagne, nom, prenom, url_refus):
+    """Les blocs de la campagne, marqueurs remplacés et mention ajoutée.
+
+    **LA MENTION LÉGALE EST AJOUTÉE ICI AUSSI**, comme pour la version
+    texte, et pour la même raison : un bloc de pied de page qu'il faudrait
+    penser à composer soi-même manquerait un jour, et ce jour-là le message
+    est illégal.
+
+    Les valeurs insérées ne sont PAS échappées ici. Elles le seront par
+    `mail_charte`, qui fabrique le HTML ; échapper deux fois afficherait
+    « Dupont &amp; Fils » au destinataire.
+    """
+    sortie = []
+    for bloc in (campagne.blocs or []):
+        if not isinstance(bloc, dict):
+            continue
+        copie = dict(bloc)
+        for champ in CHAMPS_PERSONNALISABLES:
+            if isinstance(copie.get(champ), str):
+                copie[champ] = personnaliser(copie[champ], campagne, nom, prenom)
+        if isinstance(copie.get('lignes'), list):
+            copie['lignes'] = [
+                personnaliser(ligne, campagne, nom, prenom)
+                for ligne in copie['lignes'] if isinstance(ligne, str)]
+        sortie.append(copie)
+
+    sortie.append({'type': 'separateur'})
+    sortie.append({'type': 'paragraphe', 'texte':
+                   '%s vous écrit à cette adresse parce que vous êtes en '
+                   'relation commerciale avec elle.' % campagne.company.name})
+    return sortie
+
+
+def composer_en_deux_versions(campagne, nom, prenom, url_refus):
+    """Rend `(html, texte)` à partir des blocs, ou `(None, None)` sans blocs.
+
+    DEUX VERSIONS, PAS UNE. Un courriel HTML sans équivalent texte est noté
+    comme indésirable par la plupart des filtres, et c'est la seule version
+    que lisent les destinataires qui bloquent l'affichage HTML — ce que font
+    par défaut plusieurs messageries d'entreprise.
+    """
+    if not (campagne.blocs or []):
+        return None, None
+
+    from apps.core import mail_charte
+
+    charte = mail_charte.charte_de(campagne.company)
+    blocs = blocs_personnalises(campagne, nom, prenom, url_refus)
+    html = mail_charte.rendre_html(
+        charte, blocs, lien_desabonnement=url_refus,
+        titre_document=campagne.objet)
+    texte = mail_charte.rendre_texte(
+        charte, blocs, lien_desabonnement=url_refus)
+    return html, texte
+
+
+def composer(campagne, nom, prenom, url_refus):
+    """Le corps du message texte pour ce destinataire."""
+    corps = personnaliser(campagne.corps, campagne, nom, prenom)
 
     # LE PIED DE PAGE EST AJOUTÉ ICI, PAS LAISSÉ À L'EXPLOITANT.
     #
@@ -212,14 +290,30 @@ def envoyer_a_un_destinataire(campagne, email, nom, prenom, base_url=''):
     """
     url_refus = url_de_desabonnement(campagne.company_id, email,
                                      base_url=base_url)
+    html, texte = composer_en_deux_versions(campagne, nom, prenom, url_refus)
+
     try:
-        envoyes = send_mail(
-            subject=campagne.objet,
-            message=composer(campagne, nom, prenom, url_refus),
-            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
-            recipient_list=[email],
-            fail_silently=False,
-        )
+        if html is None:
+            # SANS BLOCS, RIEN NE CHANGE. Les campagnes composées avant la
+            # charte partent toujours en texte seul, par le même appel
+            # qu'auparavant — une campagne enregistrée hier ne doit pas
+            # changer d'apparence parce que le code a évolué.
+            envoyes = send_mail(
+                subject=campagne.objet,
+                message=composer(campagne, nom, prenom, url_refus),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+                recipient_list=[email],
+                fail_silently=False,
+            )
+        else:
+            message = EmailMultiAlternatives(
+                subject=campagne.objet,
+                body=texte,
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+                to=[email],
+            )
+            message.attach_alternative(html, 'text/html')
+            envoyes = message.send(fail_silently=False)
     except Exception as exc:
         return False, '%s: %s' % (type(exc).__name__, exc)
 

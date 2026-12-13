@@ -1,0 +1,85 @@
+{% load i18n %}{% comment %}
+  ── L'ENVELOPPE DE TOUS LES COURRIELS DE L'ERP ──────────────────────────────
+
+  Les sept gabarits du portail portaient CHACUN leur propre enveloppe, avec
+  les mêmes couleurs écrites en dur : « #1C120A » et « #D4A843 », ceux d'une
+  marque précise. Toutes les entreprises recevaient donc l'identité de la
+  première pour laquelle ces gabarits avaient été écrits, et changer une
+  couleur voulait dire modifier sept fichiers, les pousser, et attendre une
+  mise à jour du serveur.
+
+  Ici l'enveloppe est écrite UNE FOIS et lit la charte de l'entreprise. Un
+  gabarit de contenu n'a plus qu'un bloc à remplir.
+
+  CE QU'UN GABARIT DE CONTENU DOIT RESPECTER, et ce n'est pas du style :
+
+  * Pas de balise <style> ni de classe CSS — Gmail supprime <style> dans sa
+    version mobile, et aucune messagerie ne charge une feuille externe.
+  * Pas de flex ni de grid — Outlook sur Windows rend avec le moteur de
+    Word, qui ne les connaît pas. Les colonnes se font en <table>.
+  * Les couleurs viennent de `charte_couleurs`, jamais écrites en dur, sinon
+    on revient au défaut que ce fichier corrige.
+
+  Les valeurs sont posées par `apps.core.mail_charte.contexte_de_charte()`,
+  que l'appelant doit fusionner dans son contexte. Un rendu SANS ces
+  valeurs ne plante pas — Django rend une variable absente comme une chaîne
+  vide — mais donnerait un courriel sans couleurs : c'est pourquoi chaque
+  valeur porte un `|default` vers la teinte de repli d'origine.
+{% endcomment %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE|default:'fr' }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block titre_document %}{{ charte_entete_titre }}{% endblock %}</title>
+</head>
+<body style="margin:0;padding:0;background:{{ charte_couleurs.fond|default:'#F9FAFB' }};font-family:{{ charte_police|default:'-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif' }}">
+<table width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="background:{{ charte_couleurs.fond|default:'#F9FAFB' }};padding:32px 16px">
+<tr><td align="center">
+<table width="100%" cellpadding="0" cellspacing="0" border="0"
+       style="max-width:{{ charte.largeur_max|default:600 }}px;background:{{ charte_couleurs.carte|default:'#FFFFFF' }};border-radius:{{ charte.rayon_carte|default:16 }}px;{% if charte.bordure_carte %}border:1px solid {{ charte_couleurs.bordure }};{% endif %}{% if charte.ombre_carte %}box-shadow:0 2px 20px rgba(0,0,0,.08);{% endif %}overflow:hidden">
+
+  {% if charte.afficher_entete or charte.afficher_entete is None %}
+  <tr>
+    <td bgcolor="{{ charte_couleurs.entete|default:'#0F172A' }}"
+        style="background:{{ charte_couleurs.entete|default:'#0F172A' }};padding:28px 40px;text-align:{{ charte_aligne_logo|default:'center' }}">
+      {% if charte_logo %}
+        <img src="{{ charte_logo }}" alt="{{ charte_entete_titre }}"
+             height="{{ charte.logo_hauteur|default:44 }}"
+             style="display:inline-block;height:{{ charte.logo_hauteur|default:44 }}px;width:auto;border:0;margin:0 0 10px">
+      {% endif %}
+      {% if charte_entete_titre %}
+        <div style="margin:0;color:{{ charte_couleurs.entete_texte|default:'#FFFFFF' }};font-size:21px;font-weight:700">{{ charte_entete_titre }}</div>
+      {% endif %}
+      <div style="margin:6px 0 0;color:{{ charte_couleurs.entete_texte|default:'#FFFFFF' }};font-size:13px;opacity:.85">
+        {% block sous_titre %}{{ charte.entete_sous_titre }}{% endblock %}
+      </div>
+    </td>
+  </tr>
+  {% endif %}
+
+  <tr>
+    <td style="padding:36px 40px 28px">
+      {% block corps %}{% endblock %}
+    </td>
+  </tr>
+
+  {% if charte.pied_signature or charte_pied_texte %}
+  <tr>
+    <td style="padding:0 40px 28px;text-align:center">
+      {% if charte.pied_signature %}
+        <div style="margin:0 0 12px;color:{{ charte_couleurs.texte|default:'#374151' }};font-size:{{ charte.taille_texte|default:15 }}px">{{ charte.pied_signature }}</div>
+      {% endif %}
+      {% if charte_pied_texte %}
+        <div style="color:{{ charte_couleurs.pied|default:'#9CA3AF' }};font-size:12px;line-height:1.6">{{ charte_pied_texte|linebreaksbr }}</div>
+      {% endif %}
+      {% block pied_extra %}{% endblock %}
+    </td>
+  </tr>
+  {% endif %}
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>

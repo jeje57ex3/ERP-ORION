@@ -442,57 +442,44 @@ rafraichir_scripts() {
 }
 rafraichir_scripts || echo "  ATTENTION: rafraichissement des scripts echoue." >&2
 
-# Rafraichit aussi les unites systemd, pour la meme raison que les scripts :
-# elles n'arrivaient que par le provisioning (03-systemd-units.sh), donc un
-# correctif apporte a orion-backend.service n'atteignait jamais une appliance
-# deja installee. Constate douloureusement : le prefixe ExecStartPre=- qui
-# empeche un script de confort de rendre l'ERP indemarrable n'aurait pas pu
-# etre livre par une mise a jour.
+# Les poses systeme : regles sudo, assistant disque, unites systemd, cles de
+# .env. UN SEUL TEXTE, partage avec l'installation.
 #
-# Un cp suffit ici, contrairement aux scripts : systemd relit les unites au
-# daemon-reload et ne tient pas de descripteur ouvert sur le fichier. Le
-# depot est la source de verite, le provisioning les copiant deja telles
-# quelles, sans rendu de variables.
-rafraichir_unites_systemd() {
-  local source_unites="$ORION_HOME/backend/deployment/proxmox-appliance/systemd"
-  if [ ! -d "$source_unites" ]; then
-    echo "  unites systemd absentes du depot — ignorees."
-    return 0
-  fi
-  cp "$source_unites"/*.service /etc/systemd/system/ 2>/dev/null || true
-  cp "$source_unites"/*.timer   /etc/systemd/system/ 2>/dev/null || true
+# CE QUE CELA CORRIGE, ET QUI SE VOYAIT MAL. Ce script portait sa propre
+# liste de fichiers sudoers, sa propre fonction de completion du .env et sa
+# propre copie du rafraichissement des unites ; provisioning/02-deploy-orion.sh
+# portait les siennes. Un fichier ajoute d'un seul cote n'arrivait donc jamais
+# de l'autre -- sur une machine neuve, ou sur une machine deja en service --
+# et rien ne le signalait. orion-mesh.sh est reste sans AUCUNE regle sudo
+# pendant toute sa mise en service pour cette raison.
+#
+# LA VERSION APPELEE EST LA FRAICHE, et c'est tout l'interet de l'appeler par
+# son nom. `rafraichir_scripts` vient de reposer /opt/orion/scripts/ depuis le
+# depot : le fichier lance ci-dessous est donc celui que le git pull vient
+# d'apporter. Un bloc ecrit ICI, en revanche, n'aurait pris effet qu'a la
+# mise a jour SUIVANTE -- bash lit son propre script au fil de l'execution, et
+# `rafraichir_scripts` le dit lui-meme : « update_orion.sh lui-meme prendra
+# effet au prochain lancement ». C'est ce decalage qui obligeait a lancer la
+# mise a jour deux fois pour qu'une nouvelle regle sudo arrive.
+echo "[5/7] Rafraîchissement des droits et assistants privilégiés..."
+POSES_SYSTEME=""
+for candidat in "$ORION_HOME/scripts/orion-appliquer-systeme.sh" \
+                "$ORION_HOME/backend/deployment/proxmox-appliance/scripts/orion-appliquer-systeme.sh"; do
+  if [ -f "$candidat" ]; then POSES_SYSTEME="$candidat"; break; fi
+done
+if [ -n "$POSES_SYSTEME" ]; then
+  ORION_HOME="$ORION_HOME" ENV_FILE="$ENV_FILE" \
+    bash "$POSES_SYSTEME" "$ORION_HOME/backend" \
+    || echo "  ATTENTION: poses systeme incompletes, voir ci-dessus." >&2
+else
+  echo "  ATTENTION: orion-appliquer-systeme.sh introuvable. Ni les regles" >&2
+  echo "             sudo ni les unites systemd ne sont rafraichies ; les" >&2
+  echo "             boutons de l'ERP qui touchent au systeme peuvent" >&2
+  echo "             repondre « orion is not in the sudoers file »." >&2
+fi
 
-  # Les FRAGMENTS (« drop-ins ») completent des unites que ce depot ne
-  # possede pas. cloudflared.service est installe par cloudflared lui-meme :
-  # le remplacer serait ecrase a sa prochaine mise a jour. Systemd lit
-  # /etc/systemd/system/<unite>.d/*.conf PAR-DESSUS l'unite d'origine, ce qui
-  # permet d'ajouter « Restart=always » et une borne de redemarrage a une
-  # unite dont on n'est pas proprietaire.
-  #
-  # C'est ainsi que le tunnel se releve seul, sans gardien pour le
-  # surveiller -- le 09/11/2026, l'acces a l'ERP a ete perdu parce que
-  # cloudflared etait tombe et que rien ne le relevait.
-  if [ -d "$source_unites/dropins" ]; then
-    poses=0
-    for dossier in "$source_unites"/dropins/*/; do
-      [ -d "$dossier" ] || continue
-      cible="/etc/systemd/system/$(basename "$dossier")"
-      if ! mkdir -p "$cible" 2>/dev/null; then
-        echo "  ATTENTION: $cible non cree, fragment ignore." >&2
-        continue
-      fi
-      if cp "$dossier"*.conf "$cible"/ 2>/dev/null; then
-        poses=$((poses + 1))
-      else
-        echo "  ATTENTION: fragments de $(basename "$dossier") non poses." >&2
-      fi
-    done
-    echo "  $poses fragment(s) d'unite pose(s)."
-  fi
-  systemctl daemon-reload || echo "  ATTENTION: daemon-reload a echoue." >&2
-  echo "  unites systemd rafraichies depuis le depot."
-}
-rafraichir_unites_systemd || echo "  ATTENTION: rafraichissement des unites echoue." >&2
+
+
 
 # Les relevés de catalogues, APRÈS le bloc de modes et non dans l'un d'eux :
 # le mode par défaut passe par le mécanisme applicatif et ne touche
@@ -512,113 +499,6 @@ importer_catalogues_fabricants
 # sans effet tant que son .mo n'est pas regenere.
 sudo -u orion -E "$VENV_PY" "$MANAGE" compilemessages \
   || echo "  ATTENTION: compilemessages a echoue, traductions inchangees."
-
-# Rafraichir les aides privilegiees (regles sudo et assistant disque).
-#
-# POURQUOI CE BLOC EXISTE. Ces fichiers n'etaient installes que par
-# provisioning/02-deploy-orion.sh, c'est-a-dire une seule fois, a la
-# creation de la machine. Une regle sudo ajoutee ou corrigee plus tard
-# n'arrivait donc JAMAIS sur une machine deja installee : le bouton
-# correspondant s'affichait dans l'ERP et ne faisait rien, exactement le
-# defaut que sudoers/orion-serveur decrit. On les reinstalle a chaque mise
-# a jour, apres le git pull qui vient de les apporter.
-#
-# visudo -c AVANT mise en place, et c'est imperatif : un fichier malforme
-# dans /etc/sudoers.d/ casse sudo pour TOUT LE MONDE, y compris pour le
-# reparer.
-# ─── Les cles de .env apparues APRES l'installation ──────────────────────────
-#
-# Le provisioning ne tourne qu'une seule fois. Une cle ajoutee au produit
-# plus tard n'arrive donc JAMAIS sur une machine deja installee, et son
-# absence se manifeste des mois apres, loin de sa cause.
-#
-# Constate le 09/11/2026 : ORION_NODE_ID manquait sur une appliance
-# installee avant son introduction, et le verificateur declarait a juste
-# titre un defaut bloquant -- sans lui, la protection anti-divergence de la
-# haute disponibilite compare une valeur VIDE au verrou de grappe.
-#
-# Meme raisonnement que pour les regles sudo, les unites systemd et
-# l'assistant disque : ce qui n'est pose qu'une fois doit etre RATTRAPE a
-# chaque mise a jour.
-#
-# La valeur par defaut est celle du provisioning, « orion-primary », et non
-# le nom de machine : identique a une installation neuve, donc aucun
-# changement de comportement. Une grappe de plusieurs serveurs doit la
-# personnaliser, comme le provisioning le fait avec --node-domain.
-completer_env() {
-  local cle="$1" valeur="$2"
-  if [ ! -w "$ENV_FILE" ]; then
-    echo "  ATTENTION: $ENV_FILE non inscriptible, $cle non ajoutee." >&2
-    return 0
-  fi
-  if grep -qE "^[[:space:]]*${cle}=" "$ENV_FILE" 2>/dev/null; then
-    return 0
-  fi
-  if printf '%s=%s
-' "$cle" "$valeur" >> "$ENV_FILE"; then
-    echo "  .env complete : $cle=$valeur (cle absente depuis l'installation)"
-  else
-    echo "  ATTENTION: $cle n'a pas pu etre ajoutee a $ENV_FILE." >&2
-  fi
-}
-
-completer_env ORION_NODE_ID orion-primary
-completer_env ORION_NODE_PRIORITY 1
-
-echo "[5/7] Rafraîchissement des droits et assistants privilégiés..."
-SUDOERS_DIR="$ORION_HOME/backend/deployment/proxmox-appliance/sudoers"
-# orion-cloudflared : sans lui, les boutons de l'ecran Cloudflare
-# echouent sur « orion is not in the sudoers file » -- l'ecran existe,
-# les boutons s'affichent, et rien ne se passe.
-#
-# orion-reseau : meme defaut, deja present AVANT la repartition de charge.
-# orion-mesh.sh n'avait AUCUNE regle sudo : tous les boutons de l'ecran
-# « Reseau prive » echouaient en production depuis leur mise en service, et
-# le message ne parlait pas de WireGuard mais de sudoers. Une installation
-# deja en service ne recoit ses droits que par ici : les ajouter au seul
-# 02-deploy-orion.sh ne servirait qu'aux appliances neuves.
-for nom in orion-serveur orion-stockage orion-maj orion-cloudflared orion-reseau; do
-  src="$SUDOERS_DIR/$nom"
-  if [ ! -f "$src" ]; then
-    echo "  $nom : source absente, ignoré."
-    continue
-  fi
-  tmp="$(mktemp)"
-  if ! install -m 0440 -o root -g root "$src" "$tmp"; then
-    echo "  ATTENTION: $nom non prepare, conserve en l'etat." >&2
-    rm -f "$tmp" || true
-    continue
-  fi
-  if visudo -c -f "$tmp" >/dev/null 2>&1; then
-    if install -m 0440 -o root -g root "$tmp" "/etc/sudoers.d/$nom"; then
-      echo "  $nom : installé."
-    else
-      echo "  ATTENTION: $nom non installe dans /etc/sudoers.d/." >&2
-    fi
-  else
-    echo "  ATTENTION: $nom refusé par visudo -c, conservé en l'état." >&2
-  fi
-  rm -f "$tmp" || true
-done
-
-# Mode 0750, groupe orion : executable par le compte de service, jamais
-# inscriptible par lui. S'il pouvait reecrire ce fichier, la regle sudo qui
-# l'autorise equivaudrait a un acces root complet.
-STOCKAGE_SRC="$ORION_HOME/backend/deployment/proxmox-appliance/scripts/orion-stockage"
-if [ -f "$STOCKAGE_SRC" ]; then
-  if install -o root -g orion -m 0750 "$STOCKAGE_SRC" /usr/local/sbin/orion-stockage; then
-    echo "  assistant disque : /usr/local/sbin/orion-stockage installé."
-  else
-    echo "  ATTENTION: assistant disque non installe ; la preparation" >&2
-    echo "             d'un disque restera indisponible dans l'ERP." >&2
-  fi
-  if ! command -v sgdisk >/dev/null 2>&1 || ! command -v partprobe >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gdisk parted >/dev/null 2>&1 \
-      || echo "  ATTENTION: gdisk/parted non installés, préparation de disque indisponible." >&2
-  fi
-else
-  echo "  assistant disque : source absente, ignoré."
-fi
 
 # ─── LE REDEMARRAGE DU BACKEND, AVANT LES BUILDS NPM ──────────────────────
 #

@@ -1,5 +1,7 @@
 from django.contrib import admin
-from .models import Company, CompanySettings, AuditLog, Connector, Notification
+from .models import (
+    AuditLog, CharteEmail, Company, CompanySettings, Connector, Notification,
+)
 
 
 class CompanySettingsInline(admin.StackedInline):
@@ -56,3 +58,40 @@ class ConnectorAdmin(admin.ModelAdmin):
 class NotificationAdmin(admin.ModelAdmin):
     list_display = ['user', 'title', 'level', 'is_read', 'created_at']
     list_filter = ['level', 'is_read']
+
+
+# ─── La charte des courriels ───────────────────────────────────────────────
+#
+# L'ÉCRAN DÉDIÉ RESTE LA PORTE NORMALE : « Paramètres → Charte des e-mails »,
+# avec son aperçu en direct et son envoi d'essai. Cette fiche existe pour le
+# superadmin de l'appliance, qui doit pouvoir regarder la charte d'une
+# entreprise sans basculer dessus — par exemple pour comprendre un courriel
+# dont un client se plaint.
+#
+# `readonly_fields` sur la trace de modification : la recopier à la main
+# ferait mentir l'historique.
+@admin.register(CharteEmail)
+class CharteEmailAdmin(admin.ModelAdmin):
+    list_display = ('company', 'police', 'largeur_max', 'modifiee_le',
+                    'modifiee_par')
+    list_filter = ('police', 'afficher_entete', 'logo_position')
+    search_fields = ('company__name', 'entete_titre')
+    readonly_fields = ('modifiee_le',)
+    fieldsets = (
+        (None, {'fields': ('company',)}),
+        ('En-tête et logo', {'fields': (
+            'afficher_entete', 'logo', 'logo_position', 'logo_hauteur',
+            'entete_titre', 'entete_sous_titre')}),
+        ('Couleurs — vide = celle de l’entreprise', {'fields': (
+            'couleur_entete', 'couleur_entete_texte', 'couleur_fond',
+            'couleur_carte', 'couleur_texte', 'couleur_titre',
+            'couleur_lien', 'couleur_bouton', 'couleur_bouton_texte',
+            'couleur_bordure')}),
+        ('Formes', {'fields': (
+            'largeur_max', 'rayon_carte', 'rayon_bouton', 'rayon_image',
+            'bouton_pleine_largeur', 'bordure_carte', 'ombre_carte')}),
+        ('Texte', {'fields': ('police', 'taille_texte',
+                              'alignement_titres')}),
+        ('Pied de page', {'fields': ('pied_signature', 'pied_texte')}),
+        ('Trace', {'fields': ('modifiee_le', 'modifiee_par')}),
+    )

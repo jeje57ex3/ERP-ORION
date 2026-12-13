@@ -592,6 +592,9 @@ NAV_MODULES = [
             {'label': _('Mon profil'),       'url_name': 'accounts:profile',   'icon_img': 'mon_profil.png', 'icon': 'ti-user-circle'},
             {'label': _('Utilisateurs'),     'url_name': 'accounts:user_list', 'icon_img': 'utilisateurs_settings.png', 'icon': 'ti-users'},
             {'label': _('Entreprises'),      'url_name': 'core:company_list',  'icon_img': 'entreprises_settings.png', 'icon': 'ti-building'},
+            {'label': _('Charte des e-mails'), 'url_name': 'core_charte_mail:charte', 'icon': 'ti-palette',
+             'synonymes': 'courriel mail apparence couleurs logo police '
+                          'bouton design gabarit modèle en-tête pied signature'},
             {'label': _('Administration'),   'url_name': 'admin:index',        'icon_img': 'administration.png', 'icon': 'ti-shield-check'},
         ],
     },

@@ -33,7 +33,7 @@
 
           <div class="mb-3">
             <label class="form-label" for="c-corps">{% trans "Message" %}</label>
-            <textarea id="c-corps" name="corps" rows="10" class="form-control" required>{{ campagne.corps|default:'' }}</textarea>
+            <textarea id="c-corps" name="corps" rows="10" class="form-control">{{ campagne.corps|default:'' }}</textarea>
             {% comment %}
               LES TROIS MARQUEURS SONT NOMMES ICI. Un gabarit dont on ne
               connait pas les variables ne sert a personne, et on les
@@ -45,6 +45,59 @@
               désabonnement est ajouté automatiquement à la fin : ne l'écrivez pas
               vous-même.{% endblocktrans %}
             </div>
+            {% comment %}
+              PLUS OBLIGATOIRE, MAIS PAS INUTILE. Quand la campagne porte
+              des blocs, la version texte du courriel est tiree des blocs et
+              ce champ ne sert a rien : l'exiger obligeait a remplir une case
+              que l'envoi n'ouvre jamais. Sans bloc, en revanche, c'est tout
+              le message.
+            {% endcomment %}
+            <div class="form-text">
+              {% blocktrans %}Facultatif <strong>si</strong> vous composez le message en blocs
+              ci-dessous : la version texte est alors tirée des blocs.{% endblocktrans %}
+            </div>
+          </div>
+
+          {% comment %}
+            ── LE COMPOSITEUR DE BLOCS ─────────────────────────────────────
+
+            POURQUOI DES BLOCS ET NON UN ÉDITEUR DE TEXTE ENRICHI. Un
+            éditeur riche produit du HTML, saisi par l'exploitant et envoyé
+            dans le courriel de ses clients : c'est une injection, et c'est
+            pour l'éviter que ces campagnes ne partaient qu'en texte brut.
+
+            Ici l'exploitant saisit des VALEURS — un titre, un paragraphe,
+            l'adresse d'un bouton. Le HTML est fabriqué par le serveur
+            (apps/core/mail_charte.py), qui échappe chaque valeur. La mise
+            en forme devient possible sans que personne n'écrive de balise.
+
+            Le champ caché « blocs_json » est ce qui part au serveur. Il est
+            relu et NETTOYÉ là-bas : cet écran ne prouve rien, puisque
+            n'importe qui peut poster le champ à la main.
+          ────────────────────────────────────────────────────────────────{% endcomment %}
+          <div class="mb-3">
+            <label class="form-label">{% trans "Mise en forme" %}</label>
+            <div class="form-text mb-2">
+              {% blocktrans %}Sans bloc, le courriel part en <strong>texte simple</strong>
+              avec le message ci-dessus. Dès qu'il y a un bloc, il part en deux versions —
+              mise en forme et texte — habillées par la
+              <strong>charte des e-mails</strong> de l'entreprise.{% endblocktrans %}
+            </div>
+
+            <div id="blocs-liste"></div>
+
+            <div class="d-flex flex-wrap gap-1 mt-2" id="blocs-ajout">
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="titre">+ {% trans "Titre" %}</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="paragraphe">+ {% trans "Paragraphe" %}</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="liste">+ {% trans "Liste" %}</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="image">+ {% trans "Image" %}</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="bouton">+ {% trans "Bouton" %}</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="separateur">+ {% trans "Séparateur" %}</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-ajouter="espace">+ {% trans "Espace" %}</button>
+            </div>
+
+            <input type="hidden" name="blocs_json" id="blocs-json"
+                   data-initial="{{ blocs_json }}">
           </div>
 
           <div class="row g-3">
@@ -168,6 +221,242 @@
       </div>
     </div>
     {% endif %}
+
+    {% comment %}
+      L'APERÇU EST PRÉSENT AUSSI POUR UNE CAMPAGNE NON ENREGISTRÉE, à la
+      différence des cartes ci-dessus : c'est en composant qu'on a besoin de
+      voir, et demander d'enregistrer d'abord laisserait des brouillons en
+      base à chaque essai de mise en page.
+
+      Le document arrive par « srcdoc » et non par « src » : un courriel
+      porte ses propres <html> et <body>, qu'une insertion dans cette page
+      écraserait — l'aperçu montrerait alors autre chose que ce qui part.
+    {% endcomment %}
+    <div class="erp-card mt-3">
+      <div class="orion-orion-card-header d-flex justify-content-between align-items-center">
+        <h6 class="card-title mb-0">{% trans "Aperçu" %}</h6>
+        <span id="etat-apercu" class="text-muted" style="font-size:12px"></span>
+      </div>
+      <div class="p-3">
+        <p class="text-muted small mb-2">
+          {% blocktrans %}Les marqueurs sont remplis avec un exemple
+          (<em>Camille</em>, <em>Dupont &amp; Fils</em>) pour que la phrase se
+          lise comme le destinataire la lira.{% endblocktrans %}
+        </p>
+        <iframe id="apercu-campagne" title="{% trans 'Aperçu du courriel' %}"
+                style="width:100%;height:560px;border:1px solid rgba(127,127,127,.25);border-radius:10px;background:#fff"></iframe>
+        <p class="text-muted small mb-0 mt-2">
+          {% blocktrans %}Gmail et Outlook retirent des styles que ce cadre affiche.
+          Faites un essai réel avant d'activer.{% endblocktrans %}
+        </p>
+      </div>
+    </div>
   </div>
 </div>
+
+<script>
+(function () {
+  /* ── LE COMPOSITEUR DE BLOCS ─────────────────────────────────────────────
+
+     AUCUN HTML N'EST CONSTRUIT ICI pour le courriel. Ce code gère une liste
+     de valeurs et l'écrit en JSON dans un champ caché ; le HTML du courriel
+     est fabriqué par le serveur, qui échappe tout. C'est la propriété qui
+     rend la mise en forme possible sans ouvrir une injection dans le
+     courriel des clients de l'exploitant.
+  ───────────────────────────────────────────────────────────────────────── */
+  var liste = document.getElementById('blocs-liste');
+  var champCache = document.getElementById('blocs-json');
+  var cadre = document.getElementById('apercu-campagne');
+  var etat = document.getElementById('etat-apercu');
+  if (!liste || !champCache) { return; }
+
+  var formulaire = champCache.closest('form');
+  var adresseApercu = "{{ url_apercu }}";
+
+  var MODELES = {
+    titre:       { etiquette: 'Titre', champs: [['texte', 'Texte du titre', 'ligne']] },
+    paragraphe:  { etiquette: 'Paragraphe', champs: [['texte', 'Texte', 'bloc']] },
+    liste:       { etiquette: 'Liste à puces', champs: [['lignes', 'Une puce par ligne', 'bloc']] },
+    image:       { etiquette: 'Image', champs: [['url', 'Adresse de l’image (https://…)', 'ligne'],
+                                                ['alt', 'Description (lue si l’image est bloquée)', 'ligne'],
+                                                ['lien', 'Lien au clic (facultatif)', 'ligne']] },
+    bouton:      { etiquette: 'Bouton', champs: [['texte', 'Libellé du bouton', 'ligne'],
+                                                 ['url', 'Adresse (https://…)', 'ligne']] },
+    separateur:  { etiquette: 'Séparateur', champs: [] },
+    espace:      { etiquette: 'Espace', champs: [] }
+  };
+
+  var blocs = [];
+  try {
+    blocs = JSON.parse(champCache.getAttribute('data-initial') || '[]');
+    if (!Array.isArray(blocs)) { blocs = []; }
+  } catch (e) { blocs = []; }
+
+  function texteDe(valeur) {
+    /* Les puces sont une liste côté serveur et un bloc de texte à l'écran :
+       une ligne de saisie par puce rendrait le réordonnancement pénible. */
+    if (Array.isArray(valeur)) { return valeur.join('\n'); }
+    return valeur === undefined || valeur === null ? '' : String(valeur);
+  }
+
+  function dessiner() {
+    liste.innerHTML = '';
+    if (!blocs.length) {
+      var vide = document.createElement('p');
+      vide.className = 'text-muted small mb-0';
+      vide.textContent = 'Aucun bloc : le courriel partira en texte simple.';
+      liste.appendChild(vide);
+    }
+
+    blocs.forEach(function (bloc, rang) {
+      var modele = MODELES[bloc.type];
+      if (!modele) { return; }
+
+      var carte = document.createElement('div');
+      carte.className = 'mb-2';
+      carte.style.cssText = 'border:1px solid rgba(127,127,127,.3);border-radius:10px;padding:10px';
+
+      var tete = document.createElement('div');
+      tete.className = 'd-flex justify-content-between align-items-center mb-2';
+      var titre = document.createElement('strong');
+      titre.style.fontSize = '12.5px';
+      titre.textContent = modele.etiquette;
+      tete.appendChild(titre);
+
+      var outils = document.createElement('div');
+      outils.className = 'd-flex gap-1';
+      [['↑', -1, 'Monter'], ['↓', 1, 'Descendre']].forEach(function (paire) {
+        var bouton = document.createElement('button');
+        bouton.type = 'button';
+        bouton.className = 'btn btn-sm btn-outline-secondary py-0 px-2';
+        bouton.textContent = paire[0];
+        bouton.title = paire[2];
+        bouton.addEventListener('click', function () {
+          var vise = rang + paire[1];
+          if (vise < 0 || vise >= blocs.length) { return; }
+          var garde = blocs[rang];
+          blocs[rang] = blocs[vise];
+          blocs[vise] = garde;
+          dessiner();
+          enregistrer();
+        });
+        outils.appendChild(bouton);
+      });
+      var retirer = document.createElement('button');
+      retirer.type = 'button';
+      retirer.className = 'btn btn-sm btn-outline-danger py-0 px-2';
+      retirer.textContent = '✕';
+      retirer.title = 'Retirer ce bloc';
+      retirer.addEventListener('click', function () {
+        blocs.splice(rang, 1);
+        dessiner();
+        enregistrer();
+      });
+      outils.appendChild(retirer);
+      tete.appendChild(outils);
+      carte.appendChild(tete);
+
+      modele.champs.forEach(function (definition) {
+        var cle = definition[0], libelle = definition[1], forme = definition[2];
+        var etiquette = document.createElement('label');
+        etiquette.className = 'form-label';
+        etiquette.style.cssText = 'font-size:12px;margin-bottom:2px';
+        etiquette.textContent = libelle;
+
+        var controle = document.createElement(forme === 'bloc' ? 'textarea' : 'input');
+        if (forme === 'bloc') { controle.rows = cle === 'lignes' ? 3 : 4; }
+        else { controle.type = 'text'; }
+        controle.className = 'form-control form-control-sm mb-2';
+        controle.value = texteDe(bloc[cle]);
+        controle.addEventListener('input', function () {
+          if (cle === 'lignes') {
+            bloc.lignes = controle.value.split('\n');
+          } else {
+            bloc[cle] = controle.value;
+          }
+          enregistrer();
+        });
+
+        carte.appendChild(etiquette);
+        carte.appendChild(controle);
+      });
+
+      if (!modele.champs.length) {
+        var note = document.createElement('p');
+        note.className = 'text-muted mb-0';
+        note.style.fontSize = '12px';
+        note.textContent = 'Rien à régler : ce bloc sépare visuellement.';
+        carte.appendChild(note);
+      }
+
+      liste.appendChild(carte);
+    });
+  }
+
+  var minuteur = null;
+  var enCours = null;
+
+  function enregistrer() {
+    champCache.value = JSON.stringify(blocs);
+    if (minuteur) { clearTimeout(minuteur); }
+    minuteur = setTimeout(rafraichirApercu, 300);
+  }
+
+  function rafraichirApercu() {
+    if (!cadre || !formulaire || !adresseApercu) { return; }
+    if (enCours) { enCours.abort(); }
+    enCours = new AbortController();
+    if (etat) { etat.textContent = 'mise à jour…'; }
+
+    var jeton = formulaire.querySelector('[name=csrfmiddlewaretoken]');
+    fetch(adresseApercu, {
+      method: 'POST',
+      body: new FormData(formulaire),
+      credentials: 'same-origin',
+      headers: jeton ? { 'X-CSRFToken': jeton.value } : {},
+      signal: enCours.signal
+    })
+      .then(function (reponse) {
+        if (!reponse.ok) { throw new Error(reponse.status); }
+        return reponse.text();
+      })
+      .then(function (html) {
+        cadre.removeAttribute('src');
+        cadre.srcdoc = html;
+        if (etat) { etat.textContent = ''; }
+      })
+      .catch(function (souci) {
+        if (souci.name === 'AbortError') { return; }
+        if (etat) { etat.textContent = 'aperçu indisponible'; }
+      });
+  }
+
+  document.querySelectorAll('#blocs-ajout [data-ajouter]').forEach(function (bouton) {
+    bouton.addEventListener('click', function () {
+      var genre = bouton.getAttribute('data-ajouter');
+      if (!MODELES[genre]) { return; }
+      var neuf = { type: genre };
+      if (genre === 'liste') { neuf.lignes = ['']; }
+      blocs.push(neuf);
+      dessiner();
+      enregistrer();
+    });
+  });
+
+  /* L'objet et le message texte comptent aussi pour l'aperçu : sans blocs,
+     c'est le texte brut qui est montré. */
+  if (formulaire) {
+    formulaire.addEventListener('input', function (evenement) {
+      if (evenement.target === champCache) { return; }
+      if (evenement.target.closest('#blocs-liste')) { return; }
+      if (minuteur) { clearTimeout(minuteur); }
+      minuteur = setTimeout(rafraichirApercu, 400);
+    });
+  }
+
+  dessiner();
+  champCache.value = JSON.stringify(blocs);
+  rafraichirApercu();
+})();
+</script>
 {% endblock %}

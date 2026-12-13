@@ -22,22 +22,27 @@ ENV_FILE="$ORION_HOME/backend/.env"
 VENV_PY="$ORION_HOME/backend/.venv/bin/python"
 MANAGE="$ORION_HOME/backend/manage.py"
 
-cp "$PAYLOAD_DIR"/systemd/*.service "$PAYLOAD_DIR"/systemd/*.timer /etc/systemd/system/
-
-# Les fragments d'unite, pour completer celles que ce depot ne possede pas --
-# cloudflared.service est installe par cloudflared lui-meme. Meme traitement
-# que dans update_orion.sh, pour qu'une machine neuve et une machine mise a
-# jour soient dans le meme etat.
-if [ -d "$PAYLOAD_DIR/systemd/dropins" ]; then
-  for dossier in "$PAYLOAD_DIR"/systemd/dropins/*/; do
-    [ -d "$dossier" ] || continue
-    cible="/etc/systemd/system/$(basename "$dossier")"
-    mkdir -p "$cible"
-    cp "$dossier"*.conf "$cible"/ 2>/dev/null       || echo "  ATTENTION: fragments de $(basename "$dossier") non poses." >&2
-  done
+# Les unites systemd et leurs fragments : POSEES PAR LE SCRIPT COMMUN.
+#
+# Cette etape en portait sa propre copie, et update_orion.sh la sienne. Un
+# commentaire disait « meme traitement que dans update_orion.sh, pour qu'une
+# machine neuve et une machine mise a jour soient dans le meme etat » : c'est
+# exactement l'aveu d'une copie a maintenir a la main. Le texte unique vit
+# dans scripts/orion-appliquer-systeme.sh.
+#
+# Seule la section « unites » est demandee : les regles sudo, l'assistant
+# disque et les cles de .env viennent d'etre poses par l'etape 02.
+#
+# Depuis le CLONE et non le payload, comme la mise a jour : une seule source
+# pour les deux chemins. Le clone existe, l'etape 02 l'a fait.
+POSES_SYSTEME="$ORION_HOME/backend/deployment/proxmox-appliance/scripts/orion-appliquer-systeme.sh"
+if [ -f "$POSES_SYSTEME" ]; then
+  bash "$POSES_SYSTEME" "$ORION_HOME/backend" unites     || echo "[03] ATTENTION : unites systemd non rafraichies." >&2
+else
+  echo "[03] ERREUR : $POSES_SYSTEME introuvable ; repli sur le payload." >&2
+  cp "$PAYLOAD_DIR"/systemd/*.service "$PAYLOAD_DIR"/systemd/*.timer /etc/systemd/system/
+  systemctl daemon-reload
 fi
-
-systemctl daemon-reload
 
 # ─── Lecture du .env, sans l'exécuter ─────────────────────────────────────────
 # L'étape sourçait ce fichier (« set -a; . .env »), c'est-à-dire qu'elle en

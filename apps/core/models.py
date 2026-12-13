@@ -896,3 +896,17 @@ class VersionApplicationBureau(models.Model):
         page qui le porte.
         """
         return cls.objects.filter(est_publiee=True).first()
+
+
+# ─── La charte graphique des courriels ──────────────────────────────────────
+#
+# Importée ici et non définie ici : ce fichier passe 900 lignes, et Django ne
+# découvre les modèles que dans `models.py` ou dans ce qu'il importe. Même
+# montage que `apps/crm/models_campagnes.py`.
+from .models_charte_mail import (  # noqa: E402,F401
+    ALIGNEMENTS,
+    PILES_DE_POLICES,
+    POLICES_COURRIEL,
+    POSITIONS_LOGO,
+    CharteEmail,
+)

@@ -58,6 +58,55 @@ Ces valeurs conditionnent l'accès à l'application. Deux erreurs reviennent san
 | `ORION_FRONTEND_SIECLE_PATH` | *(vide)* | Sources du frontend SIÈCLE, pour la reconstruction automatique. |
 | `ORION_PROJECT_ROOT` | *(vide)* | Racine du dépôt Git, là où le `git pull` des mises à jour est exécuté. |
 
+### Un chemin relatif est interprété sous la racine du projet
+
+`emplacement()` (dans `erp_btp/settings/base.py`) accepte un chemin absolu
+ou relatif ; un chemin relatif est résolu **sous `BASE_DIR`**. C'est
+pratique, et c'est aussi un piège dont le coût a été mesuré.
+
+**Le 12/12/2026, l'appliance de production est tombée entièrement.** Le
+champ « Chemin local » de l'écran *Sauvegardes → Destinations* portait
+`D:\SAUVEGARDE-ERP`, saisi en suivant l'exemple que cet écran donnait
+lui-même. Sous Linux, l'antislash n'est pas un séparateur : ce texte est un
+**nom de fichier relatif parfaitement valable**. Le dossier a donc été créé
+sous `/opt/orion/backend/`, sans un mot, et 101 Go de sauvegardes s'y sont
+empilés — hors de portée de la purge, qui cherchait ces fichiers par un
+chemin relatif résolu depuis le répertoire de travail d'un autre processus.
+
+Le disque a atteint 100 %. Redis, premier service à devoir écrire, est passé
+en `MISCONF … stop-writes-on-bgsave-error` et a refusé toute écriture. Or le
+premier middleware de la chaîne écrit dans le cache : l'ERP entier a répondu
+« Server Error (500) » sur **toutes** ses pages, y compris depuis l'adresse
+IP interne — celle dont on se sert pour réparer.
+
+Trois corrections en sont sorties, et une règle :
+
+- **Un chemin de destination doit être absolu**, contrôlé à la saisie, à la
+  publication et par le bouton « Tester » (`apps/backups/storage.py::valider_chemin_local`).
+  Le test `is_absolute()` dépend de la plateforme, ce qui est exactement ce
+  qu'on veut : `E:\Sauvegardes` est légitime sur un poste Windows et
+  dépourvu de sens sur l'appliance.
+- **Le bouton « Tester » doit refuser**, pas créer le dossier. Il
+  réussissait, puisque `mkdir` réussit sur un nom relatif, et confirmait
+  donc comme bon le réglage qui allait saturer le disque.
+- **Un cache en panne ne coupe plus le site**
+  (`apps/websites/domaine_vitrine_middleware.py`) : la base reste la source
+  de vérité, le cache n'est qu'une optimisation, et c'est désormais le cache
+  qui porte le garde-fou plutôt que l'inverse.
+
+### Ce qui n'est pas fait
+
+La purge (`apps/backups/services.py::cleanup_old_backups`) ne sélectionne
+que les travaux dont le couple (entreprise, périmètre) correspond
+**exactement** à celui d'une planification active dont la rétention est non
+nulle. Une sauvegarde manuelle, ou d'un périmètre qu'aucune planification ne
+couvre, ou d'une planification désactivée depuis, n'est donc jamais
+candidate à la suppression : elle s'accumule indéfiniment. C'est la cause
+des 31 Go trouvés dans `storage/backups/` le 12/12/2026, distincte de celle
+des 101 Go. Y remédier demande de décider **combien de temps garder une
+sauvegarde que rien ne planifie** — une politique, pas un correctif, donc
+elle attend une décision.
+
 ## Courrier
 
 **Le serveur d'envoi se règle dans l'interface**, sur `/orion-admin/courriels/`

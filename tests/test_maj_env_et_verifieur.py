@@ -39,6 +39,13 @@ SCRIPT_MAJ = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
                           'scripts', 'update_orion.sh')
 VERIFICATEUR = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
                             'scripts', 'orion-verifier.sh')
+# LE RATTRAPAGE A DEMENAGE. Il vivait dans update_orion.sh, qui portait sa
+# propre fonction et sa propre liste de deux cles, tandis que
+# 02-deploy-orion.sh ecrivait les quarante autres sans que rien ne les
+# rattrape. Le texte unique est scripts/orion-appliquer-systeme.sh, appele
+# par l'installation ET par la mise a jour.
+POSES = os.path.join(RACINE, 'deployment', 'proxmox-appliance',
+                     'scripts', 'orion-appliquer-systeme.sh')
 
 BASH = shutil.which('bash')
 besoin_de_bash = pytest.mark.skipif(
@@ -56,14 +63,36 @@ def _extraire_fonction(texte, nom):
     return texte[debut:fin]
 
 
+def _extraire_table(texte, nom):
+    """La table des cles accompagne la fonction : sans elle, l'appel ne
+    rattraperait rien et les tests passeraient en ne mesurant rien."""
+    debut = texte.index('%s=(' % nom)
+    fin = texte.index(chr(10) + ')' + chr(10), debut) + 3
+    return texte[debut:fin]
+
+
+def _harnais(lignes_finales):
+    """Le minimum pour executer le rattrapage hors de son script."""
+    texte = _lire(POSES)
+    return chr(10).join([
+        'set -uo pipefail',
+        'dire() { echo "  $*"; }',
+        'alerter() { echo "  ATTENTION: $*" >&2; }',
+        _extraire_table(texte, 'CLES_DE_RATTRAPAGE'),
+        _extraire_fonction(texte, 'completer_le_env'),
+    ] + lignes_finales)
+
+
 # ─── Le rattrapage des clés de .env ───────────────────────────────────────
 
 def test_la_mise_a_jour_rattrape_les_cles_manquantes():
-    """Le provisioning ne tourne qu'une fois ; la mise à jour, à chaque fois."""
-    texte = _lire(SCRIPT_MAJ)
+    """Le provisioning ne tourne qu'une fois ; la mise a jour, a chaque fois."""
+    assert 'orion-appliquer-systeme.sh' in _lire(SCRIPT_MAJ), (
+        'la mise a jour doit appeler le script des poses systeme')
 
-    assert 'completer_env()' in texte
-    assert 'completer_env ORION_NODE_ID' in texte, (
+    texte = _lire(POSES)
+    assert 'completer_le_env()' in texte
+    assert "'ORION_NODE_ID=" in texte, (
         "la cle qui a fait echouer la mise a jour n-est pas rattrapee")
 
 
@@ -76,10 +105,10 @@ def test_la_valeur_par_defaut_est_celle_du_provisioning():
     provisioning = _lire(os.path.join(
         RACINE, 'deployment', 'proxmox-appliance', 'provisioning',
         '02-deploy-orion.sh'))
-    maj = _lire(SCRIPT_MAJ)
+    poses = _lire(POSES)
 
     assert 'orion-primary' in provisioning
-    assert 'completer_env ORION_NODE_ID orion-primary' in maj
+    assert "'ORION_NODE_ID=orion-primary'" in poses
 
 
 @besoin_de_bash
@@ -93,13 +122,11 @@ def test_completer_env_n_ecrit_qu_une_fois(tmp_path):
     env = tmp_path / '.env'
     env.write_text('SECRET_KEY=abc\n', encoding='utf-8')
 
-    harnais = chr(10).join([
-        'set -euo pipefail',
+    harnais = _harnais([
         'ENV_FILE=%s' % env.as_posix(),
-        _extraire_fonction(_lire(SCRIPT_MAJ), 'completer_env'),
-        'completer_env ORION_NODE_ID orion-primary',
-        'completer_env ORION_NODE_ID orion-primary',
-        'completer_env ORION_NODE_ID orion-primary',
+        'completer_le_env',
+        'completer_le_env',
+        'completer_le_env',
     ])
     essai = tmp_path / 'essai.sh'
     essai.write_text(harnais, encoding='utf-8')
@@ -122,28 +149,30 @@ def test_completer_env_ne_touche_pas_une_cle_deja_presente(tmp_path):
     env = tmp_path / '.env'
     env.write_text('ORION_NODE_ID=serveur2\n', encoding='utf-8')
 
-    harnais = chr(10).join([
-        'set -euo pipefail',
+    harnais = _harnais([
         'ENV_FILE=%s' % env.as_posix(),
-        _extraire_fonction(_lire(SCRIPT_MAJ), 'completer_env'),
-        'completer_env ORION_NODE_ID orion-primary',
+        'completer_le_env',
     ])
     essai = tmp_path / 'essai.sh'
     essai.write_text(harnais, encoding='utf-8')
     subprocess.run([BASH, str(essai)], capture_output=True, text=True,
                    encoding='utf-8', errors='replace')
 
-    assert env.read_text(encoding='utf-8').strip() == 'ORION_NODE_ID=serveur2'
+    # Les AUTRES cles de la table sont bien ajoutees -- c'est le travail.
+    # Celle-ci, deja presente, doit rester telle quelle et en un seul
+    # exemplaire : une seconde ligne « gagnerait » silencieusement.
+    contenu = env.read_text(encoding='utf-8')
+    lignes = [l for l in contenu.splitlines()
+              if l.startswith('ORION_NODE_ID=')]
+    assert lignes == ['ORION_NODE_ID=serveur2'], contenu
 
 
 @besoin_de_bash
 def test_un_env_non_inscriptible_n_interrompt_pas_la_mise_a_jour(tmp_path):
     """Compléter le .env est un confort, pas une condition."""
-    harnais = chr(10).join([
-        'set -euo pipefail',
+    harnais = _harnais([
         'ENV_FILE=%s/inexistant/.env' % tmp_path.as_posix(),
-        _extraire_fonction(_lire(SCRIPT_MAJ), 'completer_env'),
-        'completer_env ORION_NODE_ID orion-primary',
+        'completer_le_env',
         'echo SUITE',
     ])
     essai = tmp_path / 'essai.sh'

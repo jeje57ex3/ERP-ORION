@@ -38,6 +38,92 @@ from django.utils.deprecation import MiddlewareMixin
 
 from .middleware import _is_internal_host
 
+# ─── LE CACHE NE DOIT JAMAIS COUPER LE SITE ───────────────────────────────
+#
+# MESURÉ EN PRODUCTION LE 12/12/2026. Redis ne pouvait plus écrire son
+# instantané sur le disque. Dans cet état il répond « MISCONF ... stop-
+# writes-on-bgsave-error » à TOUTE commande d'écriture, et le `cache.set`
+# de HotesDesSitesMiddleware levait. Ce middleware étant le PREMIER de la
+# chaîne, ce qu'il lève parvient au visiteur en « Server Error (500) » —
+# sur toutes les pages à la fois, y compris depuis l'adresse IP interne,
+# celle dont on se sert justement pour réparer. La base de données, elle,
+# se portait parfaitement bien.
+#
+# LE GARDE-FOU ÉTAIT À L'ENVERS. La lecture en base, juste en dessous,
+# avait son `try/except` ; les deux appels au cache n'en avaient aucun. La
+# protection était donc posée sur la source de vérité et absente de la
+# simple optimisation.
+#
+# CE QU'ON PERD PENDANT LA PANNE, et c'est assumé : la mise en cache des
+# réponses NÉGATIVES disparaît avec le reste, donc la protection décrite
+# dans la docstring de HotesDesSitesMiddleware aussi — des noms d'hôte
+# envoyés au hasard déclenchent de nouveau une lecture en base chacun. Une
+# base qui travaille trop vaut mieux qu'un ERP entièrement injoignable, et
+# l'état est transitoire : les lignes ci-dessous le disent au journal.
+
+_cache_en_panne = False
+
+
+def _signaler(exc, revenu=False):
+    """Une ligne de journal au CHANGEMENT d'état, jamais à chaque requête.
+
+    Une panne de cache concerne toutes les requêtes : en journaliser une
+    par requête remplirait `errors.log` en quelques minutes et noierait la
+    cause sous ses propres conséquences — c'est exactement ce qui s'est
+    passé le 12/12/2026. On n'écrit donc qu'à l'entrée en panne et au
+    retour.
+
+    Le drapeau est propre au processus. Chaque worker gunicorn signale le
+    sien, et c'est utile plutôt que redondant : on lit alors dans le
+    journal que la panne les touche tous, et non un seul.
+    """
+    global _cache_en_panne
+    import logging
+
+    journal = logging.getLogger('orion')
+    if revenu:
+        if _cache_en_panne:
+            journal.warning('Cache de nouveau disponible.')
+            _cache_en_panne = False
+        return
+    if not _cache_en_panne:
+        journal.warning(
+            'Cache indisponible (%s) : les hôtes des sites sont relus en '
+            'base à chaque requête. Les sites restent servis.', exc)
+        _cache_en_panne = True
+
+
+def _cache_lecture(cle):
+    """Lit le cache, ou répond comme s'il était vide."""
+    from django.core.cache import cache
+
+    try:
+        return cache.get(cle)
+    except Exception as exc:
+        _signaler(exc)
+        return None
+
+
+def _cache_ecriture(cle, valeur, duree):
+    """Écrit dans le cache, ou renonce.
+
+    LE RETOUR DE PANNE SE CONSTATE ICI, PAS À LA LECTURE, et ce n'est pas
+    un détail : le défaut mesuré refusait les ÉCRITURES en laissant les
+    lectures passer. Un retour constaté sur un `cache.get` réussi aurait
+    donc remis le drapeau à zéro à chaque requête, et le `cache.set` qui
+    échoue juste après aurait journalisé à chaque requête — précisément le
+    flot qu'on veut éviter.
+    """
+    from django.core.cache import cache
+
+    try:
+        cache.set(cle, valeur, duree)
+    except Exception as exc:
+        _signaler(exc)
+    else:
+        _signaler(None, revenu=True)
+
+
 # Les préfixes qui ne doivent JAMAIS être réécrits. L'ERP doit rester
 # joignable même depuis un domaine de site mal configuré — sans quoi une
 # erreur de réglage se répare... depuis l'écran devenu inaccessible.
@@ -188,7 +274,6 @@ class HotesDesSitesMiddleware(MiddlewareMixin):
 
     def process_request(self, request):
         from django.conf import settings
-        from django.core.cache import cache
 
         # On lit l'en-tête BRUT : « request.get_host() » validerait déjà
         # contre ALLOWED_HOSTS et lèverait avant qu'on ait pu décider.
@@ -199,7 +284,7 @@ class HotesDesSitesMiddleware(MiddlewareMixin):
             return None
 
         cle = f'hote-de-site:{hote}'
-        connu = cache.get(cle)
+        connu = _cache_lecture(cle)
 
         if connu is None:
             from .models import WebsiteDomain
@@ -215,8 +300,9 @@ class HotesDesSitesMiddleware(MiddlewareMixin):
                 # un hôte sur une erreur. Le refus reste le défaut.
                 return None
 
-            cache.set(cle, connu,
-                      self.DUREE_CACHE if connu else self.DUREE_CACHE_REFUS)
+            _cache_ecriture(
+                cle, connu,
+                self.DUREE_CACHE if connu else self.DUREE_CACHE_REFUS)
 
         if connu and hote not in settings.ALLOWED_HOSTS:
             # La liste est propre au processus : chaque worker gunicorn

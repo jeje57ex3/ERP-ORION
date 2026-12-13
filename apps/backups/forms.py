@@ -22,7 +22,11 @@ class BackupDestinationForm(forms.ModelForm):
         widgets = {
             'name':             forms.TextInput(attrs={'class': 'form-control'}),
             'destination_type': forms.Select(attrs={'class': 'form-select'}),
-            'local_path':       forms.TextInput(attrs={'class': 'form-control', 'placeholder': r'E:\Sauvegardes'}),
+            # L'EXEMPLE NE PROPOSE PLUS UN CHEMIN WINDOWS. Celui d'avant,
+            # « E:\Sauvegardes », a été suivi à la lettre sur une appliance
+            # Linux : il y a été créé comme sous-dossier de l'ERP et a
+            # accumulé 101 Go hors de portée de la purge.
+            'local_path':       forms.TextInput(attrs={'class': 'form-control', 'placeholder': '/mnt/sauvegardes'}),
             'smb_server':       forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'nas.local ou 192.168.1.10'}),
             'smb_share':        forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'sauvegardes'}),
             'smb_path':         forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'orion (optionnel)'}),
@@ -44,8 +48,18 @@ class BackupDestinationForm(forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         dtype = cleaned.get('destination_type')
-        if dtype == 'local' and not cleaned.get('local_path'):
-            self.add_error('local_path', 'Chemin requis pour une destination locale.')
+        if dtype == 'local':
+            # LE CONTRÔLE PORTE SUR L'ABSOLU, PAS SEULEMENT SUR LE VIDE.
+            # Un chemin Windows saisi sur l'appliance Linux passait ici
+            # sans un mot et devenait un sous-dossier de l'ERP. Voir
+            # apps/backups/storage.py::valider_chemin_local, qui porte le
+            # récit complet et sert aussi la publication et le test — une
+            # seule règle, trois points d'application.
+            from .storage import valider_chemin_local
+
+            probleme = valider_chemin_local(cleaned.get('local_path'))
+            if probleme:
+                self.add_error('local_path', probleme)
         if dtype == 'smb' and not (cleaned.get('smb_server') and cleaned.get('smb_share')):
             self.add_error('smb_server', 'Serveur et partage requis pour une destination SMB.')
         return cleaned

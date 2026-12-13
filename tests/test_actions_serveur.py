@@ -112,15 +112,29 @@ def test_le_fichier_sudoers_dit_de_le_valider_avant_installation():
 
 
 def test_le_provisionnement_valide_avant_d_installer():
-    racine = Path(__file__).resolve().parent.parent
-    script = (racine / 'deployment' / 'proxmox-appliance' / 'provisioning'
-              / '02-deploy-orion.sh').read_text(encoding='utf-8')
+    """LA POSE A DEMENAGE, LA PROPRIETE EST LA MEME.
 
-    assert 'orion-serveur' in script
-    assert 'visudo -c' in script
-    # L'installation ne doit pas etre inconditionnelle.
-    assert re.search(r'if\s+visudo\s+-c', script), (
-        'visudo -c doit CONDITIONNER l’installation, pas seulement '
+    L'installation portait sa propre fonction `installer_sudoers` et sa
+    propre liste de noms, la mise a jour les siennes. Deux textes jumeaux
+    dont un seul recoit les ajouts : orion-mesh.sh n'a jamais eu de regle
+    sudo pour cette raison. Le texte unique est
+    scripts/orion-appliquer-systeme.sh, et l'installation l'appelle.
+    """
+    racine = Path(__file__).resolve().parent.parent
+    appliance = racine / 'deployment' / 'proxmox-appliance'
+    script = (appliance / 'provisioning'
+              / '02-deploy-orion.sh').read_text(encoding='utf-8')
+    poses = (appliance / 'scripts'
+             / 'orion-appliquer-systeme.sh').read_text(encoding='utf-8')
+
+    assert 'orion-appliquer-systeme.sh' in script, (
+        "l'installation doit appeler le script des poses systeme")
+    assert (appliance / 'sudoers' / 'orion-serveur').is_file(), (
+        'la regle sudo du bouton Redemarrer a disparu du depot')
+    assert 'visudo -c' in poses
+    # La mise en place ne doit pas etre inconditionnelle.
+    assert re.search(r'if\s+!\s+visudo\s+-c', poses), (
+        'visudo -c doit CONDITIONNER la mise en place, pas seulement '
         'être appelé')
 
 

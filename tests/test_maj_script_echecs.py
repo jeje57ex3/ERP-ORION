@@ -193,7 +193,9 @@ def test_l_echec_critique_laisse_quand_meme_passer_les_correctifs(texte):
     """
     pose = texte.index('ECHEC_CRITIQUE=1')
     assert pose < texte.index('rafraichir_scripts ||')
-    assert pose < texte.index('rafraichir_unites_systemd ||')
+    # Les unites systemd sont posees par scripts/orion-appliquer-systeme.sh,
+    # appele juste apres le rafraichissement des scripts.
+    assert pose < texte.index('orion-appliquer-systeme.sh')
 
 
 # ─── L'ordre des étapes ───────────────────────────────────────────────────
@@ -211,7 +213,12 @@ def test_les_catalogues_viennent_apres_les_unites_systemd(texte):
     appel = re.search(r'^importer_catalogues_fabricants$', texte,
                       re.MULTILINE)
     assert appel, "l'import des catalogues n'est plus appele"
-    assert appel.start() > texte.index('rafraichir_unites_systemd ||')
+    # LE DEFAUT A FAILLI REVENIR EN DEMENAGEANT CE CODE. Les unites sont
+    # desormais posees par scripts/orion-appliquer-systeme.sh ; appele a sa
+    # place naturelle, l'etape [5/7], il passait DERRIERE cet import -- donc
+    # orion-update.service etait pose plusieurs minutes trop tard, le defaut
+    # exact que ce test garde. Ce test l'a attrape.
+    assert appel.start() > texte.index('orion-appliquer-systeme.sh')
     assert appel.start() > texte.index('rafraichir_scripts ||')
 
 

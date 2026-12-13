@@ -49,12 +49,36 @@ def _log_activity(company, action: str, email: str, signup_request=None,
 
 
 def _send_email(subject: str, template: str, context: dict, recipient: str) -> None:
+    """Envoie un courriel du portail, habillé par la charte de l'entreprise.
+
+    LA CHARTE EST AJOUTÉE ICI, EN UN SEUL ENDROIT. Les cinq gabarits de ce
+    module passent tous par cette fonction : poser les valeurs ici évite
+    qu'un sixième courriel ajouté demain reparte sans elles — et il
+    repartirait sans erreur, simplement sans couleurs, ce qui ne se voit
+    qu'à la réception.
+
+    **LA PARTIE TEXTE N'EST PLUS VIDE.** Elle l'était : `message=''`. Un
+    courriel HTML sans équivalent texte est noté défavorablement par les
+    filtres anti-indésirables — et ces messages portent le lien de
+    confirmation sans lequel aucun compte ne se crée. Les messageries
+    d'entreprise qui bloquent l'affichage HTML, et plusieurs le font par
+    défaut, n'affichaient donc rien du tout.
+    """
     try:
-        html = render_to_string(template, context)
+        from apps.core.mail_charte import texte_depuis_html
+
+        enrichi = dict(context or {})
+        societe = enrichi.get('company')
+        if societe is not None:
+            from apps.core.mail_charte import contexte_de_charte
+            enrichi.update(contexte_de_charte(societe,
+                                              base_url=_racine_absolue()))
+
+        html = render_to_string(template, enrichi)
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@orion-erp.fr')
         send_mail(
             subject=subject,
-            message='',
+            message=texte_depuis_html(html),
             from_email=from_email,
             recipient_list=[recipient],
             html_message=html,
@@ -62,6 +86,18 @@ def _send_email(subject: str, template: str, context: dict, recipient: str) -> N
         )
     except Exception as exc:
         logger.warning('Email send failed (%s → %s): %s', template, recipient, exc)
+
+
+def _racine_absolue() -> str:
+    """La racine du site, pour les images des courriels.
+
+    Ces envois partent souvent SANS REQUÊTE — une validation faite depuis
+    l'administration, une tâche de fond — et `build_absolute_uri` n'est donc
+    pas disponible. On prend le premier hôte admis, comme le fait déjà
+    `apps/crm/services/campagnes.py` pour le lien de désabonnement.
+    """
+    hotes = [h for h in getattr(settings, 'ALLOWED_HOSTS', []) if h != '*']
+    return 'https://%s' % hotes[0] if hotes else ''
 
 
 # ── API publique ──────────────────────────────────────────────────────────────
