@@ -733,9 +733,39 @@
   .sp-confiance__item:nth-child(3) { padding-left: 0; }
 }
 
-@media (max-width: 860px) {
-  /* Le menu cede la place au bouton. Sous cette largeur, cinq entrees et
-     deux boutons ne tiennent plus sur une ligne. */
+/* LE MENU CEDE LA PLACE AU BOUTON A 1050 px, ET NON PLUS A 860.
+ *
+ * LE SEUIL AVAIT ETE CALIBRE POUR UN EN-TETE QUI N'EXISTE PLUS. Son
+ * commentaire d'origine le dit : « cinq entrees et DEUX BOUTONS ne
+ * tiennent plus sur une ligne ». Depuis, TROIS elements s'y sont ajoutes,
+ * chacun documente comme un ajout ulterieur dans
+ * templates/websites/public/electricite/components/header.html : le bouton
+ * de traduction, l'acces a l'espace client, et le bouton de menu lui-meme.
+ * Personne n'a recalcule le seuil.
+ *
+ * CE QUE CELA DONNAIT ENTRE 861 ET 1050 px. L'en-tete devait loger le
+ * logo, cinq liens, le selecteur de langue, l'acces client, la pastille de
+ * telephone et le bouton de devis sur UNE ligne. Et comme
+ * « .sp-entete__inner > * { min-width: 0 } » autorise desormais la
+ * navigation a retrecir -- une correction utile, posee contre le
+ * debordement lateral -- ce n'est plus la page qui glisse : c'est
+ * « Contact » qui se fait ecraser contre le bouton de traduction. Signale
+ * le 13/12/2026 : « le bouton traduction est sur l'onglet contact ».
+ *
+ * LE SYMPTOME NE DESIGNAIT PAS SA CAUSE, une fois de plus sur cette
+ * feuille : rien ne cloche dans le bouton de traduction ni dans son
+ * placement, qui est bien apres la navigation. C'est le nombre d'elements
+ * de la rangee qui a change sans que le seuil suive.
+ *
+ * DEUX SEUILS PLUTOT QU'UN, ET C'EST VOULU. Seules les regles de la
+ * navigation remontent a 1050 px. Celles qui MASQUENT le bouton de devis
+ * et reduisent l'acces client restent a 860 px, ou elles ont ete mesurees :
+ * une fois les cinq liens replies dans le bouton de menu, la rangee est
+ * largement assez courte pour garder son bouton de devis a 1000 px. Les
+ * remonter ensemble aurait fait disparaitre l'appel a l'action de la page
+ * sur des ecrans ou il tient sans peine.
+ */
+@media (max-width: 1050px) {
   .sp-nav {
     display: none;
     position: absolute;
@@ -757,7 +787,9 @@
   .sp-nav a.actif::after { left: 24px; right: auto; width: 26px; }
 
   .sp-burger { display: inline-flex; }
+}
 
+@media (max-width: 860px) {
   /* Le numero reste joignable d'un doigt ; le bouton de devis passe a la
      ligne du menu, ou il a la place de s'ecrire en entier. */
   .sp-entete__actions .sp-btn { display: none; }

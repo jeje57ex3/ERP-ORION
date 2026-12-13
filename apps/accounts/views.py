@@ -63,7 +63,27 @@ def login_view(request):
             request, identifiant)
         if verrouille:
             messages.error(request, refus)
-            return render(request, 'accounts/login.html', {'form': form})
+            # UN FORMULAIRE NEUF, NON LIE, ET C'EST TOUT L'INTERET DU VERROU.
+            #
+            # Rendre le formulaire LIE annulait la protection que les lignes
+            # ci-dessus viennent de poser : le gabarit appelle
+            # « {% if form.non_field_errors %} », ce qui declenche
+            # full_clean() -> AuthenticationForm.clean() -> authenticate().
+            # Le mot de passe propose etait donc hache a chaque essai
+            # PENDANT le verrou -- precisement le cout qu'on cherche a
+            # imposer a l'attaquant, et qu'on lui offrait.
+            #
+            # MESURE LE 13/12/2026 SUR LA PRODUCTION : onze
+            # « Connexion echouee » journalisees dans les trente secondes
+            # suivant la pose d'un verrou, alors que cette vue ne doit
+            # appeler authenticate() nulle part sur ce chemin. Reproduit
+            # ensuite par un test comptant le signal user_login_failed.
+            #
+            # Effet de bord non moins genant : ces faux echecs remplissaient
+            # le journal d'evenements qui n'etaient pas des tentatives, et
+            # rendaient le diagnostic trompeur pour qui le relisait.
+            return render(request, 'accounts/login.html',
+                          {'form': LoginForm(request)})
 
     if request.method == 'POST' and not form.is_valid():
         # L'ECHEC EST COMPTE ICI, et le message de verrou -- s'il vient
