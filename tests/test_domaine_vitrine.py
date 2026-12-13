@@ -272,6 +272,153 @@ def test_le_port_et_la_casse_ne_trompent_pas_le_filtre(client, site_et_domaine):
     assert reponse.status_code == 200
 
 
+# ── 4 bis. Un cache en panne ne coupe pas le site ────────────────────────────
+
+"""MESURÉ EN PRODUCTION LE 12/12/2026, ET CE N'ÉTAIT PAS UNE HYPOTHÈSE.
+
+Redis ne pouvait plus écrire son instantané sur le disque. Dans cet état il
+répond « MISCONF ... stop-writes-on-bgsave-error » à toute commande
+d'écriture — et laisse passer les lectures. Le `cache.set` de
+HotesDesSitesMiddleware levait donc, et comme ce middleware est le PREMIER
+de la chaîne, le visiteur recevait « Server Error (500) » sur toutes les
+pages à la fois, y compris depuis l'adresse IP interne.
+
+Le garde-fou était posé à l'envers : la lecture en base, source de vérité,
+avait son `try/except` ; les deux appels au cache, simple optimisation,
+n'en avaient aucun.
+
+CES TESTS SURVEILLENT TROIS CHOSES, et la première est la plus importante :
+que le mode dégradé n'ouvre pas la porte qu'on a pris soin de fermer."""
+
+
+class _CacheEnPanne:
+    """Un cache qui refuse les écritures, comme Redis en « MISCONF ».
+
+    `lectures_aussi=True` simule le cas plus simple d'un Redis entièrement
+    injoignable, où même la lecture lève.
+    """
+
+    MESSAGE = ('MISCONF Redis is configured to save RDB snapshots, but '
+               "it's currently unable to persist to disk.")
+
+    def __init__(self, lectures_aussi=False):
+        self.lectures_aussi = lectures_aussi
+        self.ecritures_tentees = 0
+
+    def get(self, *args, **kwargs):
+        if self.lectures_aussi:
+            raise RuntimeError(self.MESSAGE)
+        return None
+
+    def set(self, *args, **kwargs):
+        self.ecritures_tentees += 1
+        raise RuntimeError(self.MESSAGE)
+
+    def delete(self, *args, **kwargs):
+        raise RuntimeError(self.MESSAGE)
+
+
+@pytest.fixture
+def drapeau_remis_a_zero():
+    """Le drapeau « déjà signalé » est un global de module.
+
+    Sans cette remise à zéro, l'ordre des tests déciderait du résultat du
+    test anti-flot — et un test dont le verdict dépend de ses voisins ne
+    mesure plus rien.
+    """
+    from apps.websites import domaine_vitrine_middleware as module
+
+    module._cache_en_panne = False
+    yield module
+    module._cache_en_panne = False
+
+
+@pytest.mark.django_db
+@override_settings(ALLOWED_HOSTS=['testserver'])
+def test_un_cache_qui_refuse_les_ecritures_ne_coupe_pas_le_site(
+        client, site_et_domaine, monkeypatch, drapeau_remis_a_zero):
+    """LE DÉFAUT MESURÉ, repris tel quel : écritures refusées."""
+    faux = _CacheEnPanne()
+    monkeypatch.setattr('django.core.cache.cache', faux)
+
+    reponse = client.get('/', HTTP_HOST='s-peace.com')
+
+    assert reponse.status_code == 200, (
+        'un cache incapable d’ecrire a rendu le site injoignable — c’est '
+        'exactement le defaut du 12/12/2026')
+    assert faux.ecritures_tentees >= 1, (
+        'le test ne prouve rien : aucune ecriture n’a meme ete tentee')
+
+
+@pytest.mark.django_db
+@override_settings(ALLOWED_HOSTS=['testserver'])
+def test_un_cache_entierement_injoignable_ne_coupe_pas_le_site(
+        client, site_et_domaine, monkeypatch, drapeau_remis_a_zero):
+    """Le cas plus large : Redis arrêté, la lecture lève elle aussi."""
+    monkeypatch.setattr('django.core.cache.cache',
+                        _CacheEnPanne(lectures_aussi=True))
+
+    reponse = client.get('/', HTTP_HOST='s-peace.com')
+
+    assert reponse.status_code == 200
+
+
+@pytest.mark.django_db
+@override_settings(ALLOWED_HOSTS=['testserver'])
+def test_un_cache_en_panne_n_ouvre_pas_la_porte(
+        client, site_et_domaine, monkeypatch, drapeau_remis_a_zero):
+    """L'INVARIANT QUI COMPTE LE PLUS.
+
+    Se replier sur la base ne doit pas se transformer en « dans le doute,
+    on accepte ». Un hôte inconnu reste refusé pendant la panne, sans quoi
+    la correction aurait échangé une indisponibilité contre un trou de
+    sécurité — et le second est pire que la première.
+    """
+    monkeypatch.setattr('django.core.cache.cache',
+                        _CacheEnPanne(lectures_aussi=True))
+
+    reponse = client.get('/', HTTP_HOST='pirate.test')
+
+    assert reponse.status_code == 400, (
+        'une panne de cache a ouvert ALLOWED_HOSTS a un hote quelconque')
+
+
+@pytest.mark.django_db
+@override_settings(ALLOWED_HOSTS=['testserver'])
+def test_la_panne_est_signalee_une_fois_et_pas_a_chaque_requete(
+        client, site_et_domaine, monkeypatch, caplog,
+        drapeau_remis_a_zero):
+    """Le journal doit nommer la panne SANS se noyer dedans.
+
+    Le 12/12/2026, `errors.log` ne contenait plus que des traces
+    identiques : la cause y était, répétée au point d'être illisible. Une
+    ligne par requête aurait le même défaut.
+
+    CINQ HÔTES DISTINCTS, ET C'EST UNE CORRECTION DU TEST. La première
+    version rejouait cinq fois « s-peace.com » — mais un hôte RECONNU est
+    ajouté à ALLOWED_HOSTS dès la première requête, et les quatre suivantes
+    sortent du middleware avant même de toucher au cache. Le test comptait
+    donc une ligne parce qu'une seule requête passait par là, et il passait
+    encore en journalisant à chaque requête. Constaté par mutation : seuls
+    des verdicts NÉGATIFS, qui n'ouvrent jamais ALLOWED_HOSTS, repassent
+    par le cache à chaque fois.
+    """
+    import logging
+
+    monkeypatch.setattr('django.core.cache.cache', _CacheEnPanne())
+
+    with caplog.at_level(logging.WARNING, logger='orion'):
+        for numero in range(5):
+            client.get('/', HTTP_HOST=f'inconnu-{numero}.test')
+
+    signalements = [enregistrement for enregistrement in caplog.records
+                    if 'Cache indisponible' in enregistrement.getMessage()]
+
+    assert len(signalements) == 1, (
+        f'{len(signalements)} lignes pour 5 requetes : le journal se '
+        'remplirait de la consequence au lieu de nommer la cause')
+
+
 # ── 5. Le routage suit le TYPE du site ───────────────────────────────────────
 
 """La premiere version ne connaissait qu'un cas, la vitrine « etancheite »,
