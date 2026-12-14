@@ -36,8 +36,15 @@
 <div class="orion-card">
   {% if conversations %}
   {% for conv in conversations %}
-  <a href="{% url 'btp:client_conversation_detail' conv.pk %}" class="text-decoration-none">
-    <div class="p-4 border-bottom d-flex gap-3 align-items-center {% if conv.unread_by_manager > 0 %}bg-warning-subtle{% endif %}">
+  {% comment %}
+    LE BOUTON EST HORS DU LIEN, ET IL LE FAUT. Un <form> place DANS un <a>
+    est invalide, et le clic partirait sur la conversation au lieu de
+    soumettre. La ligne devient donc un conteneur : le lien d'un cote, le
+    bouton de l'autre.
+  {% endcomment %}
+  <div class="d-flex align-items-center border-bottom {% if conv.unread_by_manager > 0 %}bg-warning-subtle{% endif %}">
+  <a href="{% url 'btp:client_conversation_detail' conv.pk %}" class="text-decoration-none flex-grow-1">
+    <div class="p-4 d-flex gap-3 align-items-center">
       <div style="width:44px;height:44px;border-radius:50%;background:{% if conv.unread_by_manager > 0 %}#F59E0B{% else %}#F3F4F6{% endif %};display:flex;align-items:center;justify-content:center;flex-shrink:0">
         <i class="bi bi-chat-dots {% if conv.unread_by_manager > 0 %}text-dark{% else %}text-muted{% endif %}"></i>
       </div>
@@ -74,6 +81,15 @@
       </div>
     </div>
   </a>
+  <form method="post" action="{% url 'btp:client_conversation_delete' conv.pk %}"
+        class="pe-4 flex-shrink-0"
+        onsubmit="return confirm('{% trans "Retirer cette conversation ? Elle sera masquee ici et dans l’espace client, mais restera conservee." %}')">
+    {% csrf_token %}
+    <button type="submit" class="orion-btn danger sm" title="{% trans 'Supprimer la conversation' %}">
+      <i class="bi bi-trash"></i>
+    </button>
+  </form>
+  </div>
   {% endfor %}
   {% else %}
   <div class="orion-empty">

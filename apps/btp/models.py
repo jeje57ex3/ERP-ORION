@@ -1121,6 +1121,25 @@ class ClientConversation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # ── La corbeille ──────────────────────────────────────────
+    #
+    # Un échange avec un client peut être réclamé en cas de litige : ce
+    # qu'on a promis, et quand. Le bouton Supprimer MASQUE donc la ligne et
+    # garde qui l'a retirée et quand, plutôt que de l'effacer. Même choix,
+    # et même paire de champs, que la corbeille des photos de chantier.
+    #
+    # ATTENTION À CHAQUE LECTURE. Ce champ ne filtre rien tout seul. Les
+    # lecteurs sont NOMMÉS dans tests/test_corbeille_messages_clients.py,
+    # qui échoue si l'un d'eux est oublié — et ils sont des deux côtés :
+    # l'ERP (`apps/btp/guided_quote_erp_views.py`) ET l'espace client
+    # (`apps/portals/client_views.py`). Masquer d'un côté seulement
+    # laisserait le client lire ce que l'ERP croit avoir retiré.
+    corbeille_le = models.DateTimeField(
+        'Mis à la corbeille le', null=True, blank=True, db_index=True)
+    corbeille_par = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', verbose_name='Mis à la corbeille par')
+
     class Meta:
         verbose_name = 'Conversation client'
         ordering = ['-updated_at']
@@ -1140,6 +1159,25 @@ class ClientMessage(models.Model):
     created_task = models.BooleanField('Transformé en tâche', default=False)
     created_reservation = models.BooleanField('Transformé en réserve', default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # ── La corbeille ──────────────────────────────────────────
+    #
+    # Un échange avec un client peut être réclamé en cas de litige : ce
+    # qu'on a promis, et quand. Le bouton Supprimer MASQUE donc la ligne et
+    # garde qui l'a retirée et quand, plutôt que de l'effacer. Même choix,
+    # et même paire de champs, que la corbeille des photos de chantier.
+    #
+    # ATTENTION À CHAQUE LECTURE. Ce champ ne filtre rien tout seul. Les
+    # lecteurs sont NOMMÉS dans tests/test_corbeille_messages_clients.py,
+    # qui échoue si l'un d'eux est oublié — et ils sont des deux côtés :
+    # l'ERP (`apps/btp/guided_quote_erp_views.py`) ET l'espace client
+    # (`apps/portals/client_views.py`). Masquer d'un côté seulement
+    # laisserait le client lire ce que l'ERP croit avoir retiré.
+    corbeille_le = models.DateTimeField(
+        'Mis à la corbeille le', null=True, blank=True, db_index=True)
+    corbeille_par = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', verbose_name='Mis à la corbeille par')
 
     class Meta:
         verbose_name = 'Message client'

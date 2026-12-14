@@ -119,6 +119,12 @@ urlpatterns = [
     # Messagerie client (vue ERP)
     path('messages-clients/', gq.client_messages_list, name='client_messages_list'),
     path('messages-clients/<int:pk>/', gq.client_conversation_detail, name='client_conversation_detail'),
+    # Mise a la corbeille : la ligne est masquee des deux cotes (ERP et
+    # espace client) et reste conservee. POST uniquement.
+    path('messages-clients/<int:pk>/supprimer/',
+         gq.client_conversation_delete, name='client_conversation_delete'),
+    path('messages-clients/<int:pk>/message/<int:message_pk>/supprimer/',
+         gq.client_message_delete, name='client_message_delete'),
     # Les pieces jointes ne sont pas servies par /media/ : voir
     # apps/core/media_access.py.
     path('messages-clients/<int:pk>/pieces/<int:piece_pk>/',

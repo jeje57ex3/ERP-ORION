@@ -64,6 +64,23 @@
           </div>
         </div>
         {% endif %}
+        {% comment %}
+          UN SEUL BOUTON POUR LES TROIS FORMES DE BULLE. Il est pose dans
+          leur conteneur commun plutot que recopie dans chaque branche :
+          trois copies auraient diverge des la premiere retouche.
+        {% endcomment %}
+        <div class="text-end mt-1">
+          <form method="post"
+                action="{% url 'btp:client_message_delete' conv.pk msg.pk %}"
+                class="d-inline"
+                onsubmit="return confirm('{% trans "Retirer ce message ? Il sera masque ici et dans l’espace client, mais restera conserve." %}')">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-link btn-sm p-0 text-danger"
+                    style="font-size:.7rem" title="{% trans 'Supprimer ce message' %}">
+              <i class="bi bi-trash"></i>
+            </button>
+          </form>
+        </div>
       </div>
       {% empty %}
       <div class="text-center text-muted py-5"><i class="bi bi-chat-dots fs-2 d-block mb-2"></i>{% trans "Aucun message" %}</div>
