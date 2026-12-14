@@ -566,7 +566,7 @@ class ProjectLabourForm(forms.ModelForm):
     class Meta:
         model = ProjectLabour
         fields = ['description', 'work_date', 'hours', 'hourly_rate',
-                  'is_extra', 'notes']
+                  'vat_rate', 'is_extra', 'notes']
         widgets = {
             'description': forms.TextInput(attrs={
                 'class': 'form-control',
@@ -578,9 +578,37 @@ class ProjectLabourForm(forms.ModelForm):
             'hourly_rate': forms.NumberInput(attrs={'class': 'form-control',
                                                     'step': '0.01',
                                                     'min': '0'}),
+            'vat_rate': forms.NumberInput(attrs={'class': 'form-control',
+                                                 'step': '0.01', 'min': '0',
+                                                 'max': '100'}),
             'is_extra': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
         }
+
+    def clean_vat_rate(self):
+        """Un taux, pas un montant.
+
+        LE PIÈGE DE CE CHAMP : il est juste à côté du taux horaire, et
+        « 28 » y a l'air d'un chiffre plausible. Rien dans le calcul ne
+        s'en plaindrait — le chantier afficherait simplement 28 % de TVA
+        sur de la main-d'œuvre, et personne ne le verrait avant le bilan.
+        On borne donc à 100 : au-delà, c'est un montant qu'on a saisi, pas
+        un pourcentage.
+
+        Vide vaut zéro, et non « non renseigné » : le cas le plus fréquent
+        de cette table est une heure de salarié, sans TVA. Refuser le vide
+        obligerait à taper 0 à chaque ligne.
+        """
+        taux = self.cleaned_data.get('vat_rate')
+        if taux is None:
+            return Decimal('0')
+        if taux < 0:
+            raise forms.ValidationError('Le taux de TVA ne peut pas être négatif.')
+        if taux > 100:
+            raise forms.ValidationError(
+                'Un taux de TVA se saisit en pourcentage (0, 20, 23…), '
+                'pas en euros.')
+        return taux
 
     def clean_hours(self):
         """Zéro heure n'est pas une saisie, et un négatif encore moins.

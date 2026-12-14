@@ -155,6 +155,8 @@
           <th class="text-end">{% trans "Qté" %}</th>
           <th class="text-end">{% trans "PU achat HT" %}</th>
           <th class="text-end">{% trans "Total HT" %}</th>
+          <th class="text-end">{% trans "TVA" %}</th>
+          <th class="text-end">{% trans "Total TTC" %}</th>
           <th>{% trans "Justificatif" %}</th>
           <th></th>
         </tr>
@@ -182,6 +184,8 @@
           <td class="text-end small">{{ achat.quantity|floatformat:3 }} {{ achat.unit }}</td>
           <td class="text-end small">{{ achat.unit_price|floatformat:2 }} €</td>
           <td class="text-end small fw-semibold">{{ achat.total_ht|floatformat:2 }} €</td>
+          <td class="text-end small text-muted">{{ achat.vat_rate|floatformat:"-2" }} %</td>
+          <td class="text-end small fw-semibold">{{ achat.total_ttc|floatformat:2 }} €</td>
           <td class="small text-muted">{{ achat.invoice_reference|default:"—" }}</td>
           <td class="text-end">
             <div class="d-flex gap-1 justify-content-end">
@@ -196,7 +200,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="8" class="text-center text-muted py-4 small">{% blocktrans %}Aucune fourniture enregistrée. Les achats saisis ici rendent le coût de ce chantier vérifiable, pièce par pièce.{% endblocktrans %}</td></tr>
+        <tr><td colspan="10" class="text-center text-muted py-4 small">{% blocktrans %}Aucune fourniture enregistrée. Les achats saisis ici rendent le coût de ce chantier vérifiable, pièce par pièce.{% endblocktrans %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -220,6 +224,11 @@
          cout de chantier gonfle. {% endcomment %}
       <tr><td class="text-muted ps-3" style="font-size:.8rem">{% trans "dont supplémentaires (non prévues)" %}</td><td class="text-end" style="font-size:.8rem">{{ project.total_fournitures_supplementaires|floatformat:2 }} €</td></tr>
       {% endif %}
+      {% comment %} La TVA est sommee LIGNE PAR LIGNE, a son propre taux : un
+         chantier melange couramment 20 %, 23 % et 5,5 %, et multiplier le total
+         HT par « le » taux du chantier donnerait un montant faux. {% endcomment %}
+      <tr><td class="text-muted">{% trans "TVA sur les fournitures" %}</td><td class="text-end">{{ project.total_fournitures_tva|floatformat:2 }} €</td></tr>
+      <tr><td class="text-muted fw-semibold">{% trans "Total fournitures TTC" %}</td><td class="text-end fw-semibold">{{ project.total_fournitures_ttc|floatformat:2 }} €</td></tr>
       <tr><td class="text-muted">{% trans "Coût réel enregistré HT" %}</td><td class="text-end">{{ project.actual_cost|floatformat:2 }} €</td></tr>
       <tr class="total-row"><td>{% trans "Budget prévu HT" %}</td><td class="text-end">{{ project.estimated_budget|floatformat:2 }} €</td></tr>
     </table>
@@ -242,6 +251,8 @@
           <th class="text-end">{% trans "Heures" %}</th>
           <th class="text-end">{% trans "Taux horaire HT" %}</th>
           <th class="text-end">{% trans "Total HT" %}</th>
+          <th class="text-end">{% trans "TVA" %}</th>
+          <th class="text-end">{% trans "Total TTC" %}</th>
           <th></th>
         </tr>
       </thead>
@@ -263,6 +274,11 @@
           <td class="text-end small">{{ ligne.hours|floatformat:2 }} h</td>
           <td class="text-end small">{{ ligne.hourly_rate|floatformat:2 }} €</td>
           <td class="text-end small fw-semibold">{{ ligne.total_ht|floatformat:2 }} €</td>
+          {% comment %} Un taux a zero reste AFFICHE, et n'est pas remplace par un
+             tiret : « 0 % » dit que la question a ete tranchee -- des heures de
+             salarie ne portent pas de TVA. Un tiret ferait croire a un oubli. {% endcomment %}
+          <td class="text-end small text-muted">{{ ligne.vat_rate|floatformat:"-2" }} %</td>
+          <td class="text-end small fw-semibold">{{ ligne.total_ttc|floatformat:2 }} €</td>
           <td class="text-end">
             <div class="d-flex gap-1 justify-content-end">
               <a href="{% url 'btp:project_labour_edit' ligne.pk %}" class="orion-btn sm" title="{% trans 'Modifier' %}"><i class="bi bi-pencil"></i></a>
@@ -276,7 +292,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="6" class="text-center text-muted py-4 small">{% blocktrans %}Aucune main-d'œuvre enregistrée. Le pointage compte les heures ; c'est ici qu'elles reçoivent un prix, et que le coût du chantier cesse d'être incomplet.{% endblocktrans %}</td></tr>
+        <tr><td colspan="8" class="text-center text-muted py-4 small">{% blocktrans %}Aucune main-d'œuvre enregistrée. Le pointage compte les heures ; c'est ici qu'elles reçoivent un prix, et que le coût du chantier cesse d'être incomplet.{% endblocktrans %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -290,11 +306,21 @@
          Les presenter a cote ferait lire un cout gonfle. {% endcomment %}
       <tr><td class="text-muted ps-3" style="font-size:.8rem">{% trans "dont supplémentaires (non prévues)" %}</td><td class="text-end" style="font-size:.8rem">{{ project.total_main_doeuvre_supplementaire|floatformat:2 }} €</td></tr>
       {% endif %}
-      <tr><td class="text-muted">{% trans "Total fournitures HT" %}</td><td class="text-end">{{ project.total_fournitures|floatformat:2 }} €</td></tr>
+      {% comment %} Zero sur un chantier fait d'heures de salarie, et le montant
+         des factures d'interim ou de sous-traitance des qu'il y en a. {% endcomment %}
+      <tr><td class="text-muted">{% trans "TVA sur la main-d'œuvre" %}</td><td class="text-end">{{ project.total_main_doeuvre_tva|floatformat:2 }} €</td></tr>
+      <tr><td class="text-muted fw-semibold">{% trans "Total main-d'œuvre TTC" %}</td><td class="text-end fw-semibold">{{ project.total_main_doeuvre_ttc|floatformat:2 }} €</td></tr>
+      <tr><td class="text-muted">{% trans "Total fournitures TTC" %}</td><td class="text-end">{{ project.total_fournitures_ttc|floatformat:2 }} €</td></tr>
       {% comment %} Le debourse n'est NI l'un NI l'autre : c'est leur somme,
          et il porte ce nom pour qu'on ne le confonde pas avec un de ses
-         deux termes. Distinct aussi du « cout reel », saisi a la main. {% endcomment %}
-      <tr class="total-row"><td>{% trans "Déboursé total HT" %}</td><td class="text-end">{{ project.total_debourse|floatformat:2 }} €</td></tr>
+         deux termes. Distinct aussi du « cout reel », saisi a la main.
+
+         LE HT ET LE TTC REPONDENT A DEUX QUESTIONS. Le HT se compare au
+         budget ; le TTC est ce qui sort du compte en banque. Les confondre
+         fait croire a un depassement qui n'existe pas, ou oublier une
+         tresorerie a sortir. {% endcomment %}
+      <tr><td class="text-muted">{% trans "Déboursé total HT" %}</td><td class="text-end">{{ project.total_debourse|floatformat:2 }} €</td></tr>
+      <tr class="total-row"><td>{% trans "Déboursé total TTC" %}</td><td class="text-end">{{ project.total_debourse_ttc|floatformat:2 }} €</td></tr>
     </table>
   </div>
   {% endif %}

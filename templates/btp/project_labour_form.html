@@ -79,6 +79,14 @@
               {{ form.hourly_rate.errors }}
             </div>
             <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.vat_rate.id_for_label }}">
+                {{ form.vat_rate.label }}
+              </label>
+              {{ form.vat_rate }}
+              <div class="form-text">{{ form.vat_rate.help_text }}</div>
+              {{ form.vat_rate.errors }}
+            </div>
+            <div class="col-md-4">
               <label class="form-label fw-semibold">{% trans "Total HT" %}</label>
               {% comment %}
                 CALCULE PAR LE SERVEUR, affiche ici pour qu'on relise le
@@ -91,6 +99,18 @@
                      value="{% if ligne %}{{ ligne.total_ht|floatformat:2 }}{% endif %}"
                      readonly tabindex="-1" aria-readonly="true">
               <div class="form-text">{% trans "Heures × taux, calculé automatiquement." %}</div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">{% trans "Total TTC" %}</label>
+              {% comment %}
+                Egal au HT tant que le taux est a zero -- le cas d'une heure
+                de salarie. Il n'est donc PAS masque quand les deux coincident :
+                le voir egal est l'information, pas un defaut d'affichage.
+              {% endcomment %}
+              <input type="text" class="form-control" id="total-ttc-apercu"
+                     value="{% if ligne %}{{ ligne.total_ttc|floatformat:2 }}{% endif %}"
+                     readonly tabindex="-1" aria-readonly="true">
+              <div class="form-text">{% trans "Total HT, TVA comprise." %}</div>
             </div>
             <div class="col-12">
               <div class="form-check">
@@ -142,7 +162,9 @@
 (function () {
   var heures = document.getElementById('{{ form.hours.id_for_label }}');
   var taux = document.getElementById('{{ form.hourly_rate.id_for_label }}');
+  var tva = document.getElementById('{{ form.vat_rate.id_for_label }}');
   var apercu = document.getElementById('total-apercu');
+  var apercuTtc = document.getElementById('total-ttc-apercu');
   if (!heures || !taux || !apercu) { return; }
 
   var montrer = function () {
@@ -150,11 +172,22 @@
     var t = parseFloat(taux.value);
     // Une case vide n'est pas un zero : tant qu'un des deux manque, on
     // n'affiche pas « 0,00 » comme s'il s'agissait d'un resultat.
-    apercu.value = (isNaN(h) || isNaN(t)) ? '' : (h * t).toFixed(2);
+    var vide = isNaN(h) || isNaN(t);
+    var ht = vide ? null : h * t;
+    apercu.value = vide ? '' : ht.toFixed(2);
+
+    if (!apercuTtc) { return; }
+    // Le taux de TVA, LUI, vaut zero quand il est vide : c'est le cas le
+    // plus frequent de cette table, une heure de salarie. Le traiter comme
+    // « manquant » laisserait le TTC vide alors qu'il vaut le HT.
+    var taxe = tva ? parseFloat(tva.value) : 0;
+    if (isNaN(taxe)) { taxe = 0; }
+    apercuTtc.value = vide ? '' : (ht * (1 + taxe / 100)).toFixed(2);
   };
 
   heures.addEventListener('input', montrer);
   taux.addEventListener('input', montrer);
+  if (tva) { tva.addEventListener('input', montrer); }
   montrer();
 })();
 </script>
