@@ -40,13 +40,26 @@
               <input type="search" id="recherche-article" class="form-control"
                      autocomplete="off"
                      placeholder="{% trans 'Désignation, référence, catégorie ou fournisseur…' %}">
-              <div class="form-text" id="recherche-compte"></div>
+              <div class="form-text" id="recherche-compte"
+                   data-aucun="{% trans 'Aucun article ne correspond.' %}"
+                   data-trouves="{% trans 'article(s) trouvé(s)' %}"
+                   data-catalogue="{% trans 'article(s) au catalogue — tapez pour chercher' %}"
+                   data-partiel="{% trans 'Les premiers sont proposés — précisez votre recherche.' %}"
+                   data-panne="{% trans 'La recherche n’a pas abouti. Réessayez.' %}"></div>
             </div>
 
             <div class="col-12">
               <label class="form-label fw-semibold">{{ form.material.label }}</label>
               {{ form.material }}
               <div class="form-text">{{ form.material.help_text }}</div>
+              <noscript>
+                <div class="alert alert-warning small mt-2 mb-0">
+                  {% blocktrans %}Sans JavaScript, cette liste ne peut pas aller
+                  chercher les articles du catalogue. Saisissez la désignation
+                  et le prix à la main : l'achat sera enregistré de la même
+                  façon, simplement sans être rattaché à un article.{% endblocktrans %}
+                </div>
+              </noscript>
               {{ form.material.errors }}
             </div>
             <div class="col-md-8">
@@ -152,11 +165,18 @@
 </div>
 
 {% comment %}
-  DEUX AIDES A LA SAISIE, ET AUCUNE REQUETE SUPPLEMENTAIRE.
+  DEUX AIDES A LA SAISIE, ET UNE SEULE REQUETE PAR RECHERCHE.
 
-  1. La barre de recherche filtre les options de la liste. Les valeurs sur
-     lesquelles on cherche voyagent deja avec la page, en « data-recherche »
-     pose par SelectArticleCatalogue.
+  1. La barre de recherche DEMANDE les articles au serveur
+     (btp:material_search) et remplit la liste avec ce qu'il renvoie.
+
+     Elle filtrait auparavant des options deja ecrites dans la page. Les y
+     ecrire toutes coutait, mesure : 26 ms et 37 Ko a 10 articles, mais
+     2,4 s et 1,9 Mo a 8 000 -- a nombre de requetes SQL constant. Le prix
+     n'etait pas dans la base, il etait dans le poids de la page, et il
+     montait avec le catalogue sans jamais redescendre. Un aller-retour
+     par recherche coute quelques dizaines de millisecondes et ne monte
+     pas.
 
   2. Choisir un article remplit la designation, l'unite, le prix d'achat et
      la TVA. Le serveur fait deja cette deduction a l'enregistrement
@@ -173,13 +193,17 @@
 <script>
 (function () {
   var liste = document.getElementById('id_material');
-  var recherche = document.getElementById('recherche-article');
   if (!liste) { return; }
 
+  var recherche = document.getElementById('recherche-article');
+  var compte = document.getElementById('recherche-compte');
+  var adresse = liste.getAttribute('data-recherche-url');
   var champ = function (nom) { return document.getElementById('id_' + nom); };
-  var options = Array.prototype.slice.call(liste.options);
+  var dit = function (cle) {
+    return (compte && compte.getAttribute('data-' + cle)) || '';
+  };
 
-  // ── Remplissage depuis l'article choisi ──────────────────────────────
+  // ── Remplissage depuis l'article choisi ──────────────────
   var remplir = function () {
     var choisie = liste.options[liste.selectedIndex];
     if (!choisie || !choisie.value) { return; }
@@ -210,35 +234,96 @@
 
   liste.addEventListener('change', remplir);
 
-  // ── Filtre de la barre de recherche ──────────────────────────────────
-  if (recherche) {
-    var compte = document.getElementById('recherche-compte');
+  if (!recherche || !adresse) { return; }
 
-    recherche.addEventListener('input', function () {
-      var terme = recherche.value.trim().toLowerCase();
-      var visibles = 0;
+  // ── La liste, rebatie a chaque reponse ──────────────────────
+  var optionDepuis = function (article) {
+    var option = document.createElement('option');
+    option.value = article.id;
+    option.textContent = article.libelle;
+    option.setAttribute('data-designation', article.designation);
+    option.setAttribute('data-reference', article.reference);
+    option.setAttribute('data-unite', article.unite);
+    option.setAttribute('data-prix', article.prix);
+    option.setAttribute('data-tva', article.tva);
+    option.setAttribute('data-fournisseur', article.fournisseur);
+    return option;
+  };
 
-      options.forEach(function (option) {
-        if (!option.value) { return; }   // l'entree vide reste toujours la
-        var cible = option.getAttribute('data-recherche') || option.text.toLowerCase();
-        var garde = !terme || cible.indexOf(terme) !== -1;
-        option.hidden = !garde;
-        option.disabled = !garde;
-        if (garde) { visibles++; }
-      });
+  var poser = function (donnees, terme) {
+    var choisie = liste.options[liste.selectedIndex];
+    var garde = (choisie && choisie.value) ? choisie.cloneNode(true) : null;
+    var vide = (liste.options[0] && !liste.options[0].value)
+      ? liste.options[0].cloneNode(true) : null;
 
-      if (compte) {
-        compte.textContent = terme
-          ? visibles + ' article(s) correspondent'
-          : '';
-      }
-
-      // Une option masquee qui reste selectionnee enverrait un article
-      // que l'ecran n'affiche plus. On deselectionne alors.
-      var choisie = liste.options[liste.selectedIndex];
-      if (choisie && choisie.value && choisie.hidden) { liste.value = ''; }
+    liste.innerHTML = '';
+    if (vide) { liste.appendChild(vide); }
+    // L'article DEJA choisi reste dans la liste meme s'il ne correspond
+    // plus : taper une nouvelle recherche ne doit pas effacer un choix
+    // fait, ni laisser partir un article que l'ecran n'affiche plus.
+    if (garde) { liste.appendChild(garde); }
+    donnees.articles.forEach(function (article) {
+      if (garde && garde.value === String(article.id)) { return; }
+      liste.appendChild(optionDepuis(article));
     });
-  }
+    if (garde) { liste.value = garde.value; }
+
+    if (!compte) { return; }
+    var manque = donnees.total > donnees.articles.length;
+    if (!terme) {
+      // A l'ouverture, on ne commente que ce qui surprendrait : une liste
+      // qui ne montre pas tout. Sous la limite elle est complete, et il
+      // n'y a rien a dire.
+      compte.textContent = manque
+        ? donnees.total + ' ' + dit('catalogue') : '';
+    } else if (donnees.total === 0) {
+      compte.textContent = dit('aucun');
+    } else if (manque) {
+      // On DIT qu'il en manque. Une troncature silencieuse ferait
+      // conclure a tort qu'un article n'existe pas.
+      compte.textContent = donnees.total + ' ' + dit('trouves') + ' — '
+        + dit('partiel');
+    } else {
+      compte.textContent = donnees.total + ' ' + dit('trouves');
+    }
+  };
+
+  // ── L'interrogation, temporisee ────────────────────────────
+  var attente = null;
+  var jeton = 0;
+
+  var chercher = function () {
+    var terme = recherche.value.trim();
+    var mien = ++jeton;
+
+    fetch(adresse + '?q=' + encodeURIComponent(terme), {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+      .then(function (reponse) {
+        if (!reponse.ok) { throw new Error(reponse.status); }
+        return reponse.json();
+      })
+      .then(function (donnees) {
+        // Une reponse arrivee APRES une recherche plus recente poserait
+        // les resultats du mot precedent. On la laisse tomber.
+        if (mien !== jeton) { return; }
+        poser(donnees, terme);
+      })
+      .catch(function () {
+        if (mien !== jeton || !compte) { return; }
+        compte.textContent = dit('panne');
+      });
+  };
+
+  recherche.addEventListener('input', function () {
+    window.clearTimeout(attente);
+    attente = window.setTimeout(chercher, 250);
+  });
+
+  // Un premier appel a vide : sur un catalogue qui tient sous la limite,
+  // la liste s'ouvre complete, exactement comme avant.
+  chercher();
 })();
 </script>
 {% endblock %}

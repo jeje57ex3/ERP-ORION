@@ -184,45 +184,69 @@ def test_un_refus_est_affiche_et_non_silencieux(chantier):
 # ── 3. La recherche et le remplissage ────────────────────────────────────────
 
 @pytest.mark.django_db
-def test_chaque_article_porte_ses_valeurs_dans_la_page(chantier):
-    """Le remplissage automatique n'interroge pas le serveur : les valeurs
-    voyagent avec la page, en attributs « data- »."""
+def test_l_article_choisi_porte_ses_valeurs_dans_la_page(chantier):
+    """Le remplissage automatique n'interroge pas le serveur une fois choisi.
+
+    CES TROIS TESTS ONT CHANGÉ DE MÉCANISME, PAS D'INTENTION.
+
+    La page écrivait AUTREFOIS tout le catalogue, chaque option portant ses
+    valeurs. Mesuré : 2,4 s et 1,9 Mo à 8 000 articles, à nombre de
+    requêtes SQL constant. Elle n'écrit plus que l'article déjà choisi ; les
+    autres arrivent par `btp:material_search`.
+
+    Ce qui devait rester vrai l'est toujours : l'article qu'on a sous les
+    yeux porte ses valeurs, donc le formulaire se remplit sans
+    aller-retour. On rend donc le champ LIÉ à un article, seul cas où le
+    serveur écrit une option.
+    """
     from apps.btp.forms import ProjectSupplyForm
 
-    rendu = str(ProjectSupplyForm(company=chantier['entreprise'])['material'])
+    rendu = str(ProjectSupplyForm({'material': chantier['article'].pk},
+                                  company=chantier['entreprise'])['material'])
 
     assert 'data-designation="Plaque de plâtre BA13"' in rendu
     assert 'data-unite="m²"' in rendu
     assert 'data-prix="4.2000"' in rendu
     assert 'data-tva="20.00"' in rendu
-    assert 'data-recherche="' in rendu
 
 
 @pytest.mark.django_db
 def test_la_recherche_porte_sur_plus_que_la_designation(chantier):
     """Chercher « cloison » ou une référence doit trouver l'article : c'est
-    ainsi qu'on cherche sur un chantier, pas par le libellé exact."""
-    from apps.btp.forms import ProjectSupplyForm
+    ainsi qu'on cherche sur un chantier, pas par le libellé exact.
 
-    rendu = str(ProjectSupplyForm(company=chantier['entreprise'])['material'])
-    cible = rendu.split('data-recherche="')[1].split('"')[0]
-
-    assert 'ba13' in cible
-    assert 'cloison' in cible
+    Le filtre était dans la page, sur un « data-recherche » qui concaténait
+    les colonnes ; il est désormais dans la requête SQL. Les mêmes colonnes
+    doivent répondre, sans quoi le déplacement serait une régression
+    qu'aucun chronomètre ne montrerait.
+    """
+    for terme in ('cloison', 'ba13'):
+        donnees = chantier['client'].get(
+            reverse('btp:material_search'), {'q': terme}).json()
+        assert [a['designation'] for a in donnees['articles']] == [
+            'Plaque de plâtre BA13'], f'« {terme} » ne trouve plus l article'
 
 
 @pytest.mark.django_db
 def test_le_prix_de_vente_ne_part_pas_dans_la_page(chantier):
     """Le prix d'ACHAT suffit à la saisie d'un coût de chantier. Exposer le
     prix de vente et la marge dans un écran ouvert à tout salarié serait un
-    choix, pas un oubli."""
+    choix, pas un oubli.
+
+    Le champ est rendu LIÉ : sur un champ vide, la page ne contient plus
+    aucune option, et l'absence du prix de vente ne prouverait rien.
+    """
     from apps.btp.forms import ProjectSupplyForm
 
     chantier['article'].sale_price = Decimal('9.9900')
     chantier['article'].save()
 
-    rendu = str(ProjectSupplyForm(company=chantier['entreprise'])['material'])
+    rendu = str(ProjectSupplyForm({'material': chantier['article'].pk},
+                                  company=chantier['entreprise'])['material'])
 
+    assert 'data-prix="4.2000"' in rendu, (
+        'garde-fou : sans le prix d achat, cette option ne porte rien et '
+        'l absence du prix de vente ne prouve rien')
     assert '9.99' not in rendu
 
 

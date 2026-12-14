@@ -25,11 +25,13 @@ doit pas atteindre le chantier d'une autre société.
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import BTPQuoteLineForm, MaterialForm, ProjectSupplyForm
+from .forms import (BTPQuoteLineForm, MaterialForm, ProjectSupplyForm,
+                    donnees_de_l_article)
 from .models import BTPProject, BTPQuote, BTPQuoteLine, Material, ProjectSupply
 
 
@@ -160,6 +162,63 @@ def material_delete(request, pk):
         article.delete()
         messages.success(request, f'« {nom} » supprimé du catalogue.')
     return redirect('btp:material_list')
+
+
+LIMITE_RECHERCHE = 25
+"""Combien d'articles une recherche propose au plus.
+
+Assez pour qu'un terme un peu précis tienne entièrement dans la liste,
+assez peu pour que la page reste légère quelle que soit la taille du
+catalogue. Au-delà, l'écran DIT qu'il en manque plutôt que de laisser
+croire à une liste complète : une troncature silencieuse ferait conclure
+à tort qu'un article n'existe pas.
+"""
+
+
+@login_required
+def material_search(request):
+    """Les articles qui correspondent à ce qui est tapé, au compte-gouttes.
+
+    POURQUOI UNE REQUÊTE PLUTÔT QUE LA PAGE ENTIÈRE
+
+    L'écran d'ajout d'une fourniture écrivait tout le catalogue dans son
+    `<select>`. Mesuré : 26 ms et 37 Ko à 10 articles, 2,4 s et 1,9 Mo à
+    8 000 — à nombre de requêtes SQL constant. Le coût n'était pas dans
+    la base, il était dans le poids de la page, et il grandissait avec le
+    catalogue sans jamais redescendre.
+
+    Un aller-retour par recherche coûte quelques dizaines de
+    millisecondes. C'est le marché qu'on fait ici, et il n'est bon que
+    parce que le catalogue, lui, n'a pas de plafond.
+
+    TOUT EST BORNÉ À LA SOCIÉTÉ
+
+    Comme partout dans ce module : `company=request.current_company`. Cette
+    vue répond en JSON à un écran interne, ce qui ne lui donne aucun droit
+    de voir le catalogue d'une autre société.
+    """
+    company = request.current_company
+    terme = (request.GET.get('q') or '').strip()
+
+    articles = Material.objects.filter(company=company, is_active=True)
+    if terme:
+        articles = articles.filter(
+            Q(name__icontains=terme)
+            | Q(reference__icontains=terme)
+            | Q(category__icontains=terme)
+            | Q(supplier__name__icontains=terme))
+
+    # Le total AVANT la coupe : c'est lui qui permet de dire à l'écran
+    # qu'il n'affiche pas tout.
+    total = articles.count()
+    trouves = (articles.select_related('supplier')
+               .order_by('name')[:LIMITE_RECHERCHE])
+
+    return JsonResponse({
+        'total': total,
+        'limite': LIMITE_RECHERCHE,
+        'articles': [donnees_de_l_article(article) for article in trouves],
+    })
 
 
 # ─── Les achats d'un chantier ────────────────────────────────────────────────
