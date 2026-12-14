@@ -1,6 +1,11 @@
 {% load static i18n %}
 <!DOCTYPE html>
-<html lang="fr" data-theme="{{ theme.mode|default:'light' }}">
+{% comment %}
+  « lang » porte la langue RESOLUE. Voir le meme correctif sur
+  « electricite/base.html » : un attribut fige annonce une langue que la
+  page ne sert pas.
+{% endcomment %}
+<html lang="{{ LANGUAGE_CODE|default:'fr' }}" data-theme="{{ theme.mode|default:'light' }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
