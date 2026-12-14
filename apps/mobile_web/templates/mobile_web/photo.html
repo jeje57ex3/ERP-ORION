@@ -46,8 +46,16 @@
       ▤ {% trans "Parcourir la galerie" %}
     </button>
 
-    <p class="aide" id="choix">
-      {% blocktrans with max=photos_max %}Aucune photo choisie. {{ max }} au maximum, 12 Mo chacune.{% endblocktrans %}
+    {% comment %} Les deux plafonds sont annonces parce qu'ils sont
+       DIFFERENTS, et que confondre l'un avec l'autre est exactement ce qui
+       faisait echouer les envois : une photo ne peut pas depasser
+       `taille_max_photo`, et un ENVOI ne peut pas depasser `budget_envoi`.
+       Au-dela, la page decoupe toute seule -- c'est pour cela qu'on parle
+       de « plusieurs fois » et non d'une limite a respecter. {% endcomment %}
+    <p class="aide" id="choix"
+       data-max-photo="{{ taille_max_photo }}"
+       data-budget="{{ budget_envoi }}">
+      {% blocktrans with max=photos_max mo=taille_max_photo|filesizeformat %}Aucune photo choisie. {{ max }} au maximum, {{ mo }} chacune.{% endblocktrans %}
     </p>
   </div>
 
@@ -199,34 +207,217 @@
       }).catch(function () { return rafraichir(); });
     }
 
-    // Interception de l'envoi : hors ligne, on met de cote au lieu d'echouer.
-    formulaire.addEventListener('submit', function (evenement) {
-      if (navigator.onLine) { return; }   // en ligne : envoi normal
-      var lot = photosChoisies();
-      if (!lot.length) { return; }        // rien a mettre de cote
+    // ── Les deux plafonds, lus du serveur ────────────────────────────────
+    // Ils sont differents et il faut les distinguer : MAX_PHOTO borne UNE
+    // photo, BUDGET borne UNE requete. Les confondre est ce qui envoyait
+    // 24 Mo d'un coup contre un plafond de 20, pour un HTTP 400 muet.
+    var MAX_PHOTO = parseInt(zoneChoix.getAttribute('data-max-photo'), 10) || 0;
+    var BUDGET = parseInt(zoneChoix.getAttribute('data-budget'), 10) || 0;
 
-      evenement.preventDefault();
-      File.deposer(champsDuFormulaire(), lot).then(function () {
-        formulaire.reset();
-        zoneChoix.textContent = 'Aucune photo choisie.';
-        zoneChoix.style.color = '';
-        bouton.disabled = false;
-        bouton.textContent = '{{ libelle_envoi|escapejs }}';
+    function enMo(octets) { return (octets / (1024 * 1024)).toFixed(1); }
+
+    // Une cle par SOUMISSION, pas par requete : si le reseau tombe apres que
+    // le serveur a enregistre un groupe mais avant sa reponse, le reste part
+    // dans la file -- et le groupe deja passe doit y porter LA MEME cle,
+    // sinon il serait enregistre une seconde fois. C'est tout l'objet du
+    // controle de doublon cote serveur.
+    var envoiEnCours = '';
+
+    function cleDuGroupe(debut) { return envoiEnCours + '-' + debut; }
+
+    function rendreLaMain() {
+      bouton.disabled = false;
+      bouton.textContent = '{{ libelle_envoi|escapejs }}';
+    }
+
+    function tropLourdes(lot) {
+      // Refusees ICI, avant tout envoi : au-dela du budget d'une requete, le
+      // serveur n'a meme pas la main pour dire pourquoi.
+      if (!MAX_PHOTO) { return []; }
+      return lot.filter(function (f) { return (f.size || 0) > MAX_PHOTO; });
+    }
+
+    /* Envoie un groupe et resout avec son bilan. */
+    function envoyerGroupe(groupe, debut, total) {
+      var corps = new FormData();
+      var champs = champsDuFormulaire();
+      Object.keys(champs).forEach(function (nom) {
+        corps.append(nom, champs[nom]);
+      });
+      corps.append('cle_envoi', cleDuGroupe(debut));
+      corps.append('lot_debut', String(debut));
+      corps.append('lot_total', String(total));
+      groupe.forEach(function (f) { corps.append('photos', f, f.name); });
+
+      return fetch(URL_PHOTO, {
+        method: 'POST',
+        body: corps,
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRFToken': lireJeton(),
+        },
+      }).then(function (reponse) {
+        if (reponse.ok) { return { ok: true }; }
+        // Un 400 ne porte pas de JSON : c'est la page d'erreur brute de
+        // Django, et c'est precisement le cas qu'on cherche a ne plus
+        // provoquer. On le nomme plutot que d'afficher du vide.
+        return reponse.json().catch(function () { return {}; })
+          .then(function (donnees) {
+            return {
+              ok: false,
+              message: (donnees.erreurs && donnees.erreurs[0])
+                || ('Envoi refuse par le serveur (HTTP ' + reponse.status + ').'),
+            };
+          });
+      });
+    }
+
+    function lireJeton() {
+      var champ = formulaire.querySelector('[name=csrfmiddlewaretoken]');
+      return champ ? champ.value : '';
+    }
+
+    function envoyerParGroupes(lot) {
+      envoiEnCours = 'd-' + Date.now() + '-'
+        + Math.random().toString(16).slice(2, 8);
+      var groupes = File.grouper(lot, BUDGET);
+      var total = lot.length;
+      var rang = 1;
+      var faites = 0;
+      var refus = '';
+
+      return groupes.reduce(function (chaine, groupe) {
+        var debut = rang;
+        rang += groupe.length;
+        return chaine.then(function (continuer) {
+          if (!continuer) { return false; }
+          annoncer(
+            groupes.length > 1
+              ? 'Envoi ' + debut + '-' + (debut + groupe.length - 1)
+                  + ' sur ' + total + '…'
+              : 'Envoi en cours…',
+            '', false
+          );
+          return envoyerGroupe(groupe, debut, total).then(function (bilan) {
+            if (bilan.ok) { faites += groupe.length; return true; }
+            refus = bilan.message;
+            return false;   // un refus est definitif : on arrete la serie
+          }).catch(function () {
+            // Reseau coupe en cours de route : le reste part dans la file,
+            // au lieu d'etre perdu.
+            return File.deposerLots(
+              champsDuFormulaire(), lot.slice(debut - 1), BUDGET,
+              { prefixe: envoiEnCours, debut: debut, total: total })
+              .then(function () { refus = 'reseau'; return false; })
+              .catch(function () { refus = 'reseau'; return false; });
+          });
+        });
+      }, Promise.resolve(true)).then(function () {
+        return { faites: faites, refus: refus, total: total };
+      });
+    }
+
+    function apresEnvoi(bilan) {
+      rendreLaMain();
+      if (bilan.refus === 'reseau') {
         annoncer(
-          'Hors ligne : photo mise en attente. Elle partira au retour du reseau.',
+          bilan.faites
+            ? bilan.faites + ' photo(s) enregistree(s) ; le reste attend le '
+                + 'retour du reseau.'
+            : 'Reseau interrompu : les photos attendent dans la file.',
+          'var(--m-err)', navigator.onLine
+        );
+        return rafraichir();
+      }
+      if (bilan.refus) {
+        annoncer(
+          bilan.faites
+            ? bilan.faites + ' photo(s) enregistree(s), puis : ' + bilan.refus
+            : bilan.refus,
           'var(--m-err)', false
         );
         return rafraichir();
-      }).catch(function () {
-        // Mise en file impossible (mode prive, stockage refuse) : il vaut
-        // mieux un echec visible qu'une photo silencieusement perdue.
-        bouton.disabled = false;
-        bouton.textContent = '{{ libelle_envoi|escapejs }}';
+      }
+      formulaire.reset();
+      zoneChoix.textContent = 'Aucune photo choisie.';
+      zoneChoix.style.color = '';
+      annoncer(
+        bilan.faites === 1
+          ? 'Photo enregistree dans l\'ERP.'
+          : bilan.faites + ' photos enregistrees dans l\'ERP.',
+        'var(--m-ok)', false
+      );
+      return rafraichir();
+    }
+
+    // ── Interception de l'envoi ──────────────────────────────────────────
+    formulaire.addEventListener('submit', function (evenement) {
+      var lot = photosChoisies();
+      if (!lot.length) { return; }        // le serveur dira « aucune photo »
+
+      var lourdes = tropLourdes(lot);
+      if (lourdes.length) {
+        // Aucune requete n'est emise : au-dela du budget, le serveur refuse
+        // sans pouvoir expliquer, et la file jetterait l'envoi.
+        evenement.preventDefault();
+        rendreLaMain();
         annoncer(
-          'Hors ligne, et la mise en attente a echoue sur ce telephone. '
-            + 'Reessayez quand le reseau revient.',
+          lourdes[0].name + ' fait ' + enMo(lourdes[0].size) + ' Mo, au-dela '
+            + 'de la limite de ' + enMo(MAX_PHOTO) + ' Mo par photo'
+            + (lourdes.length > 1
+                ? ' (' + lourdes.length + ' photos concernees).' : '.'),
           'var(--m-err)', false
         );
+        return;
+      }
+
+      if (!navigator.onLine) {
+        evenement.preventDefault();
+        File.deposerLots(champsDuFormulaire(), lot, BUDGET).then(function () {
+          formulaire.reset();
+          zoneChoix.textContent = 'Aucune photo choisie.';
+          zoneChoix.style.color = '';
+          rendreLaMain();
+          annoncer(
+            'Hors ligne : photo mise en attente. Elle partira au retour du reseau.',
+            'var(--m-err)', false
+          );
+          return rafraichir();
+        }).catch(function () {
+          // Mise en file impossible (mode prive, stockage refuse) : il vaut
+          // mieux un echec visible qu'une photo silencieusement perdue.
+          rendreLaMain();
+          annoncer(
+            'Hors ligne, et la mise en attente a echoue sur ce telephone. '
+              + 'Reessayez quand le reseau revient.',
+            'var(--m-err)', false
+          );
+        });
+        return;
+      }
+
+      // En ligne. Sans `fetch`, on ne peut pas decouper : on refuse alors le
+      // lot trop lourd plutot que de le laisser mourir en 400 muet.
+      if (!window.fetch) {
+        var poids = lot.reduce(function (t, f) { return t + (f.size || 0); }, 0);
+        if (BUDGET && poids > BUDGET) {
+          evenement.preventDefault();
+          rendreLaMain();
+          annoncer(
+            'Ces ' + lot.length + ' photos font ' + enMo(poids) + ' Mo ; un '
+              + 'envoi ne peut pas depasser ' + enMo(BUDGET) + ' Mo. '
+              + 'Envoyez-les en plusieurs fois.',
+            'var(--m-err)', false
+          );
+        }
+        return;
+      }
+
+      evenement.preventDefault();
+      envoyerParGroupes(lot).then(apresEnvoi).catch(function () {
+        rendreLaMain();
+        annoncer('L\'envoi a echoue. Reessayez.', 'var(--m-err)', false);
       });
     });
 
