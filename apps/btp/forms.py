@@ -53,7 +53,7 @@ class BTPProjectForm(forms.ModelForm):
     class Meta:
         model = BTPProject
         fields = [
-            'code', 'name', 'customer', 'status', 'description',
+            'code', 'name', 'metier', 'customer', 'status', 'description',
             'address', 'city', 'zip_code', 'project_manager', 'site_foreman',
             'start_date', 'end_date', 'actual_start_date', 'actual_end_date',
             'estimated_budget', 'retention_rate', 'market_type', 'market_number', 'notes',
@@ -61,6 +61,7 @@ class BTPProjectForm(forms.ModelForm):
         widgets = {
             'code': forms.TextInput(attrs={'class': 'form-control'}),
             'name': forms.TextInput(attrs={'class': 'form-control'}),
+            'metier': forms.Select(attrs={'class': 'form-select'}),
             'customer': forms.Select(attrs={'class': 'form-select'}),
             'status': forms.Select(attrs={'class': 'form-select'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
