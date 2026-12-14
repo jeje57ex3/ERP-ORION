@@ -126,6 +126,20 @@ class BTPProject(models.Model):
             total=models.Sum('total_ht'))['total'] or Decimal('0')
 
     @property
+    def total_main_doeuvre_tva(self):
+        """La TVA de la main-d'œuvre, ligne par ligne.
+
+        Vaut zéro sur un chantier fait uniquement d'heures de salarié —
+        leur taux est à zéro — et devient le montant des factures d'intérim
+        ou de sous-traitance dès qu'il y en a.
+        """
+        return self._somme_de_la_tva(self.labours)
+
+    @property
+    def total_main_doeuvre_ttc(self):
+        return self.total_main_doeuvre + self.total_main_doeuvre_tva
+
+    @property
     def total_main_doeuvre_supplementaire(self):
         """La part des heures que le devis n'avait pas prévue."""
         return self.labours.filter(is_extra=True).aggregate(
@@ -140,6 +154,74 @@ class BTPProject(models.Model):
         lignes qu'on peut rouvrir une par une.
         """
         return self.total_fournitures + self.total_main_doeuvre
+
+    @property
+    def total_debourse_tva(self):
+        """La TVA de tout le déboursé."""
+        return self.total_fournitures_tva + self.total_main_doeuvre_tva
+
+    @property
+    def total_debourse_ttc(self):
+        """Ce que le chantier a réellement coûté à payer, TVA comprise.
+
+        À NE PAS CONFONDRE AVEC LE HT, qui sert à comparer au budget. Le
+        TTC est ce qui est sorti du compte en banque ; le HT est ce que le
+        chantier coûte à l'entreprise une fois la TVA récupérée. Les deux
+        sont affichés parce qu'ils répondent à deux questions différentes,
+        et les confondre fait soit croire à un dépassement de budget qui
+        n'existe pas, soit oublier une trésorerie à sortir.
+        """
+        return self.total_fournitures_ttc + self.total_main_doeuvre_ttc
+
+    @staticmethod
+    def _somme_de_la_tva(lignes):
+        """Somme la TVA d'un lot de lignes, chacune à SON taux.
+
+        Partagée entre les fournitures et la main-d'œuvre, parce que les
+        deux ont exactement le même besoin : deux copies de cette
+        expression finiraient par arrondir différemment, et le chantier
+        afficherait deux TVA incohérentes pour les mêmes lignes.
+
+        Sans arrondi par ligne, comme `BTPQuote.recalculer` le fait déjà
+        pour les lignes de devis.
+        """
+        total = lignes.aggregate(
+            total=models.Sum(
+                models.ExpressionWrapper(
+                    models.F('total_ht') * models.F('vat_rate') / Decimal('100'),
+                    output_field=models.DecimalField(max_digits=18,
+                                                     decimal_places=6))))
+        return total['total'] or Decimal('0')
+
+    @property
+    def total_fournitures_tva(self):
+        """La TVA des fournitures, ligne par ligne.
+
+        LE TAUX N'EST PAS LE MÊME SUR TOUTES LES LIGNES
+
+        Chaque `ProjectSupply` porte son propre `vat_rate`, déduit de
+        l'article du catalogue : 23 % au Portugal, 20 % en France, 5,5 % sur
+        certains travaux, 0 % sur un achat hors champ. Multiplier le total
+        HT par « le » taux du chantier donnerait donc un montant faux dès
+        qu'un chantier mélange deux taux — ce qui est le cas courant.
+
+        La somme se fait sans arrondir chaque ligne, comme
+        `BTPQuote.recalculer` le fait déjà pour les lignes de devis : deux
+        conventions d'arrondi dans le même module finiraient par afficher
+        deux TVA différentes pour les mêmes lignes.
+        """
+        return self._somme_de_la_tva(self.supplies)
+
+    @property
+    def total_fournitures_ttc(self):
+        """Ce que les fournitures ont réellement coûté à payer.
+
+        C'est le montant des factures du négoce, celui qui sort du compte
+        en banque — là où le HT est celui qui sert à comparer au budget.
+        Les deux sont affichés, parce que les deux servent à des questions
+        différentes.
+        """
+        return self.total_fournitures + self.total_fournitures_tva
 
     @property
     def total_fournitures_supplementaires(self):
@@ -571,6 +653,10 @@ class ProjectSupply(models.Model):
     def total_tva(self):
         return self.total_ht * self.vat_rate / 100
 
+    @property
+    def total_ttc(self):
+        """Ce qui a été payé pour cette ligne, facture en main."""
+        return self.total_ht + self.total_tva
 
 
 class ProjectLabour(models.Model):
@@ -611,6 +697,29 @@ class ProjectLabour(models.Model):
                                 default=1)
     hourly_rate = models.DecimalField('Taux horaire HT', max_digits=10,
                                       decimal_places=2, default=0)
+    vat_rate = models.DecimalField(
+        'TVA %', max_digits=5, decimal_places=2, default=0, blank=True,
+        help_text='0 pour des heures de salarié. Le taux de la facture '
+                  'pour un intérimaire ou un sous-traitant.')
+    """ZÉRO PAR DÉFAUT, ET C'EST L'INVERSE DES FOURNITURES.
+
+    `blank=True` n'est pas une commodité : les écrans et les tests qui
+    enregistraient une ligne AVANT ce champ n'envoient pas de taux. Sans
+    lui, chacun recevrait « Ce champ est obligatoire. » pour une heure de
+    salarié — c'est-à-dire pour le cas ordinaire. Vide signifie zéro.
+
+    Une fourniture par défaut à 20 % : tout achat chez un négoce porte de
+    la TVA. Une heure, non — une heure de salarié est un coût interne, sans
+    TVA déductible, et c'est le cas le plus fréquent de cette table. Mettre
+    20 par défaut ferait apparaître, sur chaque chantier, une TVA
+    récupérable qui n'existe pas.
+
+    Le taux existe quand même parce que cette même table sert aux
+    intérimaires et aux sous-traitants : leur facture, elle, porte bien de
+    la TVA. Un taux unique pour tout le chantier serait faux dès qu'il mêle
+    les deux, ce qui est le cas courant.
+    """
+
     total_ht = models.DecimalField('Total HT', max_digits=14,
                                    decimal_places=2, default=0)
 
@@ -639,15 +748,20 @@ class ProjectLabour(models.Model):
 
     @property
     def total_tva(self):
-        """Pas de taux ici, et c'est délibéré.
+        """La TVA de CETTE ligne, à son propre taux.
 
-        Une heure de salarié n'est pas une dépense soumise à TVA
-        déductible : c'est un coût interne. Lui coller un taux ferait
-        croire à une TVA récupérable qui n'existe pas. Laissé à zéro pour
-        que les totaux qui additionnent « tout le déboursé » ne se
-        trompent pas.
+        Ce calcul rendait auparavant zéro sans condition : une heure de
+        salarié n'est pas une dépense à TVA déductible, et c'est toujours
+        vrai — mais c'est le taux de la ligne, à zéro par défaut, qui le
+        dit maintenant, plutôt qu'un zéro gravé dans le code. La facture
+        d'un sous-traitant peut ainsi porter sa TVA sans que celle d'un
+        salarié en invente une.
         """
-        return Decimal('0')
+        return self.total_ht * (self.vat_rate or 0) / 100
+
+    @property
+    def total_ttc(self):
+        return self.total_ht + self.total_tva
 
 
 class BTPQuote(models.Model):
