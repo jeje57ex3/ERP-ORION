@@ -410,8 +410,8 @@ class ProjectSupplyForm(forms.ModelForm):
     class Meta:
         model = ProjectSupply
         fields = ['material', 'description', 'reference', 'quantity', 'unit',
-                  'unit_price', 'vat_rate', 'supplier', 'purchase_date',
-                  'invoice_reference', 'notes']
+                  'unit_price', 'vat_rate', 'is_extra', 'supplier',
+                  'purchase_date', 'invoice_reference', 'notes']
         widgets = {
             'material': forms.Select(attrs={'class': 'form-select'}),
             'description': forms.TextInput(attrs={'class': 'form-control'}),
@@ -423,6 +423,12 @@ class ProjectSupplyForm(forms.ModelForm):
                                                    'step': '0.0001'}),
             'vat_rate': forms.NumberInput(attrs={'class': 'form-control',
                                                  'step': '0.01'}),
+            # Une case a cocher, et surtout PAS un champ obligatoire :
+            # Django rend d'office `required=False` sur un BooleanField de
+            # modele, parce qu'un navigateur n'envoie rien pour une case
+            # decochee. Une case qui bloquerait l'enregistrement tant
+            # qu'on ne la coche pas serait le defaut classique ici.
+            'is_extra': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'supplier': forms.Select(attrs={'class': 'form-select'}),
             'purchase_date': DateISO(attrs={'class': 'form-control',
                                                     'type': 'date'}),

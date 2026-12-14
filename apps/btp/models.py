@@ -88,6 +88,19 @@ class BTPProject(models.Model):
             total=models.Sum('total_ht'))['total'] or Decimal('0')
 
     @property
+    def total_fournitures_supplementaires(self):
+        """La part des fournitures que le devis n'avait pas prévue.
+
+        Une case à cocher qu'on ne totalise nulle part ne sert à rien :
+        c'est ce montant, comparé au total, qui dit si un chantier dérape
+        et de combien. Il est VOLONTAIREMENT une part du total et non un
+        montant à côté : ces achats ont bien été payés, les additionner
+        deux fois gonflerait le coût du chantier.
+        """
+        return self.supplies.filter(is_extra=True).aggregate(
+            total=models.Sum('total_ht'))['total'] or Decimal('0')
+
+    @property
     def completion_rate(self):
         if not self.start_date or not self.end_date:
             return 0
@@ -451,6 +464,29 @@ class ProjectSupply(models.Model):
                                    default=20)
     total_ht = models.DecimalField('Total HT', max_digits=14,
                                    decimal_places=2, default=0)
+
+    is_extra = models.BooleanField(
+        'Fourniture supplémentaire (non prévue)', default=False,
+        help_text="Un achat que le devis n'avait pas prévu : imprévu de "
+                  'chantier, demande en cours de route, casse, erreur de '
+                  'métré.')
+    """Ce qui n'était pas prévu, marqué AU MOMENT DE L'ACHAT.
+
+    Un dépassement se lit toujours trop tard : à la fin du chantier,
+    personne ne sait plus quelle part des fournitures le devis avait
+    chiffrée et quelle part est venue en plus. La case se coche quand on
+    saisit l'achat, pendant qu'on sait encore pourquoi on l'a fait.
+
+    CE N'EST PAS UN AVENANT. Un avenant (`ClientChangeRequest`) est une
+    demande du client, chiffrée et validée. Ici on constate une dépense,
+    rien de plus : elle peut finir en avenant, être absorbée sur la marge,
+    ou n'être qu'une casse. Les confondre ferait croire qu'un imprévu est
+    déjà refacturable.
+
+    `default=False` et non `null` : une fourniture dont personne n'a rien
+    dit est prévue. Un troisième état « on ne sait pas » n'apporterait
+    qu'un total impossible à lire.
+    """
 
     supplier = models.ForeignKey(
         'purchases.Supplier', on_delete=models.SET_NULL, null=True, blank=True,
