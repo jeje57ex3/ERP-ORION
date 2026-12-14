@@ -299,3 +299,40 @@ def test_le_double_clic_sur_un_onglet_n_ouvre_rien(mesures):
     RENOMMER un onglet. L'intercepter partout ouvrirait une page à chaque
     fois que quelqu'un essaie de renommer."""
     assert mesures['double_clic_sur_un_onglet_n_ouvre_pas'] is True
+
+
+# ─── 9. Un nouvel onglet arrive sur Orion ────────────────────────────────────
+#
+# LE TROU QUE LES AUTRES TESTS LAISSAIENT
+#
+# Toutes les mesures ci-dessus ouvrent leurs onglets en FOURNISSANT
+# l'adresse. Elles ne traversaient donc jamais le branchement des commandes
+# de l'interface — lequel était faux : les trois étaient reliées à
+# `nouvel_onglet`, appelée sans adresse, et chaque nouvel onglet s'ouvrait
+# VIDE au lieu d'Orion. Signalé à l'usage, pas par les tests.
+#
+# Ceux-ci passent donc par le GESTE (`click()`, `trigger()`), qui traverse
+# le branchement.
+
+@pytest.mark.parametrize('mesure,geste', [
+    ('bouton_plus_url', 'le bouton +'),
+    ('ctrl_t_url', 'Ctrl+T'),
+    ('bouton_barre_url', 'le bouton « ＋ Onglet » de la barre'),
+    ('double_clic_url', 'le double-clic sur le vide de la barre'),
+])
+def test_un_nouvel_onglet_affiche_orion(mesures, mesure, geste):
+    """Un onglet vide n'est utilisable qu'après avoir tapé une adresse — ce
+    que cette application existe justement pour éviter."""
+    assert mesures[mesure].startswith('https://login.elysiums.fr'), (
+        '%s ouvre un onglet vide' % geste)
+
+
+def test_un_lien_nouvelle_fenetre_laisse_son_onglet_vide(mesures):
+    """LE PENDANT, ET IL COMPTE.
+
+    Sans lui, « un onglet ne doit jamais être vide » se corrigerait en
+    chargeant l'accueil partout — y compris dans l'onglet d'un lien
+    « target=_blank », où Qt va charger la vraie adresse juste après.
+    L'accueil clignoterait avant chaque page ouverte par un lien.
+    """
+    assert mesures['onglet_de_lien_reste_vide'] is True

@@ -48,6 +48,39 @@ f = OrionDesktopWindow()
 r['onglets_au_demarrage'] = f.onglets.count()
 r['url_du_premier'] = f.onglets.widget(0).url().toString()
 
+# LE GESTE, et non un appel direct a la methode.
+#
+# `click()` et `trigger()` traversent le branchement du signal. C'est tout
+# ce qui compte ici : les trois commandes etaient branchees sur
+# `nouvel_onglet`, donc appelees sans adresse, et ouvraient un onglet VIDE.
+# Tous les autres tests de cette sonde passaient quand meme, parce qu'ils
+# fournissaient l'adresse eux-memes -- c'est exactement le trou qu'ils
+# laissaient.
+
+def _url_courante():
+    return f.onglets.widget(f.onglets.currentIndex()).url().toString()
+
+f.bouton_plus.click()
+r['bouton_plus_url'] = _url_courante()
+
+f.action_nouvel_onglet.trigger()
+r['ctrl_t_url'] = _url_courante()
+
+f.action_barre_onglet.trigger()
+r['bouton_barre_url'] = _url_courante()
+
+f.barre_onglets.ouverture_demandee.emit()
+r['double_clic_url'] = _url_courante()
+
+# Un lien « target=_blank », lui, doit rester VIDE : c'est Qt qui charge
+# ensuite l'adresse dans la page rendue. Lui imposer l'accueil le ferait
+# clignoter avant la vraie page.
+_vue_lien = f.nouvel_onglet(url=None)
+r['onglet_de_lien_reste_vide'] = (_vue_lien.url().toString() == '')
+
+while f.onglets.count() > 1:
+    f.fermer_onglet(1)
+
 f.nouvel_onglet(url=ERP + '/erp/')
 f.nouvel_onglet(url=ERP + '/erp/chantiers/')
 r['apres_deux_ouvertures'] = f.onglets.count()

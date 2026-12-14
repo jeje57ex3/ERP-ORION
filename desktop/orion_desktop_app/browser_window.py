@@ -167,18 +167,45 @@ class OrionDesktopWindow(QMainWindow):
         # clic du milieu passent tous deux par `tabCloseRequested`, donc par
         # `fermer_onglet`, donc par la protection du dernier onglet.
         self.onglets.tabCloseRequested.connect(self.fermer_onglet)
-        self.barre_onglets.ouverture_demandee.connect(self.nouvel_onglet)
+        self.barre_onglets.ouverture_demandee.connect(self.ouvrir_un_onglet)
         self.onglets.currentChanged.connect(self._onglet_courant_change)
 
-        plus = QToolButton()
-        plus.setText("+")
-        plus.setToolTip("Nouvel onglet (Ctrl+T)")
-        plus.setAutoRaise(True)
-        plus.clicked.connect(self.nouvel_onglet)
+        # Garde en attribut pour que la sonde puisse CLIQUER dessus : un test
+        # qui appelle la methode a la main ne verifie pas le branchement, et
+        # c'est le branchement qui etait faux.
+        self.bouton_plus = QToolButton()
+        self.bouton_plus.setText("+")
+        self.bouton_plus.setToolTip("Nouvel onglet (Ctrl+T)")
+        self.bouton_plus.setAutoRaise(True)
+        self.bouton_plus.clicked.connect(self.ouvrir_un_onglet)
         self.onglets.setCornerWidget(
-            plus, Qt.Corner.TopRightCorner)
+            self.bouton_plus, Qt.Corner.TopRightCorner)
 
         self.setCentralWidget(self.onglets)
+
+    def ouvrir_un_onglet(self, *args):
+        """Nouvel onglet SUR L'ACCUEIL. Le point d'entree de l'interface.
+
+        POURQUOI L'INTERFACE NE PEUT PAS ETRE BRANCHEE SUR `nouvel_onglet`
+
+        `nouvel_onglet(url=None)` laisse la page VIDE, et c'est voulu : un
+        lien « target=_blank » passe par `createWindow`, et c'est Qt qui
+        charge ensuite l'adresse dans la page qu'on lui rend. Lui imposer
+        l'accueil ferait clignoter l'accueil avant la vraie page.
+
+        Mais les trois commandes de l'interface -- Ctrl+T, le bouton « + »,
+        le double-clic -- etaient branchees sur cette meme methode, donc
+        appelees SANS adresse. CHAQUE nouvel onglet s'ouvrait vide au lieu
+        d'Orion. Signale a l'usage, puis reproduit : au demarrage l'accueil,
+        puis `nouvel_onglet()` -> vide.
+
+        `*args` par prudence, et non parce qu'un argument arrive : mesure,
+        sous PySide6 `QToolButton.clicked` et `QAction.triggered` ne
+        transmettent RIEN au slot (il recoit `()`). C'est en C++ et sous
+        PyQt qu'ils portent un booleen `checked` -- lequel serait pris pour
+        une adresse par une signature qui en attend une.
+        """
+        return self.nouvel_onglet(url=self.erp_url)
 
     def nouvel_onglet(self, url=None, au_premier_plan=True):
         """Ouvre un onglet et rend sa vue.
@@ -287,7 +314,8 @@ class OrionDesktopWindow(QMainWindow):
         Ctrl+1..8 vont a l'onglet n, Ctrl+9 au DERNIER : c'est la convention
         de tous les navigateurs, et « 9 = le neuvieme » surprendrait.
         """
-        self._action("Nouvel onglet", "Ctrl+T", self.nouvel_onglet)
+        self.action_nouvel_onglet = self._action(
+            "Nouvel onglet", "Ctrl+T", self.ouvrir_un_onglet)
         self._action("Fermer l'onglet", "Ctrl+W", self._fermer_le_courant)
         self._action("Onglet suivant", "Ctrl+Tab",
                      lambda: self._aller_de(1))
@@ -359,7 +387,8 @@ class OrionDesktopWindow(QMainWindow):
 
         tab_action = QAction("＋  Onglet", self)
         tab_action.setToolTip("Ouvrir un nouvel onglet (Ctrl+T)")
-        tab_action.triggered.connect(self.nouvel_onglet)
+        tab_action.triggered.connect(self.ouvrir_un_onglet)
+        self.action_barre_onglet = tab_action
         toolbar.addAction(tab_action)
 
         print_action = QAction("Imprimer", self)
