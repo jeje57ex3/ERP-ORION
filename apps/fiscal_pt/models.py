@@ -33,7 +33,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
-from . import assinatura, atcud, isencao, qr, taxas, tipos
+from . import assinatura, atcud, isencao, it4billing, qr, taxas, tipos
 
 #: Le format que le SAF-T (PT) impose au numéro de document.
 #:
@@ -1924,3 +1924,201 @@ class DocumentDeTravailFiscal(MixinAnnulation):
         return [assinatura.mention_legale(self.signature,
                                           numero_de_certificat),
                 assinatura.MENTION_NON_FATURA]
+
+
+# ── La liaison avec IT4Billing ───────────────────────────────────────────────
+
+class ConnexionIT4Billing(models.Model):
+    """Les réglages de la liaison vers IT4Billing, et rien d'autre.
+
+    POURQUOI CETTE LIAISON EXISTE
+
+    `apps/fiscal_pt` sait émettre un document conforme — signature,
+    ATCUD, code QR, SAF-T — mais le **numéro de certificat de l'AT** reste
+    à obtenir, et seule l'entreprise peut l'obtenir. Tant qu'il vaut
+    « 0 », une facture portugaise émise par Orion n'est pas un document
+    légal. IT4Billing, lui, est certifié. D'où le partage : Orion tient
+    les devis, les chantiers et les clients ; IT4Billing émet.
+
+    CE QUE CE MODÈLE NE PROMET PAS
+
+    Il **n'émet rien**. Il conserve de quoi se connecter et de quoi
+    composer plus tard un document — type de document, moyen de paiement,
+    correspondance des taux de TVA. Voir `it4billing.py` pour la raison
+    de fond : IT4Billing n'a pas d'API, et pousser une vente suppose de
+    rejouer les formulaires de son application, ce qui se décide à part.
+
+    Le choix de garder ces champs dès maintenant est délibéré : ce sont
+    exactement ceux que le seul connecteur public existant réclame, et
+    les saisir une fois vaut mieux que de redemander à l'utilisateur
+    d'ouvrir IT4Billing le jour de l'émission. Ils n'ont aucun effet tant
+    que rien ne les lit — et cet écran le dit.
+
+    POURQUOI PAS DE TABLE DE JOURNAL
+
+    Parce que rien ne la remplirait. Le dossier porte déjà la trace de
+    six cas de « code juste que rien n'appelle » ; une table de
+    synchronisation sans synchronisation serait le septième. Le résultat
+    de la dernière vérification tient dans trois colonnes, ici.
+    """
+
+    company = models.OneToOneField(
+        'core.Company', on_delete=models.CASCADE,
+        related_name='connexion_it4billing', verbose_name='Entreprise')
+    est_active = models.BooleanField(
+        'Liaison active', default=False,
+        help_text='Tant que cette case est décochée, Orion ne contacte '
+                  'jamais IT4Billing.')
+    url_de_base = models.CharField(
+        'Adresse d’IT4Billing', max_length=200,
+        default=it4billing.URL_PAR_DEFAUT,
+        help_text='L’hôte seul. Réglable pour survivre à un changement de '
+                  'domaine de l’éditeur, sans mise à jour du logiciel.')
+    compte = models.CharField(
+        'Compte IT4Billing', max_length=20, blank=True,
+        help_text='Le segment de l’adresse de votre espace — '
+                  'app.it4billing.com/CECI/ — normalement le NIF de '
+                  'l’entreprise.')
+    utilisateur = models.CharField(
+        'Utilisateur dédié', max_length=190, blank=True,
+        help_text='Créez un utilisateur IT4Billing réservé à la liaison : '
+                  'un compte partagé rend illisible qui a émis quoi, et le '
+                  'changement de mot de passe d’une personne coupe la '
+                  'liaison sans prévenir.')
+    #: Jamais réaffiché. Un champ vide à l'enregistrement CONSERVE ce qui
+    #: est stocké -- sinon corriger le type de document effacerait le mot
+    #: de passe. Même règle que les réglages SMTP d'`apps/core`.
+    mot_de_passe_chiffre = models.TextField('Mot de passe (chiffré)',
+                                            blank=True)
+
+    type_de_document = models.CharField(
+        'Type de document', max_length=60, default='Fatura-Recibo',
+        help_text='Écrit EXACTEMENT comme IT4Billing le nomme. La série '
+                  'vient avec le type ; elle ne se choisit pas à part.')
+    moyen_de_paiement = models.CharField(
+        'Moyen de paiement', max_length=60, blank=True,
+        help_text='Écrit exactement comme IT4Billing le nomme.')
+
+    #: LES IDENTIFIANTS DE TAUX SONT DES NOMBRES CHEZ EUX, ET ILS NE SONT
+    #: DOCUMENTÉS NULLE PART. Les valeurs par défaut sont celles du seul
+    #: connecteur public connu ; elles sont à CONFIRMER dans IT4Billing,
+    #: et c'est pourquoi l'écran le demande au lieu de les cacher.
+    id_taux_normal = models.PositiveSmallIntegerField(
+        'Id du taux normal', default=1)
+    id_taux_reduit = models.PositiveSmallIntegerField(
+        'Id du taux réduit', default=2)
+    id_taux_intermediaire = models.PositiveSmallIntegerField(
+        'Id du taux intermédiaire', default=3)
+    id_taux_exonere = models.PositiveSmallIntegerField(
+        'Id du taux exonéré', default=4)
+
+    intervalle_minimal_ms = models.PositiveIntegerField(
+        'Intervalle minimal entre deux requêtes (ms)', default=1500,
+        help_text='IT4Billing ne publie aucune limite de débit. Espacer les '
+                  'requêtes est une politesse envers un site qui n’a pas '
+                  'été conçu pour être appelé par un programme.')
+
+    derniere_verification = models.DateTimeField(
+        'Dernière vérification', null=True, blank=True)
+    derniere_verification_reussie = models.BooleanField(
+        'Dernière vérification concluante', null=True, blank=True)
+    dernier_verdict = models.TextField('Détail de la dernière vérification',
+                                       blank=True)
+
+    cree_le = models.DateTimeField(auto_now_add=True)
+    modifie_le = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Connexion IT4Billing'
+        verbose_name_plural = 'Connexions IT4Billing'
+
+    def __str__(self):
+        return f'IT4Billing — {self.company}'
+
+    def clean(self):
+        probleme = it4billing.hote_autorise(self.url_de_base)
+        if probleme:
+            raise ValidationError({'url_de_base': probleme})
+
+        # Le compte est contrôlé DÈS QU'IL EST SAISI, active ou non : une
+        # faute laissee dans un champ inactif ressort le jour de
+        # l'activation, c'est-a-dire le jour ou l'on a le moins envie de
+        # chercher. Même raisonnement que `ParametresFiscauxPT.clean`.
+        if self.compte:
+            try:
+                self.compte = valider_nif(self.compte)
+            except ValidationError as exc:
+                raise ValidationError({'compte': exc.messages})
+
+        if self.est_active:
+            manquants = {}
+            if not self.compte:
+                manquants['compte'] = (
+                    'Sans compte, aucune adresse à joindre.')
+            if not self.utilisateur:
+                manquants['utilisateur'] = (
+                    'Sans utilisateur, aucune session à ouvrir.')
+            if manquants:
+                raise ValidationError(manquants)
+
+    @classmethod
+    def de(cls, company):
+        """La connexion de l'entreprise, créée au besoin."""
+        connexion, _ = cls.objects.get_or_create(company=company)
+        return connexion
+
+    # ── Mot de passe ────────────────────────────────────────────────────────
+
+    @property
+    def mot_de_passe(self):
+        """En clair, ou '' s'il n'y en a pas / s'il est illisible.
+
+        `decrypt_secret` rend '' aussi bien pour « aucun mot de passe » que
+        pour « clé Fernet changée ». D'où `mot_de_passe_illisible`, pour
+        que l'écran distingue les deux au lieu d'afficher un champ vide
+        dans les deux cas.
+        """
+        if not self.mot_de_passe_chiffre:
+            return ''
+        from apps.website_shop_settings.crypto import decrypt_secret
+        return decrypt_secret(self.mot_de_passe_chiffre)
+
+    @mot_de_passe.setter
+    def mot_de_passe(self, valeur):
+        if not valeur:
+            self.mot_de_passe_chiffre = ''
+            return
+        from apps.website_shop_settings.crypto import encrypt_secret
+        self.mot_de_passe_chiffre = encrypt_secret(valeur)
+
+    @property
+    def mot_de_passe_enregistre(self):
+        return bool(self.mot_de_passe_chiffre)
+
+    @property
+    def mot_de_passe_illisible(self):
+        """Stocké mais indéchiffrable : la clé de chiffrement a changé.
+
+        Arrive après une restauration de base sur une appliance dont le
+        `.env` a été régénéré. Sans ce signal, l'écran annonce « mot de
+        passe enregistré » et la connexion échoue sans raison visible.
+        """
+        return bool(self.mot_de_passe_chiffre) and not self.mot_de_passe
+
+    # ── Aptitude ────────────────────────────────────────────────────────────
+
+    @property
+    def joignable(self):
+        """Assez de réglages pour tenter la première étape du test.
+
+        Le mot de passe n'en fait pas partie : la première étape est une
+        lecture et n'en demande aucun.
+        """
+        return bool(self.url_de_base and self.compte)
+
+    @property
+    def adresse(self):
+        try:
+            return it4billing.adresse_de_connexion(self)
+        except it4billing.ErreurIT4Billing:
+            return ''

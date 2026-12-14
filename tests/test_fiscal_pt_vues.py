@@ -73,7 +73,11 @@ def test_l_etat_de_conformite_s_affiche_sans_rien_de_configure(navigateur,
 
     assert reponse.status_code == 200
     assert reponse.context['prets'] == 0
-    assert reponse.context['total_etapes'] == 5
+    # SIX depuis le 14/12/2026 : la liaison IT4Billing s'ajoute aux cinq
+    # etapes d'origine, juste apres le numero de certificat dont elle est
+    # la consequence. Tant que ce numero vaut « 0 », une facture
+    # portugaise emise par Orion n'est pas un document legal.
+    assert reponse.context['total_etapes'] == 6
 
 
 def test_l_etat_compte_les_etapes_franchies(navigateur, entreprise,

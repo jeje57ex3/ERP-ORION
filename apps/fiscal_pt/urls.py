@@ -28,6 +28,13 @@ urlpatterns = [
     path('recus/<int:pk>/annuler/', views.annuler_un_recu,
          name='recu_annuler'),
 
+    # LA LIAISON VERS IT4BILLING. Le test est en POST : un GET qui
+    # tenterait une connexion partirait au survol d'un lien, et
+    # consommerait des tentatives sur un compte tiers.
+    path('it4billing/', views.connexion_it4billing, name='it4billing'),
+    path('it4billing/tester/', views.tester_it4billing,
+         name='it4billing_tester'),
+
     path('verification/', views.verifier_les_chaines, name='verification'),
     path('saft/', views.export_saft, name='export_saft'),
 
