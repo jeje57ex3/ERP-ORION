@@ -30,9 +30,20 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import (BTPQuoteLineForm, MaterialForm, ProjectSupplyForm,
-                    donnees_de_l_article)
-from .models import BTPProject, BTPQuote, BTPQuoteLine, Material, ProjectSupply
+from .forms import (BTPQuoteLineForm, MaterialForm, ProjectLabourForm,
+                    ProjectSupplyForm, donnees_de_l_article)
+from .models import (BTPProject, BTPQuote, BTPQuoteLine, Material,
+                     ProjectLabour, ProjectSupply)
+
+
+def _retour_main_doeuvre(project_pk):
+    """L'onglet de la main-d'oeuvre sur la fiche chantier.
+
+    Par reverse(), pour la meme raison que `_retour_fournitures` : ce
+    module est monte sous « btp/ » et non sous « erp/btp/ ».
+    """
+    adresse = reverse('btp:project_detail', args=[project_pk])
+    return f'{adresse}?tab=labour'
 
 
 def _retour_fournitures(project_pk):
@@ -365,3 +376,77 @@ def quote_line_delete(request, pk):
     quote.calculate_totals()
     messages.success(request, 'Ligne supprimée.')
     return redirect('btp:quote_detail', pk=quote.pk)
+
+
+# ─── La main-d'oeuvre d'un chantier ──────────────────────────────────────────
+
+@login_required
+def project_labour_create(request, project_pk):
+    """Ajoute des heures et leur prix sur un chantier.
+
+    POURQUOI UN ECRAN A PART DES FOURNITURES
+
+    `ProjectSupply` compte ce qu'on ACHETE. Y ranger des heures ferait
+    entrer la main-d'oeuvre dans « Total fournitures HT », et le chantier
+    perdrait la distinction qui rend son cout lisible : debourse materiaux
+    d'un cote, main-d'oeuvre de l'autre.
+
+    Le pointage (`BTPTimesheet`) enregistre des HEURES et ne porte aucun
+    prix : les heures du chantier existaient donc sans que leur cout
+    existe. C'est ce manque que cet ecran comble.
+    """
+    company = request.current_company
+    project = get_object_or_404(BTPProject, pk=project_pk, company=company)
+    form = ProjectLabourForm(request.POST or None)
+
+    if request.method == 'POST' and form.is_valid():
+        ligne = form.save(commit=False)
+        ligne.project = project
+        ligne.created_by = request.user
+        ligne.save()
+        messages.success(
+            request,
+            f'{ligne.description} — {ligne.hours} h à {ligne.hourly_rate} € '
+            f'= {ligne.total_ht:.2f} € HT ajoutés au chantier.')
+        if request.POST.get('enchainer'):
+            return redirect('btp:project_labour_create',
+                            project_pk=project.pk)
+        return redirect(_retour_main_doeuvre(project.pk))
+
+    return render(request, 'btp/project_labour_form.html', {
+        'page_title': "Ajouter de la main-d'oeuvre",
+        'form': form,
+        'project': project,
+        'action': 'create',
+    })
+
+
+@login_required
+def project_labour_edit(request, pk):
+    company = request.current_company
+    ligne = get_object_or_404(ProjectLabour, pk=pk,
+                              project__company=company)
+    form = ProjectLabourForm(request.POST or None, instance=ligne)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, "Main-d'oeuvre mise à jour.")
+        return redirect(_retour_main_doeuvre(ligne.project.pk))
+    return render(request, 'btp/project_labour_form.html', {
+        'page_title': ligne.description,
+        'form': form,
+        'project': ligne.project,
+        'ligne': ligne,
+        'action': 'edit',
+    })
+
+
+@login_required
+@require_POST
+def project_labour_delete(request, pk):
+    company = request.current_company
+    ligne = get_object_or_404(ProjectLabour, pk=pk,
+                              project__company=company)
+    project_pk = ligne.project.pk
+    ligne.delete()
+    messages.success(request, "Main-d'oeuvre retirée du chantier.")
+    return redirect(_retour_main_doeuvre(project_pk))

@@ -88,6 +88,35 @@ class BTPProject(models.Model):
             total=models.Sum('total_ht'))['total'] or Decimal('0')
 
     @property
+    def total_main_doeuvre(self):
+        """Somme HT de la main-d'œuvre saisie à la main sur ce chantier.
+
+        Tenue À PART du total des fournitures, et non ajoutée dedans : un
+        chantier qui dérape sur les heures et un chantier qui dérape sur
+        les matériaux ne se corrigent pas de la même façon. Les deux se
+        rejoignent dans `total_debourse`, qui porte ce nom pour qu'on ne
+        confonde pas la somme avec l'un de ses deux termes.
+        """
+        return self.labours.aggregate(
+            total=models.Sum('total_ht'))['total'] or Decimal('0')
+
+    @property
+    def total_main_doeuvre_supplementaire(self):
+        """La part des heures que le devis n'avait pas prévue."""
+        return self.labours.filter(is_extra=True).aggregate(
+            total=models.Sum('total_ht'))['total'] or Decimal('0')
+
+    @property
+    def total_debourse(self):
+        """Fournitures + main-d'œuvre : ce que le chantier a coûté, justifié.
+
+        DISTINCT DE `actual_cost`, qui est saisi à la main et peut contenir
+        autre chose (sous-traitance, location). Celui-ci est une somme de
+        lignes qu'on peut rouvrir une par une.
+        """
+        return self.total_fournitures + self.total_main_doeuvre
+
+    @property
     def total_fournitures_supplementaires(self):
         """La part des fournitures que le devis n'avait pas prévue.
 
@@ -516,6 +545,84 @@ class ProjectSupply(models.Model):
     @property
     def total_tva(self):
         return self.total_ht * self.vat_rate / 100
+
+
+
+class ProjectLabour(models.Model):
+    """Main-d'œuvre saisie à la main sur un chantier, avec son prix.
+
+    POURQUOI UN MODÈLE À PART, ET PAS UNE FOURNITURE DE PLUS
+
+    `ProjectSupply` compte ce qu'on ACHÈTE. Y ranger des heures ferait
+    entrer la main-d'œuvre dans « Total fournitures HT », et le chantier
+    perdrait la seule distinction qui rend son coût lisible : déboursé
+    matériaux d'un côté, main-d'œuvre de l'autre. Un chantier qui dérape
+    sur les heures et un chantier qui dérape sur les matériaux ne se
+    corrigent pas de la même façon.
+
+    POURQUOI À LA MAIN, ALORS QUE LE POINTAGE EXISTE
+
+    `BTPTimesheet` et `TimeEntry` enregistrent des HEURES, et aucun des
+    deux ne porte de prix : les heures du chantier existaient donc sans que
+    leur coût existe. Valoriser le pointage demanderait un taux par
+    salarié, des charges, un historique de taux -- et ne dirait toujours
+    rien d'un intérimaire ou d'un sous-traitant. Une ligne saisie à la main
+    dit le coût tout de suite, sans rien présupposer.
+
+    Le total est RECOPIÉ à l'enregistrement, comme pour une fourniture :
+    un taux horaire qui change l'an prochain ne doit pas réécrire le coût
+    d'un chantier déjà soldé.
+    """
+
+    project = models.ForeignKey(BTPProject, on_delete=models.CASCADE,
+                                related_name='labours')
+
+    description = models.CharField(
+        'Intitulé', max_length=300,
+        help_text="Qui, ou quel poste : « Maçon », « Chef d'équipe », "
+                  "« Intérimaire — reprise d'enduit ».")
+    work_date = models.DateField('Date', default=timezone.now)
+    hours = models.DecimalField('Heures', max_digits=9, decimal_places=2,
+                                default=1)
+    hourly_rate = models.DecimalField('Taux horaire HT', max_digits=10,
+                                      decimal_places=2, default=0)
+    total_ht = models.DecimalField('Total HT', max_digits=14,
+                                   decimal_places=2, default=0)
+
+    is_extra = models.BooleanField(
+        "Main-d'œuvre supplémentaire (non prévue)", default=False,
+        help_text="Des heures que le devis n'avait pas prévues : imprévu, "
+                  'reprise, demande en cours de route.')
+    notes = models.TextField('Notes', blank=True)
+
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
+                                   blank=True,
+                                   related_name='btp_mains_doeuvre_saisies')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Main-d'œuvre de chantier"
+        verbose_name_plural = "Main-d'œuvre de chantier"
+        ordering = ['-work_date', '-id']
+
+    def __str__(self):
+        return f'{self.description} — {self.project.name}'
+
+    def save(self, *args, **kwargs):
+        self.total_ht = (self.hours or 0) * (self.hourly_rate or 0)
+        super().save(*args, **kwargs)
+
+    @property
+    def total_tva(self):
+        """Pas de taux ici, et c'est délibéré.
+
+        Une heure de salarié n'est pas une dépense soumise à TVA
+        déductible : c'est un coût interne. Lui coller un taux ferait
+        croire à une TVA récupérable qui n'existe pas. Laissé à zéro pour
+        que les totaux qui additionnent « tout le déboursé » ne se
+        trompent pas.
+        """
+        return Decimal('0')
 
 
 class BTPQuote(models.Model):

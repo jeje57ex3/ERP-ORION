@@ -1,0 +1,161 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% block title %}{{ page_title }} — {{ project.name }}{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <a href="{% url 'btp:project_detail' project.pk %}?tab=labour"
+     class="text-muted small text-decoration-none">
+    <i class="bi bi-arrow-left me-1"></i>{{ project.name }}
+  </a>
+  <h4 class="fw-bold mt-1">{{ page_title }}</h4>
+  <p class="text-muted small mb-0">
+    {% blocktrans %}Des heures réellement passées sur ce chantier, et ce
+    qu'elles coûtent. Le pointage compte les heures ; ici on leur donne un
+    prix.{% endblocktrans %}
+  </p>
+</div>
+
+<div class="row justify-content-center">
+  <div class="col-12 col-lg-8">
+    <form method="post" novalidate>
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+      <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+      {% endif %}
+
+      <div class="orion-card mb-3">
+        <div class="orion-orion-orion-card-header">
+          <h6 class="orion-card-title mb-0">
+            <i class="bi bi-person-gear me-1"></i>{% trans "Qui, et quand" %}
+          </h6>
+        </div>
+        <div class="orion-orion-orion-card-body">
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label fw-semibold" for="{{ form.description.id_for_label }}">
+                {{ form.description.label }}
+              </label>
+              {{ form.description }}
+              <div class="form-text">{{ form.description.help_text }}</div>
+              {{ form.description.errors }}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.work_date.id_for_label }}">
+                {{ form.work_date.label }}
+              </label>
+              {{ form.work_date }}
+              {{ form.work_date.errors }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="orion-card mb-3">
+        <div class="orion-orion-orion-card-header">
+          <h6 class="orion-card-title mb-0">
+            <i class="bi bi-calculator me-1"></i>{% trans "Heures et prix" %}
+          </h6>
+        </div>
+        <div class="orion-orion-orion-card-body">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.hours.id_for_label }}">
+                {{ form.hours.label }}
+              </label>
+              {{ form.hours }}
+              {{ form.hours.errors }}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold" for="{{ form.hourly_rate.id_for_label }}">
+                {{ form.hourly_rate.label }}
+              </label>
+              {{ form.hourly_rate }}
+              <div class="form-text">
+                {% trans "Ce que l'heure coûte à l'entreprise, charges comprises." %}
+              </div>
+              {{ form.hourly_rate.errors }}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">{% trans "Total HT" %}</label>
+              {% comment %}
+                CALCULE PAR LE SERVEUR, affiche ici pour qu'on relise le
+                montant avant d'enregistrer. Le champ est en lecture seule
+                et HORS formulaire : `ProjectLabour.save` recalcule
+                heures x taux de toute facon, et un total saisi a la main
+                finirait par contredire ses propres facteurs.
+              {% endcomment %}
+              <input type="text" class="form-control" id="total-apercu"
+                     value="{% if ligne %}{{ ligne.total_ht|floatformat:2 }}{% endif %}"
+                     readonly tabindex="-1" aria-readonly="true">
+              <div class="form-text">{% trans "Heures × taux, calculé automatiquement." %}</div>
+            </div>
+            <div class="col-12">
+              <div class="form-check">
+                {{ form.is_extra }}
+                <label class="form-check-label fw-semibold" for="{{ form.is_extra.id_for_label }}">
+                  {{ form.is_extra.label }}
+                </label>
+                <div class="form-text">{{ form.is_extra.help_text }}</div>
+              </div>
+              {{ form.is_extra.errors }}
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold" for="{{ form.notes.id_for_label }}">
+                {{ form.notes.label }}
+              </label>
+              {{ form.notes }}
+              {{ form.notes.errors }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex gap-2 flex-wrap">
+        <button type="submit" class="orion-btn primary">
+          <i class="bi bi-check-lg me-1"></i>{% trans "Enregistrer" %}
+        </button>
+        {% if action == 'create' %}
+        <button type="submit" name="enchainer" value="1" class="orion-btn">
+          <i class="bi bi-plus-lg me-1"></i>{% trans "Enregistrer et en ajouter une autre" %}
+        </button>
+        {% endif %}
+        <a href="{% url 'btp:project_detail' project.pk %}?tab=labour"
+           class="btn btn-outline-secondary">{% trans "Annuler" %}</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% comment %}
+  L'APERCU DU TOTAL, ET RIEN D'AUTRE.
+
+  Ce script ne fait que montrer heures x taux pendant la saisie. Il
+  n'envoie rien, ne valide rien, et sa panne eventuelle ne change aucun
+  montant : `ProjectLabour.save` recalcule le total cote serveur. Un total
+  affiche faux serait genant, un total ENREGISTRE faux serait grave -- les
+  deux ne sont pas au meme endroit, et c'est voulu.
+{% endcomment %}
+<script>
+(function () {
+  var heures = document.getElementById('{{ form.hours.id_for_label }}');
+  var taux = document.getElementById('{{ form.hourly_rate.id_for_label }}');
+  var apercu = document.getElementById('total-apercu');
+  if (!heures || !taux || !apercu) { return; }
+
+  var montrer = function () {
+    var h = parseFloat(heures.value);
+    var t = parseFloat(taux.value);
+    // Une case vide n'est pas un zero : tant qu'un des deux manque, on
+    // n'affiche pas « 0,00 » comme s'il s'agissait d'un resultat.
+    apercu.value = (isNaN(h) || isNaN(t)) ? '' : (h * t).toFixed(2);
+  };
+
+  heures.addEventListener('input', montrer);
+  taux.addEventListener('input', montrer);
+  montrer();
+})();
+</script>
+{% endblock %}
