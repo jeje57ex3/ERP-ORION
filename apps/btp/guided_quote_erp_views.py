@@ -34,7 +34,8 @@ def site_manager_dashboard(request):
         'new_quotes': GuidedQuoteRequest.objects.filter(company=company, status='new').count(),
         'active_projects': BTPProject.objects.filter(company=company, status='in_progress').count(),
         'unread_messages': ClientConversation.objects.filter(
-            project__company=company, unread_by_manager__gt=0
+            project__company=company, unread_by_manager__gt=0,
+            corbeille_le__isnull=True,
         ).count(),
         'open_reservations': ProjectReservation.objects.filter(
             project__company=company, status__in=['new', 'analyzing', 'planned']
@@ -484,7 +485,7 @@ def time_entry_toggle_visible(request, pk):
 def client_messages_list(request):
     company = _company(request)
     conversations = ClientConversation.objects.filter(
-        project__company=company
+        project__company=company, corbeille_le__isnull=True,
     ).select_related('project').order_by('-updated_at')
 
     unread_total = sum(c.unread_by_manager for c in conversations)
@@ -497,8 +498,14 @@ def client_messages_list(request):
 @login_required
 def client_conversation_detail(request, pk):
     company = _company(request)
-    conv = get_object_or_404(ClientConversation, pk=pk, project__company=company)
-    msgs = conv.messages.all().prefetch_related('attachments')
+    # Une conversation mise a la corbeille repond 404 et non une page
+    # vide : son adresse reste devinable, et un ecran qui s'ouvrirait sur
+    # rien ferait croire a une panne.
+    conv = get_object_or_404(ClientConversation, pk=pk,
+                             project__company=company,
+                             corbeille_le__isnull=True)
+    msgs = conv.messages.filter(
+        corbeille_le__isnull=True).prefetch_related('attachments')
 
     if request.method == 'POST':
         action = request.POST.get('action', 'reply')
@@ -533,6 +540,59 @@ def client_conversation_detail(request, pk):
     return render(request, 'btp/client_conversation_detail.html', {
         'conv': conv, 'msgs': msgs,
     })
+
+
+@login_required
+@require_POST
+def client_conversation_delete(request, pk):
+    """Met une conversation entiere a la corbeille.
+
+    MASQUER, ET NON EFFACER. Un echange avec un client peut etre reclame
+    en cas de litige : ce qu'on a promis, et quand. On date donc le
+    retrait et on garde qui l'a fait, comme pour les photos de chantier.
+
+    POST et non lien : un GET destructeur se declenche au survol, a
+    l'indexation ou au passage d'un antivirus.
+
+    Le retrait vaut DES DEUX COTES. La conversation quitte la liste de
+    l'ERP et l'espace client en meme temps -- la masquer d'un seul cote
+    laisserait le client lire ce que l'entreprise croit avoir retire.
+    """
+    company = _company(request)
+    conv = get_object_or_404(ClientConversation, pk=pk,
+                             project__company=company,
+                             corbeille_le__isnull=True)
+    conv.corbeille_le = timezone.now()
+    conv.corbeille_par = request.user
+    conv.save(update_fields=['corbeille_le', 'corbeille_par'])
+    messages.success(
+        request,
+        f'Conversation « {conv.subject} » retiree. Elle n\'apparait plus, '
+        f'ni ici ni dans l\'espace client, mais reste conservee.')
+    return redirect('btp:client_messages_list')
+
+
+@login_required
+@require_POST
+def client_message_delete(request, pk, message_pk):
+    """Met UN message a la corbeille, la conversation restant en place.
+
+    Le compteur de non-lus est decremente si le message retire n'avait pas
+    ete lu : sinon la liste afficherait durablement un « 1 nouveau » qu'on
+    ne peut plus ouvrir.
+    """
+    company = _company(request)
+    conv = get_object_or_404(ClientConversation, pk=pk,
+                             project__company=company,
+                             corbeille_le__isnull=True)
+    message = get_object_or_404(ClientMessage, pk=message_pk,
+                                conversation=conv,
+                                corbeille_le__isnull=True)
+    message.corbeille_le = timezone.now()
+    message.corbeille_par = request.user
+    message.save(update_fields=['corbeille_le', 'corbeille_par'])
+    messages.success(request, 'Message retire de la conversation.')
+    return redirect('btp:client_conversation_detail', pk=conv.pk)
 
 
 @login_required
@@ -583,9 +643,14 @@ def client_message_attachment_download(request, pk, piece_pk):
     """
     company = _company(request)
     conv = get_object_or_404(ClientConversation, pk=pk,
-                             project__company=company)
+                             project__company=company,
+                             corbeille_le__isnull=True)
+    # La piece jointe d'un message retire suit le message : sans ce
+    # filtre, son adresse resterait un acces direct a ce que l'ecran ne
+    # montre plus.
     piece = get_object_or_404(MessageAttachment, pk=piece_pk,
-                              message__conversation=conv)
+                              message__conversation=conv,
+                              message__corbeille_le__isnull=True)
 
     return servir_fichier_autorise(piece.file, piece.name)
 

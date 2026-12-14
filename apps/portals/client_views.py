@@ -290,6 +290,7 @@ def dashboard(request):
         project__company=company,
         project__customer__email=account.email,
         unread_by_client__gt=0,
+        corbeille_le__isnull=True,
     ).count()
 
     return render(request, 'client_portal/dashboard.html', {
@@ -333,7 +334,8 @@ def project_detail(request, pk):
         corbeille_le__isnull=True)
     reservations = ProjectReservation.objects.filter(project=project)
     change_requests = ClientChangeRequest.objects.filter(project=project)
-    conversations = ClientConversation.objects.filter(project=project)
+    conversations = ClientConversation.objects.filter(
+        project=project, corbeille_le__isnull=True)
     time_entries = TimeEntry.objects.filter(project=project, visible_to_client=True, status='client_visible')
 
     status_order = ['study', 'quoted', 'won', 'in_progress', 'completed', 'invoiced']
@@ -513,10 +515,12 @@ def message_attachment_download(request, pk, conv_pk, piece_pk):
     account = _get_portal_account(request)
     project = get_object_or_404(
         BTPProject, pk=pk, company=company, customer__email=account.email)
-    conv = get_object_or_404(ClientConversation, pk=conv_pk, project=project)
+    conv = get_object_or_404(ClientConversation, pk=conv_pk, project=project,
+                             corbeille_le__isnull=True)
     piece = get_object_or_404(
         MessageAttachment, pk=piece_pk, message__conversation=conv,
-        message__is_internal=False)
+        message__is_internal=False,
+        message__corbeille_le__isnull=True)
 
     return servir_fichier_autorise(piece.file, piece.name)
 
@@ -530,16 +534,24 @@ def project_messages(request, pk):
     company = _get_company(request)
     account = _get_portal_account(request)
     project = get_object_or_404(BTPProject, pk=pk, company=company, customer__email=account.email)
-    conversations = ClientConversation.objects.filter(project=project)
+    conversations = ClientConversation.objects.filter(
+        project=project, corbeille_le__isnull=True)
 
     if request.method == 'POST' and account.can_message:
         subject = request.POST.get('subject', 'Message chantier')
         content = request.POST.get('content', '')
         if content:
-            conv, _ = ClientConversation.objects.get_or_create(
+            # PAS get_or_create SUR LE SUJET SEUL. Une conversation du
+            # meme sujet mise a la corbeille serait RESSUSCITEE, et le
+            # message du client atterrirait dans un fil que plus aucun
+            # ecran n'affiche -- ni le sien, ni celui de l'entreprise.
+            conv = ClientConversation.objects.filter(
                 project=project, subject=subject,
-                defaults={'status': 'open', 'created_by_client': True},
-            )
+                corbeille_le__isnull=True).first()
+            if conv is None:
+                conv = ClientConversation.objects.create(
+                    project=project, subject=subject,
+                    status='open', created_by_client=True)
             msg = ClientMessage.objects.create(
                 conversation=conv,
                 sender_name=account.full_name,
@@ -555,7 +567,7 @@ def project_messages(request, pk):
 
     # Marquer messages comme lus
     ClientConversation.objects.filter(
-        project=project, unread_by_client__gt=0
+        project=project, unread_by_client__gt=0, corbeille_le__isnull=True,
     ).update(unread_by_client=0)
 
     return render(request, 'client_portal/project_messages.html', {
@@ -570,8 +582,10 @@ def conversation_detail(request, pk, conv_pk):
     company = _get_company(request)
     account = _get_portal_account(request)
     project = get_object_or_404(BTPProject, pk=pk, company=company, customer__email=account.email)
-    conv = get_object_or_404(ClientConversation, pk=conv_pk, project=project)
-    msgs = conv.messages.filter(is_internal=False).select_related()
+    conv = get_object_or_404(ClientConversation, pk=conv_pk, project=project,
+                             corbeille_le__isnull=True)
+    msgs = conv.messages.filter(
+        is_internal=False, corbeille_le__isnull=True).select_related()
 
     if request.method == 'POST' and account.can_message:
         content = request.POST.get('content', '')
