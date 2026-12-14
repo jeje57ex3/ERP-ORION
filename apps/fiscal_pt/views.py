@@ -20,12 +20,14 @@ from django.shortcuts import get_object_or_404, redirect, render
 # POST SEULEMENT pour l'annulation : un GET qui annulerait un document
 # fiscal partirait au survol d'un lien, à l'indexation ou au passage
 # d'un antivirus.
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import coherence, export, qr, schema, tipos
-from .forms import ParametresForm, PeriodeForm, SerieForm
-from .models import (CleDeSignature, DocumentFiscal, ParametresFiscauxPT,
-                     RecuFiscal, SerieFiscale)
+from . import coherence, export, it4billing, qr, schema, tipos
+from .forms import (ConnexionIT4BillingForm, ParametresForm, PeriodeForm,
+                    SerieForm)
+from .models import (CleDeSignature, ConnexionIT4Billing, DocumentFiscal,
+                     ParametresFiscauxPT, RecuFiscal, SerieFiscale)
 
 
 def _company(request):
@@ -48,6 +50,7 @@ def index(request):
     series = SerieFiscale.objects.filter(company=company).order_by(
         'type_document', 'nom')
     documents = DocumentFiscal.objects.filter(company=company)
+    liaison = ConnexionIT4Billing.de(company)
 
     non_communiquees = [s for s in series if not s.est_communiquee]
 
@@ -111,6 +114,26 @@ def index(request):
                 'corriger ici, mais une démarche à mener auprès de l’AT.'),
             'lien': 'fiscal_pt:parametres',
         },
+        {
+            # CETTE ÉTAPE EST LA CONSÉQUENCE DE LA PRÉCÉDENTE, ET ELLE EST
+            # PLACÉE JUSTE APRÈS POUR ÇA. Tant que le certificat vaut « 0 »,
+            # une facture portugaise émise par Orion n'est pas un document
+            # légal ; la liaison vers un logiciel certifié est la réponse
+            # praticable, pas un réglage parmi d'autres.
+            'titre': 'Liaison IT4Billing',
+            'fait': bool(liaison.est_active
+                         and liaison.derniere_verification_reussie),
+            'detail': (
+                f'Active et vérifiée le '
+                f'{liaison.derniere_verification:%d/%m/%Y à %H:%M}'
+                if liaison.est_active and liaison.derniere_verification_reussie
+                else 'Active, mais la dernière vérification n’a pas abouti.'
+                if liaison.est_active and liaison.derniere_verification
+                else 'Active, jamais vérifiée.' if liaison.est_active
+                else 'Inactive. Orion ne contacte pas IT4Billing. Utile tant '
+                     'que le numéro de certificat ci-dessus vaut « 0 ».'),
+            'lien': 'fiscal_pt:it4billing',
+        },
     ]
 
     return render(request, 'fiscal_pt/index.html', {
@@ -125,6 +148,7 @@ def index(request):
         'nombre_documents': documents.count(),
         'dernier': documents.order_by('-cree_le').first(),
         'nombre_recus': RecuFiscal.objects.filter(company=company).count(),
+        'liaison': liaison,
     })
 
 
@@ -742,3 +766,96 @@ def recu_sur_facture(request, pk):
         'formulaire': formulaire,
         'moyens': moyens,
     })
+
+
+# ── La liaison avec IT4Billing ───────────────────────────────────────────────
+
+@login_required
+def connexion_it4billing(request):
+    """L'écran de la liaison : des réglages, et de quoi les éprouver.
+
+    POURQUOI « ENREGISTRER » ET « TESTER » SONT DEUX GESTES
+
+    Enregistrer ne contacte personne. Tester envoie une requête, et sa
+    seconde étape envoie un mot de passe — un échec répété peut
+    verrouiller le compte IT4Billing. Les fondre en un seul bouton ferait
+    partir des tentatives de connexion à chaque correction de virgule.
+    """
+    company = _company(request)
+    connexion = ConnexionIT4Billing.de(company)
+
+    if request.method == 'POST':
+        form = ConnexionIT4BillingForm(request.POST, instance=connexion)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Liaison IT4Billing enregistrée.')
+            return redirect('fiscal_pt:it4billing')
+    else:
+        form = ConnexionIT4BillingForm(instance=connexion)
+
+    return render(request, 'fiscal_pt/it4billing.html',
+                  _contexte_it4billing(connexion, form))
+
+
+def _contexte_it4billing(connexion, form, etapes=None):
+    """Ce que l'écran montre, rassemblé en un seul endroit.
+
+    Les deux vues le composent à l'identique : la seconde ne fait
+    qu'ajouter le résultat du test. Dupliquer ce dictionnaire laisserait
+    l'une des deux pages perdre un avertissement sans que rien ne le
+    signale.
+    """
+    return {
+        'page_title': 'Liaison IT4Billing',
+        'page_subtitle': 'Le logiciel de facturation certifie qui emet les '
+                         'documents portugais',
+        'form': form,
+        'connexion': connexion,
+        'etapes': etapes,
+        'adresse': connexion.adresse,
+    }
+
+
+@login_required
+@require_POST
+def tester_it4billing(request):
+    """Éprouve la liaison, en une ou deux étapes selon la demande.
+
+    EN POST, ET POUR LA MÊME RAISON QUE L'ANNULATION D'UN DOCUMENT : un
+    GET qui tenterait une connexion partirait au survol d'un lien, à
+    l'indexation ou au passage d'un antivirus. Ici cela consommerait des
+    tentatives de connexion sur un compte tiers.
+    """
+    company = _company(request)
+    connexion = ConnexionIT4Billing.de(company)
+    avec_identifiants = bool(request.POST.get('avec_identifiants'))
+
+    etapes = it4billing.verifier(
+        connexion, connexion.mot_de_passe,
+        avec_identifiants=avec_identifiants)
+
+    # On ne retient un verdict que sur les étapes CONCLUANTES. Une étape
+    # « non vérifiée » n'est ni un succès ni un échec, et la compter pour
+    # un échec afficherait une liaison en défaut alors qu'on a seulement
+    # choisi de ne pas envoyer le mot de passe.
+    jugees = [e for e in etapes if e['ok'] is not None]
+    connexion.derniere_verification = timezone.now()
+    connexion.derniere_verification_reussie = (
+        all(e['ok'] for e in jugees) if jugees else None)
+    connexion.dernier_verdict = '\n'.join(
+        f'{e["nom"]} : {"oui" if e["ok"] else ("non" if e["ok"] is False else "non vérifié")} — {e["detail"]}'
+        for e in etapes)
+    connexion.save(update_fields=['derniere_verification',
+                                  'derniere_verification_reussie',
+                                  'dernier_verdict', 'modifie_le'])
+
+    if connexion.derniere_verification_reussie:
+        messages.success(request, 'IT4Billing répond comme attendu.')
+    else:
+        messages.warning(request, 'La vérification n’a pas abouti : le '
+                                  'détail figure sur cette page.')
+
+    return render(request, 'fiscal_pt/it4billing.html',
+                  _contexte_it4billing(
+                      connexion, ConnexionIT4BillingForm(instance=connexion),
+                      etapes=etapes))

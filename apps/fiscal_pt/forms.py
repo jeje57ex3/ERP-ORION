@@ -7,8 +7,9 @@ from django.utils import timezone
 
 from apps.core.form_widgets import DateISO
 
-from . import isencao, tipos
-from .models import ParametresFiscauxPT, SerieFiscale
+from . import isencao, it4billing, tipos
+from .models import (ConnexionIT4Billing, ParametresFiscauxPT,
+                     SerieFiscale)
 
 
 class ParametresForm(forms.ModelForm):
@@ -345,3 +346,103 @@ class RecuForm(forms.Form):
         if not self.is_bound:
             self.fields['montant'].initial = reste
             self.fields['date_encaissement'].initial = timezone.now().date()
+
+
+class ConnexionIT4BillingForm(forms.ModelForm):
+    """Les réglages de la liaison, et le mot de passe qu'on ne réaffiche pas.
+
+    LE PIÈGE QUE CE FORMULAIRE ÉVITE
+
+    Un `PasswordInput` rendu avec sa valeur renverrait le mot de passe en
+    clair dans le HTML de la page, à chaque affichage. Un `PasswordInput`
+    rendu vide, lui, écraserait le mot de passe enregistré dès qu'on
+    corrige un autre champ — par exemple le type de document. Les deux
+    sont faux.
+
+    D'où un champ HORS MODÈLE, facultatif, dont le vide signifie
+    explicitement « ne change rien ». L'écran le dit, parce qu'un champ
+    vide qui conserve une valeur n'a rien d'évident.
+    """
+
+    mot_de_passe = forms.CharField(
+        label='Mot de passe IT4Billing', required=False,
+        widget=forms.PasswordInput(attrs={'class': 'form-control',
+                                          'autocomplete': 'new-password'},
+                                   render_value=False),
+        help_text='Laissez vide pour conserver le mot de passe déjà '
+                  'enregistré. Il est chiffré en base et n’est jamais '
+                  'réaffiché.')
+    #: Vider volontairement, ce qui n'est pas la même chose que « ne rien
+    #: changer ». Sans cette case, le seul moyen d'effacer un mot de passe
+    #: serait d'en saisir un faux.
+    effacer_le_mot_de_passe = forms.BooleanField(
+        label='Effacer le mot de passe enregistré', required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}))
+
+    class Meta:
+        model = ConnexionIT4Billing
+        fields = ('est_active', 'url_de_base', 'compte', 'utilisateur',
+                  'type_de_document', 'moyen_de_paiement',
+                  'id_taux_normal', 'id_taux_reduit', 'id_taux_intermediaire',
+                  'id_taux_exonere', 'intervalle_minimal_ms')
+        widgets = {
+            'est_active': forms.CheckboxInput(
+                attrs={'class': 'form-check-input'}),
+            'url_de_base': forms.TextInput(
+                attrs={'class': 'form-control',
+                       'placeholder': it4billing.URL_PAR_DEFAUT}),
+            'compte': forms.TextInput(attrs={'class': 'form-control',
+                                             'placeholder': '123456789'}),
+            'utilisateur': forms.TextInput(
+                attrs={'class': 'form-control',
+                       'placeholder': 'liaison-orion@exemple.pt',
+                       'autocomplete': 'off'}),
+            'type_de_document': forms.TextInput(
+                attrs={'class': 'form-control',
+                       'placeholder': 'Fatura-Recibo'}),
+            'moyen_de_paiement': forms.TextInput(
+                attrs={'class': 'form-control'}),
+            'id_taux_normal': forms.NumberInput(
+                attrs={'class': 'form-control', 'min': 0}),
+            'id_taux_reduit': forms.NumberInput(
+                attrs={'class': 'form-control', 'min': 0}),
+            'id_taux_intermediaire': forms.NumberInput(
+                attrs={'class': 'form-control', 'min': 0}),
+            'id_taux_exonere': forms.NumberInput(
+                attrs={'class': 'form-control', 'min': 0}),
+            'intervalle_minimal_ms': forms.NumberInput(
+                attrs={'class': 'form-control', 'min': 500}),
+        }
+
+    def clean(self):
+        donnees = super().clean()
+        if donnees.get('mot_de_passe') and donnees.get(
+                'effacer_le_mot_de_passe'):
+            raise forms.ValidationError(
+                'Vous demandez à la fois d’effacer le mot de passe et d’en '
+                'enregistrer un nouveau. Choisissez l’un des deux.')
+        # Activer la liaison sans aucun mot de passe donnerait un écran
+        # « actif » qui ne peut rien faire. On le refuse ICI et non dans le
+        # modèle : le modèle ne voit pas la case « effacer », donc il ne
+        # peut pas juger de l'état dans lequel l'enregistrement va finir.
+        if donnees.get('est_active'):
+            restera = (donnees.get('mot_de_passe')
+                       or (self.instance.mot_de_passe_enregistre
+                           and not donnees.get('effacer_le_mot_de_passe')))
+            if not restera:
+                self.add_error(
+                    'mot_de_passe',
+                    'La liaison ne peut pas être active sans mot de passe : '
+                    'aucune session ne pourrait s’ouvrir.')
+        return donnees
+
+    def save(self, commit=True):
+        connexion = super().save(commit=False)
+        if self.cleaned_data.get('effacer_le_mot_de_passe'):
+            connexion.mot_de_passe = ''
+        elif self.cleaned_data.get('mot_de_passe'):
+            connexion.mot_de_passe = self.cleaned_data['mot_de_passe']
+        # Sinon : ON NE TOUCHE À RIEN. C'est tout l'objet de ce formulaire.
+        if commit:
+            connexion.save()
+        return connexion
