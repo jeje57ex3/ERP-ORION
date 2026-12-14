@@ -1,5 +1,5 @@
 APP_NAME = "Orion ERP Desktop"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 DEFAULT_ERP_URL = "https://login.elysiums.fr"
 

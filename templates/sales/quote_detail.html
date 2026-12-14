@@ -163,6 +163,12 @@
         <div class="info-item"><label>{% trans "Livraison prévue" %}</label><div class="value {% if not quote.delivery_date %}empty{% endif %}">{{ quote.delivery_date|date:"d/m/Y"|default:"—" }}</div></div>
         <div class="info-item"><label>{% trans "Délai paiement" %}</label><div class="value">{{ quote.payment_terms }} {% trans "jours" %}</div></div>
         <div class="info-item"><label>{% trans "Commercial" %}</label><div class="value {% if not quote.salesperson %}empty{% endif %}">{{ quote.salesperson.get_full_name|default:"—" }}</div></div>
+        {% comment %} Le chantier. Affiche ici parce que ces valeurs partent sur le
+           PDF : les relire sur la fiche est le seul moyen de verifier ce qui a ete
+           imprime sans rouvrir le document. {% endcomment %}
+        <div class="info-item"><label>{% trans "Type de chantier" %}</label><div class="value {% if not quote.type_de_chantier %}empty{% endif %}">{{ quote.get_type_de_chantier_display|default:"—" }}</div></div>
+        <div class="info-item"><label>{% trans "Lieu du chantier" %}</label><div class="value {% if not quote.lieu_du_chantier %}empty{% endif %}">{{ quote.lieu_du_chantier|default:"—" }}</div></div>
+        <div class="info-item"><label>{% trans "Délais" %}</label><div class="value {% if not quote.delais %}empty{% endif %}">{{ quote.delais|default:"—" }}</div></div>
       </div>
     </div>
   </div>

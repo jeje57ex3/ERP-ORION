@@ -34,6 +34,61 @@ PHOTOS_MAX = 10
 TAILLE_MAX_OCTETS = 12 * 1024 * 1024  # 12 Mo par photo
 TYPES_ACCEPTES = ('image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif')
 
+# Le corps multipart porte, en plus des photos, les frontieres, les en-tetes
+# de chaque partie et les champs du formulaire. On retranche cette marge du
+# plafond avant d'annoncer un budget, pour ne pas promettre les derniers
+# octets que la requete ne pourra pas porter.
+MARGE_MULTIPART = 64 * 1024
+
+
+def budget_d_un_envoi():
+    """Ce qu'UNE requete peut porter. 0 : aucune limite.
+
+    LA LIMITE QUI COMPTE N'EST PAS CELLE PAR PHOTO
+
+    `apps/core/upload_guard.py` refuse toute requete dont le corps depasse
+    `ORION_TAILLE_MAX_TELEVERSEMENT` (20 Mo par defaut), et il la refuse
+    AVANT que cette vue soit appelee -- sans lire un octet, c'est tout
+    l'interet du gestionnaire. La page, elle, annoncait « 10 au maximum,
+    12 Mo chacune », soit 120 Mo : trois photos de 8 Mo mouraient donc en
+    HTTP 400, page d'erreur brute de Django, sans qu'aucune explication
+    n'atteigne le telephone. Mesure : 2x8 Mo passent, 3x8 Mo -> 400, zero
+    photo enregistree.
+
+    On expose donc le budget pour que la page le respecte en decoupant ses
+    envois, plutot que de le decouvrir en se heurtant au mur.
+    """
+    from apps.core.upload_guard import plafond_configure
+    plafond = plafond_configure()
+    if not plafond:
+        return 0
+    # `max(1, ...)` et non `max(0, ...)` : un plafond plus petit que la marge
+    # rendrait 0, c'est-a-dire « aucun plafond » -- l'exact contraire. La page
+    # annoncerait alors 12 Mo par photo sous un plafond de 32 Ko.
+    return max(1, plafond - MARGE_MULTIPART)
+
+
+def taille_max_photo():
+    """Le plafond d'UNE photo, jamais superieur a ce qu'une requete porte.
+
+    Au-dessus du budget d'un envoi, la photo serait refusee par le
+    gestionnaire de televersement -- en 400 muet -- alors que cette vue
+    sait, elle, dire pourquoi.
+    """
+    budget = budget_d_un_envoi()
+    if not budget:
+        return TAILLE_MAX_OCTETS
+    return min(TAILLE_MAX_OCTETS, budget)
+
+
+def _entier(valeur):
+    """Un entier positif, ou 0. Une valeur forgee ne doit pas faire un 500."""
+    try:
+        nombre = int(valeur)
+    except (TypeError, ValueError):
+        return 0
+    return nombre if nombre > 0 else 0
+
 
 def _entreprise(request):
     return getattr(request, 'current_company', None)
@@ -106,9 +161,12 @@ def _nom_par_defaut():
 
 def _verifier_photo(fichier):
     """Refus explicite plutôt qu'échec obscur à l'enregistrement."""
-    if fichier.size > TAILLE_MAX_OCTETS:
+    plafond = taille_max_photo()
+    if fichier.size > plafond:
         mo = fichier.size / (1024 * 1024)
-        return f'{fichier.name} fait {mo:.1f} Mo, au-delà de la limite de 12 Mo.'
+        limite = plafond / (1024 * 1024)
+        return (f'{fichier.name} fait {mo:.1f} Mo, au-delà de la limite de '
+                f'{limite:.0f} Mo.')
     # Le type déclaré par le navigateur ne prouve rien, mais il écarte les
     # envois manifestement hors sujet avant d'écrire sur le disque.
     if fichier.content_type and fichier.content_type not in TYPES_ACCEPTES:
@@ -139,6 +197,10 @@ def photo(request):
             'form': PhotoMobileForm(chantiers=chantiers),
             'entreprise': entreprise,
             'photos_max': PHOTOS_MAX,
+            # En octets, pour que la page decoupe ses envois selon le budget
+            # reel du serveur au lieu d'annoncer un chiffre invente.
+            'taille_max_photo': taille_max_photo(),
+            'budget_envoi': budget_d_un_envoi(),
             'page_title': 'Prendre une photo',
             'rubrique': 'photo',
         })
@@ -182,8 +244,14 @@ def photo(request):
         erreurs.extend(m for m in (_verifier_photo(f) for f in fichiers) if m)
 
     if not erreurs:
+        # Le lot peut arriver en plusieurs requetes, decoupees par la page
+        # pour tenir dans le budget. Sans ces deux reperes, chaque requete
+        # renumeroterait a partir de 1 et les dix photos d'une serie
+        # s'appelleraient toutes « (1/2) » ou « (2/2) ».
         enregistrees = _enregistrer(
-            request, form.cleaned_data, fichiers, entreprise)
+            request, form.cleaned_data, fichiers, entreprise,
+            debut=_entier(request.POST.get('lot_debut')),
+            total_du_lot=_entier(request.POST.get('lot_total')))
         # Zero enregistrement n'est pas un succes. _enregistrer a deja
         # pose l'erreur ; annoncer « 0 photo enregistree » par-dessus,
         # puis rediriger, faisait croire a une reussite et masquait la
@@ -234,12 +302,15 @@ def photo(request):
         'form': form,
         'entreprise': entreprise,
         'photos_max': PHOTOS_MAX,
+        'taille_max_photo': taille_max_photo(),
+        'budget_envoi': budget_d_un_envoi(),
         'page_title': 'Prendre une photo',
         'rubrique': 'photo',
     })
 
 
-def _enregistrer(request, donnees, fichiers, entreprise):
+def _enregistrer(request, donnees, fichiers, entreprise,
+                 debut=0, total_du_lot=0):
     """Range les photos dans les pièces jointes existantes de l'ERP.
 
     Deux destinations, selon qu'un chantier est désigné. Dans les deux cas le
@@ -263,8 +334,15 @@ def _enregistrer(request, donnees, fichiers, entreprise):
             messages.error(request, 'Chantier inconnu pour cette entreprise.')
             return 0
 
-    for index, fichier in enumerate(fichiers, start=1):
-        nom = libelle if len(fichiers) == 1 else f'{libelle} ({index}/{len(fichiers)})'
+    # Sans reperes transmis, la requete EST le lot : on retrouve exactement
+    # le comportement d'avant le decoupage.
+    # PAS `total` : ce nom porte deja le compteur de photos enregistrees,
+    # juste au-dessus. Le reutiliser ici numerotait « (1/3) (2/4) (3/5) »,
+    # le denominateur suivant le compteur au lieu de la taille du lot.
+    taille_du_lot = total_du_lot or len(fichiers)
+    for index, fichier in enumerate(fichiers, start=(debut or 1)):
+        nom = (libelle if taille_du_lot == 1
+               else f'{libelle} ({index}/{taille_du_lot})')
 
         if chantier is not None:
             from apps.btp.models import ProjectDocument

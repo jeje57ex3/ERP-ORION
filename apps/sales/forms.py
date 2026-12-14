@@ -20,6 +20,7 @@ class QuoteForm(forms.ModelForm):
     class Meta:
         model = Quote
         fields = ['customer', 'subject', 'issue_date', 'validity_date', 'delivery_date',
+                  'type_de_chantier', 'lieu_du_chantier', 'delais',
                   'payment_terms', 'discount_rate',
                   'cout_materiels', 'cout_fournitures', 'cout_main_oeuvre',
                   'taches_principales',
@@ -30,6 +31,13 @@ class QuoteForm(forms.ModelForm):
             'issue_date': DateISO(attrs={'class': 'form-control', 'type': 'date'}),
             'validity_date': DateISO(attrs={'class': 'form-control', 'type': 'date'}),
             'delivery_date': DateISO(attrs={'class': 'form-control', 'type': 'date'}),
+            'type_de_chantier': forms.Select(attrs={'class': 'form-select'}),
+            'lieu_du_chantier': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': '12 rue des Lilas, 57000 Metz'}),
+            'delais': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': '3 semaines a compter de la commande'}),
             'payment_terms': forms.NumberInput(attrs={'class': 'form-control'}),
             'discount_rate': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'cout_materiels': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0'}),

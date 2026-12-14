@@ -73,12 +73,54 @@
     return morceaux.pop().split(';').shift();
   }
 
+  /* Découpe une liste de photos en groupes qui tiennent chacun dans le
+     budget d'UNE requête.
+
+     POURQUOI CE DÉCOUPAGE EXISTE
+
+     Le serveur refuse toute requête dont le corps dépasse son plafond de
+     téléversement (20 Mo par défaut), et il la refuse AVANT d'avoir lu un
+     octet : la réponse est un HTTP 400 brut, sans message. Trois photos de
+     8 Mo — un lot banal — mouraient donc là, et la file les retirait
+     ensuite comme « refusées par le serveur », sans rien pouvoir dire de
+     plus. On compte donc ici, où les tailles sont connues, plutôt que de
+     découvrir le mur en s'y heurtant.
+
+     Budget 0 signifie « aucun plafond » : un seul groupe. */
+  function grouper(fichiers, budget) {
+    var groupes = [];
+    var courant = [];
+    var poids = 0;
+    for (var i = 0; i < fichiers.length; i += 1) {
+      var taille = fichiers[i].size || 0;
+      // Une photo seule plus lourde que le budget forme quand même son
+      // groupe : c'est au serveur de la refuser avec un motif lisible,
+      // pas à la file de la perdre en silence.
+      if (courant.length && budget && (poids + taille) > budget) {
+        groupes.push(courant);
+        courant = [];
+        poids = 0;
+      }
+      courant.push(fichiers[i]);
+      poids += taille;
+    }
+    if (courant.length) { groupes.push(courant); }
+    return groupes;
+  }
+
   var File = {
+    grouper: grouper,
+
     /* Met un envoi de côté. `champs` est un objet de valeurs de formulaire,
        `fichiers` une liste de File. */
-    deposer: function (champs, fichiers) {
+    deposer: function (champs, fichiers, cle) {
       var envoi = {
-        cle: cleNouvelle(),
+        // Clé imposée quand l'envoi vient d'une tentative directe
+        // interrompue : le serveur l'a peut-être DÉJÀ enregistré, et c'est
+        // elle seule qui lui permet de reconnaître le doublon. En générer
+        // une neuve recréerait exactement les photos en double que cette
+        // file existe pour éviter.
+        cle: cle || cleNouvelle(),
         champs: champs,
         fichiers: [],
         depose_le: new Date().toISOString(),
@@ -95,6 +137,43 @@
       return transaction('readwrite', function (magasin) {
         return magasin.put(envoi);
       }).then(function () { return envoi; });
+    },
+
+    /* Met de côté un lot, découpé en envois qui tiennent chacun dans le
+       budget.
+
+       `options` existe pour LE RESTE D'UN ENVOI INTERROMPU. Quand le réseau
+       tombe au milieu d'une série, seules les photos qui n'ont pas eu de
+       réponse repartent dans la file — mais elles gardent leur place dans le
+       lot d'origine (`debut`, `total`), sans quoi elles seraient renumérotées
+       « (1/2) » alors qu'elles sont la cinquième et la sixième de sept. Et
+       elles gardent la clé de la tentative directe (`prefixe`) : le serveur a
+       peut-être enregistré le groupe avant de perdre sa réponse, et c'est
+       cette clé seule qui lui permet de ne pas le refaire.
+
+         - prefixe : la clé de la soumission en cours, ou rien
+         - debut   : la place de la première photo dans le lot (défaut 1)
+         - total   : la taille du lot d'origine (défaut : ce qu'on dépose) */
+    deposerLots: function (champs, fichiers, budget, options) {
+      var reglages = options || {};
+      var groupes = grouper(fichiers, budget);
+      var total = reglages.total || fichiers.length;
+      var rang = reglages.debut || 1;
+      return groupes.reduce(function (chaine, groupe) {
+        var debut = rang;
+        rang += groupe.length;
+        return chaine.then(function () {
+          var propres = {};
+          Object.keys(champs || {}).forEach(function (nom) {
+            propres[nom] = champs[nom];
+          });
+          propres.lot_debut = String(debut);
+          propres.lot_total = String(total);
+          return File.deposer(
+            propres, groupe,
+            reglages.prefixe ? reglages.prefixe + '-' + debut : null);
+        });
+      }, Promise.resolve()).then(function () { return groupes.length; });
     },
 
     lister: function () {

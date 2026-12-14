@@ -22,6 +22,24 @@
             <div class="col-md-4"><label class="form-label">{% trans "Date" %}</label>{{ form.issue_date }}</div>
             <div class="col-md-4"><label class="form-label">{% trans "Date de validité" %}</label>{{ form.validity_date }}</div>
             <div class="col-md-4"><label class="form-label">{% trans "Livraison prévue" %}</label>{{ form.delivery_date }}</div>
+            {% comment %} Les trois cadres du chantier. Ils ne sont utiles que si le
+               modele de devis porte les cadres correspondants : sans cadre place, la
+               valeur est saisie mais n'apparait nulle part sur le PDF. {% endcomment %}
+            <div class="col-md-4">
+              <label class="form-label">{% trans "Type de chantier" %}</label>
+              {{ form.type_de_chantier }}
+              {% if form.type_de_chantier.errors %}<div class="invalid-feedback d-block">{{ form.type_de_chantier.errors }}</div>{% endif %}
+            </div>
+            <div class="col-md-8">
+              <label class="form-label">{% trans "Lieu du chantier" %}</label>
+              {{ form.lieu_du_chantier }}
+              <div class="form-text">{% trans "Quand il diffère de l’adresse du client." %}</div>
+            </div>
+            <div class="col-12">
+              <label class="form-label">{% trans "Délais" %}</label>
+              {{ form.delais }}
+              <div class="form-text">{% trans "Tel qu’il doit apparaître sur le devis." %}</div>
+            </div>
           </div>
         </div>
       </div>

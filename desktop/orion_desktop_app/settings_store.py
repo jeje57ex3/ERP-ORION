@@ -13,6 +13,12 @@ DEFAULT_SETTINGS = {
     "window_width": 1400,
     "window_height": 900,
     "start_maximized": True,
+    # Les onglets de la derniere session. Enregistres a la fermeture, relus
+    # au demarrage -- et REVALIDES contre les domaines autorises avant d'etre
+    # ouverts : un fichier de reglages modifie a la main ne doit pas faire
+    # charger n'importe quelle adresse dans l'application.
+    "restore_tabs": True,
+    "open_tabs": [],
 }
 
 
