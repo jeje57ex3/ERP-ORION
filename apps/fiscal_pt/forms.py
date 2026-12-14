@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.core.form_widgets import DateISO
 
-from . import isencao, it4billing, tipos
+from . import isencao, it4billing, saft_import, tipos
 from .models import (ConnexionIT4Billing, ParametresFiscauxPT,
                      SerieFiscale)
 
@@ -446,3 +446,38 @@ class ConnexionIT4BillingForm(forms.ModelForm):
         if commit:
             connexion.save()
         return connexion
+
+
+class ImportSAFTForm(forms.Form):
+    """Le dépôt d'un fichier SAF-T produit par un autre logiciel.
+
+    LA TAILLE EST CONTRÔLÉE ICI *ET* DANS LE LECTEUR, et ce n'est pas un
+    doublon : ce formulaire protège l'écran, le lecteur protège toute
+    autre entrée qui viendrait l'appeler. Une garde posée à un seul
+    endroit n'est une garde que pour les appelants qu'on connaît
+    aujourd'hui.
+    """
+
+    fichier = forms.FileField(
+        label='Fichier SAF-T (XML)',
+        widget=forms.ClearableFileInput(attrs={'class': 'form-control',
+                                               'accept': '.xml,text/xml'}),
+        help_text='L’export SAF-T de votre logiciel de facturation. Le même '
+                  'fichier peut être redéposé sans risque : seuls les '
+                  'documents encore inconnus sont ajoutés.')
+
+    def clean_fichier(self):
+        depose = self.cleaned_data['fichier']
+        if depose.size > saft_import.LIMITE_OCTETS:
+            raise forms.ValidationError(
+                f'Le fichier pèse {depose.size // (1024 * 1024)} Mo, au-delà '
+                f'de {saft_import.LIMITE_OCTETS // (1024 * 1024)} Mo.')
+        if not depose.name.lower().endswith('.xml'):
+            # On AVERTIT sur l'extension sans s'y fier : c'est le contenu
+            # qui tranche, juste apres. Mais un fichier manifestement autre
+            # merite un refus lisible plutot qu'une erreur d'analyse XML.
+            raise forms.ValidationError(
+                f'« {depose.name} » n’est pas un fichier XML. Un SAF-T est '
+                'un fichier XML, parfois livré dans une archive qu’il faut '
+                'ouvrir d’abord.')
+        return depose

@@ -35,6 +35,14 @@ urlpatterns = [
     path('it4billing/tester/', views.tester_it4billing,
          name='it4billing_tester'),
 
+    # L'IMPORT D'UN SAF-T PRODUIT AILLEURS. A ne pas confondre avec
+    # « export_saft » ci-dessous : celui-la compose le fichier qu'Orion
+    # remet a l'AT, celui-ci lit le fichier d'un AUTRE logiciel. Les deux
+    # ne touchent pas aux memes tables, et c'est tout l'enjeu.
+    path('saft/import/', views.import_saft, name='import_saft'),
+    path('saft/importes/<int:pk>/', views.document_importe_detail,
+         name='document_importe'),
+
     path('verification/', views.verifier_les_chaines, name='verification'),
     path('saft/', views.export_saft, name='export_saft'),
 
