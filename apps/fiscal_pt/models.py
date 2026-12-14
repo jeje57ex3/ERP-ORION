@@ -29,6 +29,7 @@ TROIS GARANTIES, ET ELLES SONT STRUCTURELLES
 import re
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
@@ -2122,3 +2123,130 @@ class ConnexionIT4Billing(models.Model):
             return it4billing.adresse_de_connexion(self)
         except it4billing.ErreurIT4Billing:
             return ''
+
+
+# ── Les documents importés d'un autre logiciel ───────────────────────────────
+
+class ImportSAFT(models.Model):
+    """La trace d'un fichier déposé, et ce qu'il a produit.
+
+    POURQUOI CETTE TABLE EXISTE ALORS QUE LES DOCUMENTS SUFFIRAIENT
+
+    L'import est IDEMPOTENT : redéposer le même fichier ne crée rien de
+    plus. Sans journal, on ne verrait donc aucune différence entre « ce
+    fichier a déjà été importé » et « ce fichier n'apporte rien » — et le
+    second cas, lui, mérite qu'on aille regarder.
+
+    Elle garde aussi les anomalies : les lignes du fichier qu'on a
+    choisi d'écarter en continuant. Ne pas les conserver reviendrait à
+    annoncer « 42 documents importés » sans dire que 3 ont été laissés.
+    """
+
+    company = models.ForeignKey('core.Company', on_delete=models.CASCADE,
+                                related_name='imports_saft',
+                                verbose_name='Entreprise')
+    nom_du_fichier = models.CharField('Fichier', max_length=255)
+    nif_du_fichier = models.CharField('NIF déclaré', max_length=20, blank=True)
+    logiciel = models.CharField('Logiciel d’origine', max_length=120,
+                                blank=True)
+    periode_debut = models.DateField('Début de période', null=True, blank=True)
+    periode_fin = models.DateField('Fin de période', null=True, blank=True)
+    documents_crees = models.PositiveIntegerField('Documents créés',
+                                                  default=0)
+    documents_deja_connus = models.PositiveIntegerField('Déjà connus',
+                                                        default=0)
+    anomalies = models.JSONField('Anomalies', default=list, blank=True)
+    importe_le = models.DateTimeField(auto_now_add=True)
+    importe_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name='imports_saft')
+
+    class Meta:
+        verbose_name = 'Import SAF-T'
+        verbose_name_plural = 'Imports SAF-T'
+        ordering = ['-importe_le']
+
+    def __str__(self):
+        return f'{self.nom_du_fichier} — {self.importe_le:%d/%m/%Y}'
+
+
+class DocumentImporte(models.Model):
+    """Un document émis par un AUTRE logiciel, ramené dans Orion.
+
+    IL N'EST PAS UN `DocumentFiscal`, ET C'EST LE POINT CENTRAL.
+
+    `DocumentFiscal` porte ce qu'Orion ÉMET : il signe, il chaîne, il
+    numérote sous verrou, il refuse toute modification, et
+    `export.rassembler` le relit pour composer le SAF-T qu'Orion remet à
+    l'AT. Verser ici des documents venus d'IT4Billing aurait deux
+    conséquences, graves toutes les deux :
+
+      - Orion redéclarerait à l'AT des documents qu'il n'a pas émis et
+        qu'IT4Billing a déjà déclarés ;
+      - la chaîne de signatures serait rompue, ces documents portant la
+        signature d'une autre clé.
+
+    Cette table-ci n'est lue par AUCUNE des deux chaînes. Elle sert à
+    savoir ce qui a été facturé, le rattacher aux chantiers et alimenter
+    la comptabilité. Un test produit un export après un import et vérifie
+    que le fichier n'en porte pas trace.
+
+    L'UNICITÉ PORTE SUR LE NUMÉRO, et c'est ce qui rend l'import
+    idempotent : les périodes d'un SAF-T se chevauchent souvent — on
+    exporte « depuis le début de l'année » — et sans cette clé, chaque
+    dépôt redoublerait tout ce que le précédent portait déjà.
+    """
+
+    company = models.ForeignKey('core.Company', on_delete=models.CASCADE,
+                                related_name='documents_importes',
+                                verbose_name='Entreprise')
+    import_saft = models.ForeignKey(ImportSAFT, on_delete=models.SET_NULL,
+                                    null=True, blank=True,
+                                    related_name='documents',
+                                    verbose_name='Import d’origine')
+    numero = models.CharField('Numéro', max_length=60)
+    type_document = models.CharField('Type', max_length=10, blank=True)
+    date_document = models.DateField('Date', null=True, blank=True)
+    etat = models.CharField(
+        'État', max_length=1, default='N',
+        help_text='« N » normal, « A » annulé, « F » facturé. Un document '
+                  'annulé reste en base — il prouve qu’aucun numéro ne '
+                  'manque dans la série — mais son montant ne compte pas.')
+    atcud = models.CharField('ATCUD', max_length=70, blank=True)
+    empreinte = models.CharField('Signature', max_length=200, blank=True)
+
+    client_identifiant = models.CharField('Code client', max_length=60,
+                                          blank=True)
+    client_nom = models.CharField('Client', max_length=200, blank=True)
+    client_nif = models.CharField('NIF du client', max_length=20, blank=True)
+
+    total_base = models.DecimalField('Base', max_digits=14, decimal_places=2,
+                                     default=0)
+    total_tva = models.DecimalField('TVA', max_digits=14, decimal_places=2,
+                                    default=0)
+    total_ttc = models.DecimalField('Total TTC', max_digits=14,
+                                    decimal_places=2, default=0)
+    lignes = models.JSONField('Lignes', default=list, blank=True)
+
+    cree_le = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Document importé'
+        verbose_name_plural = 'Documents importés'
+        ordering = ['-date_document', '-numero']
+        constraints = [
+            models.UniqueConstraint(fields=['company', 'numero'],
+                                    name='document_importe_unique'),
+        ]
+        indexes = [
+            models.Index(fields=['company', 'date_document']),
+            models.Index(fields=['company', 'client_nif']),
+        ]
+
+    def __str__(self):
+        return self.numero
+
+    @property
+    def compte_dans_le_chiffre_d_affaires(self):
+        from . import saft_import
+        return saft_import.compte_dans_les_totaux(self.etat)

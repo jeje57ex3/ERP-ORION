@@ -1,6 +1,19 @@
 {% load static i18n %}
 <!DOCTYPE html>
-<html lang="fr" data-theme="{{ theme.mode|default:'dark' }}">
+{% comment %}
+  « lang » PORTE LA LANGUE RESOLUE, PAS « fr » EN DUR.
+
+  L'attribut etait fige a « fr » alors que ce site sert cinq langues :
+  la page annoncait du francais en affichant du portugais. Un lecteur
+  d'ecran prononce alors le portugais avec la phonetique francaise, et
+  les outils de traduction du navigateur se trompent de langue source.
+
+  « LANGUAGE_CODE » est la langue que le middleware a ACTIVEE --
+  c'est-a-dire celle que le gabarit vient de rendre. « site.language »
+  ne conviendrait pas : c'est un champ du site, que le bouton de
+  traduction ne change pas.
+{% endcomment %}
+<html lang="{{ LANGUAGE_CODE|default:'fr' }}" data-theme="{{ theme.mode|default:'dark' }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

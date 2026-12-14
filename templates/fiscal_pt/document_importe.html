@@ -1,0 +1,112 @@
+{% extends "erp_base.html" %}
+{% load static %}
+{% block title %}{{ document.numero }}{% endblock %}
+{% block extra_css %}<link href="{% static 'css/orion-ui.css' %}" rel="stylesheet">{% endblock %}
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'fiscal_pt:index' %}">Conformité Portugal</a></li>
+<li class="breadcrumb-item"><a href="{% url 'fiscal_pt:import_saft' %}">Import SAF-T</a></li>
+<li class="breadcrumb-item active">{{ document.numero }}</li>
+{% endblock %}
+
+{% block content %}
+
+<div class="alert alert-secondary">
+  <i class="bi bi-lock me-1"></i>
+  Document émis par un <strong>autre logiciel</strong>, en lecture seule. Il n’y a pas
+  d’écran pour le modifier : il a déjà été déclaré à l’AT par le logiciel qui l’a émis, et
+  le corriger ici ne corrigerait rien là-bas — cela ne ferait que faire diverger les deux.
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="orion-card">
+      <div class="orion-card-header">
+        <h6 class="erp-card-title"><i class="bi bi-file-earmark-text me-2"></i>{{ document.numero }}</h6>
+      </div>
+      <div class="p-0">
+        <table class="table table-sm mb-0">
+          <tbody>
+            <tr><th style="width:45%">Type</th><td>{{ document.type_document|default:"—" }}</td></tr>
+            <tr><th>Date</th><td>{{ document.date_document|date:"d/m/Y"|default:"—" }}</td></tr>
+            <tr>
+              <th>État</th>
+              <td>
+                {{ document.etat }}
+                {% if document.compte_dans_le_chiffre_d_affaires %}
+                <span class="badge bg-success-subtle text-success">compté</span>
+                {% else %}
+                <span class="badge bg-secondary-subtle text-secondary">hors montants</span>
+                {% endif %}
+              </td>
+            </tr>
+            <tr><th>Client</th><td>{{ document.client_nom|default:"—" }}</td></tr>
+            <tr><th>NIF du client</th><td>{{ document.client_nif|default:"—" }}</td></tr>
+            <tr><th>ATCUD</th><td><code class="small">{{ document.atcud|default:"—" }}</code></td></tr>
+            <tr>
+              <th>Signature</th>
+              <td class="text-break"><code class="small">{{ document.empreinte|default:"—" }}</code></td>
+            </tr>
+            <tr>
+              <th>Importé depuis</th>
+              <td class="small">
+                {% if document.import_saft %}{{ document.import_saft.nom_du_fichier }}
+                <div class="text-muted">{{ document.import_saft.importe_le|date:"d/m/Y H:i" }}</div>
+                {% else %}—{% endif %}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="p-3 border-top">
+        <table class="table table-sm mb-0">
+          <tbody>
+            <tr><th>Base</th><td class="text-end">{{ document.total_base }}</td></tr>
+            <tr><th>TVA</th><td class="text-end">{{ document.total_tva }}</td></tr>
+            <tr><th>Total TTC</th><td class="text-end"><strong>{{ document.total_ttc }}</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="orion-card">
+      <div class="orion-card-header">
+        <h6 class="erp-card-title"><i class="bi bi-list-ul me-2"></i>Lignes</h6>
+      </div>
+      <div class="p-0">
+        {% if document.lignes %}
+        <table class="table table-sm mb-0">
+          <thead>
+            <tr><th>#</th><th>Description</th><th class="text-end">Qté</th>
+                <th class="text-end">P.U.</th><th>TVA</th><th class="text-end">Montant</th></tr>
+          </thead>
+          <tbody>
+            {% for ligne in document.lignes %}
+            <tr>
+              <td class="small text-muted">{{ ligne.numero }}</td>
+              <td class="small">
+                {{ ligne.description|default:ligne.code_produit }}
+                {% if ligne.motif_exoneration %}
+                <div class="text-muted">{{ ligne.motif_exoneration }}</div>
+                {% endif %}
+              </td>
+              <td class="text-end small">{{ ligne.quantite }}</td>
+              <td class="text-end small">{{ ligne.prix_unitaire }}</td>
+              <td class="small">{{ ligne.code_taux }} {{ ligne.pourcentage_taux }}</td>
+              <td class="text-end small">{{ ligne.montant }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="p-3 text-muted">
+          Aucune ligne. Les reçus (table 4.4 du SAF-T) n’en portent pas de détaillées :
+          ils renvoient aux factures qu’ils règlent.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

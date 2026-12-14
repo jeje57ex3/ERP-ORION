@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django import forms
+from django.urls import reverse
 
 from .models import (
     BTPPhase,
@@ -321,27 +322,51 @@ class MaterialForm(forms.ModelForm):
         return reference
 
 
-class SelectArticleCatalogue(forms.Select):
-    """Une liste d'articles qui PORTE les valeurs de chaque article.
+def donnees_de_l_article(article):
+    """Ce qu'un article laisse voir dans l'écran de saisie — et rien de plus.
 
-    POURQUOI LES DONNÉES VOYAGENT AVEC LA PAGE
-
-    Le remplissage automatique pourrait interroger le serveur à chaque
-    choix. Mais ces valeurs sont déjà connues au moment où la page est
-    construite : les redemander ajouterait un aller-retour, donc une
-    latence et un cas d'échec (réseau coupé, session expirée) pour une
-    information qu'on avait déjà sous la main.
-
-    Elles sont donc posées en attributs « data- » sur chaque option. Aucune
-    requête, et le formulaire se remplit instantanément.
+    UNE SEULE DÉFINITION POUR DEUX CHEMINS. Ces valeurs partent soit en
+    attributs « data- » sur une option déjà rendue, soit en JSON vers la
+    barre de recherche. Les écrire deux fois, ce serait accepter qu'un
+    jour l'un des deux laisse passer ce que l'autre retient.
 
     CE QUI N'EST PAS EXPOSÉ
 
-    Le prix de VENTE et la marge restent côté serveur. Seul le prix
-    d'ACHAT part dans la page, parce que c'est lui que le chantier coûte et
-    que la saisie demande. Exposer la marge dans le HTML d'un écran
-    accessible à tout salarié serait un choix, pas un oubli — et ce n'est
-    pas celui qu'on fait.
+    Le prix de VENTE et la marge n'y figurent pas. Seul le prix d'ACHAT
+    part dans la page, parce que c'est lui que le chantier coûte et que la
+    saisie demande. Exposer la marge dans le HTML d'un écran accessible à
+    tout salarié serait un choix, pas un oubli — et ce n'est pas celui
+    qu'on fait.
+    """
+    return {
+        'id': article.pk,
+        'libelle': str(article),
+        'designation': article.name or '',
+        'reference': article.reference or '',
+        'unite': article.unit or 'u',
+        'prix': str(article.purchase_price or 0),
+        'tva': str(article.vat_rate or 0),
+        'fournisseur': str(article.supplier_id or ''),
+    }
+
+
+class SelectArticleCatalogue(forms.Select):
+    """Une liste d'articles qui PORTE les valeurs des articles qu'elle rend.
+
+    POURQUOI LES DONNÉES VOYAGENT AVEC L'OPTION
+
+    Choisir un article remplit la désignation, l'unité, le prix d'achat et
+    la TVA. Ces valeurs sont posées en attributs « data- » sur l'option :
+    le formulaire se remplit alors sans aller-retour.
+
+    CE QU'ELLE NE REND PAS
+
+    Elle ne reçoit que les articles que la page doit porter à son
+    ouverture — c'est-à-dire celui déjà choisi, et lui seul. Rendre le
+    catalogue entier coûtait 2,4 s de serveur et 1,9 Mo de HTML à 8 000
+    articles, mesurés ; les suivants arrivent par la recherche, au fur et
+    à mesure. La VALIDATION, elle, reste adossée au catalogue complet :
+    voir `ProjectSupplyForm.__init__`.
     """
 
     def __init__(self, *args, articles=None, **kwargs):
@@ -367,19 +392,14 @@ class SelectArticleCatalogue(forms.Select):
 
         article = self._carte().get(str(value))
         if article is not None:
+            valeurs = donnees_de_l_article(article)
             option['attrs'].update({
-                'data-designation': article.name or '',
-                'data-reference': article.reference or '',
-                'data-unite': article.unit or 'u',
-                'data-prix': str(article.purchase_price or 0),
-                'data-tva': str(article.vat_rate or 0),
-                'data-fournisseur': str(article.supplier_id or ''),
-                # Sert au filtre de la barre de recherche : on y concatene
-                # tout ce sur quoi il est naturel de chercher.
-                'data-recherche': ' '.join(filter(None, (
-                    article.name, article.reference, article.category,
-                    getattr(article.supplier, 'name', ''),
-                ))).lower(),
+                'data-designation': valeurs['designation'],
+                'data-reference': valeurs['reference'],
+                'data-unite': valeurs['unite'],
+                'data-prix': valeurs['prix'],
+                'data-tva': valeurs['tva'],
+                'data-fournisseur': valeurs['fournisseur'],
             })
         return option
 
@@ -418,24 +438,43 @@ class ProjectSupplyForm(forms.ModelForm):
         from apps.purchases.models import Supplier
         articles = (Material.objects
                     .filter(company=company, is_active=True)
-                    .select_related('supplier')
-                    .order_by('name'))
+                    .select_related('supplier'))
+        # CE QUI EST ACCEPTE N'EST PLUS CE QUI EST RENDU.
+        #
+        # Cette queryset reste ENTIERE : c'est elle qui valide l'article
+        # recu et le borne a la societe. Un identifiant forge atteint
+        # toujours le meme mur. Seules les options ECRITES dans la page
+        # sont reduites -- parce que les ecrire toutes coutait, mesure :
+        #
+        #     10 articles ->   26 ms et  37 Ko ... 8 000 ->  2,4 s et 1,9 Mo
+        #
+        # a nombre de requetes SQL constant. Ce n'etait donc pas un N+1 :
+        # c'etait le poids de la page elle-meme. Les articles arrivent
+        # desormais par `material_search`, au fur et a mesure de la
+        # frappe.
         self.fields['material'].queryset = articles
-        # Le widget porte les valeurs de chaque article : la barre de
-        # recherche filtre dessus, et le choix remplit le formulaire sans
-        # aller-retour serveur.
+        choisi = self._article_deja_choisi(articles)
         self.fields['material'].widget = SelectArticleCatalogue(
-            attrs={'class': 'form-select', 'id': 'id_material'},
-            articles=articles,
+            attrs={'class': 'form-select', 'id': 'id_material',
+                   'data-recherche-url': reverse('btp:material_search')},
+            articles=[choisi] if choisi is not None else [],
         )
         # SANS CETTE LIGNE LA LISTE SORT VIDE. Les choix d'un
         # ModelChoiceField sont poses sur le widget au moment ou la
         # queryset lui est affectee ; remplacer le widget ensuite les
         # laisse derriere. Le champ paraissait alors n'avoir aucun article.
-        self.fields['material'].widget.choices = self.fields['material'].choices
+        #
+        # On ne lui repasse plus `self.fields['material'].choices`, qui
+        # parcourait tout le catalogue : seulement l'entree vide et
+        # l'article deja choisi.
+        choix = [('', self.fields['material'].empty_label or '---------')]
+        if choisi is not None:
+            choix.append((choisi.pk, str(choisi)))
+        self.fields['material'].widget.choices = choix
         self.fields['material'].required = False
         self.fields['material'].label = 'Article du catalogue'
         self.fields['material'].help_text = (
+            'Tapez dans la recherche ci-dessus pour retrouver un article. '
             'Laissez vide pour un achat ponctuel hors catalogue.')
         self.fields['supplier'].queryset = Supplier.objects.filter(
             company=company, is_active=True).order_by('name')
@@ -450,6 +489,28 @@ class ProjectSupplyForm(forms.ModelForm):
         _rendre_deductibles(self, ('description', 'unit', 'unit_price',
                                    'vat_rate'))
 
+    def _article_deja_choisi(self, articles):
+        """L'article que la page doit porter en option des son ouverture.
+
+        Sans lui, rouvrir un achat ou corriger un POST refuse afficherait
+        « aucun article » alors qu'un article est bien rattache -- et
+        l'enregistrement suivant l'effacerait en silence. C'est le seul
+        article que le serveur rend : les autres viennent de la recherche.
+        """
+        valeur = None
+        if self.is_bound:
+            valeur = self.data.get(self.add_prefix('material'))
+        if not valeur:
+            valeur = self.initial.get('material')
+        if not valeur:
+            valeur = getattr(self.instance, 'material_id', None)
+        if not valeur:
+            return None
+        try:
+            return articles.get(pk=valeur)
+        except (Material.DoesNotExist, ValueError, TypeError):
+            return None
+
     def clean(self):
         donnees = super().clean()
         article = donnees.get('material')
@@ -460,6 +521,20 @@ class ProjectSupplyForm(forms.ModelForm):
             # qu'on le facture.
             if not donnees.get('unit_price'):
                 donnees['unit_price'] = article.purchase_price
+            # LA TVA DE L'ARTICLE, ET NON LES 20 % DU MODELE.
+            #
+            # Elle manquait : `_completer_les_defauts` tamponnait alors
+            # 20 % sur un article a 23, en silence. Le remplissage dans la
+            # page masquait le defaut tant qu'on passait par la liste --
+            # mais un achat saisi sans JavaScript, ou dont on vide la case
+            # TVA, partait faux. Au Portugal, ou le taux normal EST 23 %,
+            # chaque fourniture du catalogue etait concernee.
+            #
+            # `is None` et non `not` : 0 % est un taux, pas une absence
+            # (exoneration). L'ecraser serait le meme defaut en sens
+            # inverse.
+            if donnees.get('vat_rate') is None:
+                donnees['vat_rate'] = article.vat_rate
             if not donnees.get('supplier'):
                 donnees['supplier'] = article.supplier
         elif not (donnees.get('description') or '').strip():

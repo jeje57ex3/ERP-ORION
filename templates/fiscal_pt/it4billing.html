@@ -169,6 +169,23 @@
     </div>
     {% endif %}
 
+    <div class="orion-card mb-3">
+      <div class="orion-card-header">
+        <h6 class="erp-card-title"><i class="bi bi-arrow-down-left-circle me-2"></i>Le retour : ramener ce qui a été émis</h6>
+      </div>
+      <div class="p-3">
+        <p class="small text-muted">
+          Cet écran-ci prépare l’<strong>aller</strong>. Le <strong>retour</strong> ne passe
+          pas par lui : IT4Billing exporte un SAF-T, et Orion le relit pour rattacher les
+          documents émis aux chantiers et à la comptabilité. C’est un fichier de déclaration,
+          donc à sens unique — on ne fait pas émettre une facture en déposant un SAF-T.
+        </p>
+        <a href="{% url 'fiscal_pt:import_saft' %}" class="orion-btn orion-btn-outline w-100">
+          <i class="bi bi-download me-1"></i>Importer un SAF-T
+        </a>
+      </div>
+    </div>
+
     <div class="orion-card">
       <div class="orion-card-header">
         <h6 class="erp-card-title"><i class="bi bi-info-circle me-2"></i>Où trouver ces réglages</h6>

@@ -20,14 +20,17 @@ from django.shortcuts import get_object_or_404, redirect, render
 # POST SEULEMENT pour l'annulation : un GET qui annulerait un document
 # fiscal partirait au survol d'un lien, à l'indexation ou au passage
 # d'un antivirus.
+from django.db.models import Sum
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import coherence, export, it4billing, qr, schema, tipos
-from .forms import (ConnexionIT4BillingForm, ParametresForm, PeriodeForm,
-                    SerieForm)
+from . import coherence, export, it4billing, qr, saft_import, schema, tipos
+from .forms import (ConnexionIT4BillingForm, ImportSAFTForm, ParametresForm,
+                    PeriodeForm, SerieForm)
 from .models import (CleDeSignature, ConnexionIT4Billing, DocumentFiscal,
-                     ParametresFiscauxPT, RecuFiscal, SerieFiscale)
+                     DocumentImporte, ImportSAFT, ParametresFiscauxPT,
+                     RecuFiscal, SerieFiscale)
+from .saft import ETATS_HORS_TOTAUX as ETATS_SANS_MONTANT
 
 
 def _company(request):
@@ -859,3 +862,78 @@ def tester_it4billing(request):
                   _contexte_it4billing(
                       connexion, ConnexionIT4BillingForm(instance=connexion),
                       etapes=etapes))
+
+
+# ── L'import d'un SAF-T produit ailleurs ─────────────────────────────────────
+
+@login_required
+def import_saft(request):
+    """Ramener dans Orion ce qu'un autre logiciel a émis.
+
+    POURQUOI IL N'Y A PAS D'APERÇU AVANT CONFIRMATION
+
+    L'import est idempotent et n'écrase jamais rien : redéposer le même
+    fichier n'ajoute que ce qui manquait. Un aperçu obligerait à garder le
+    fichier entre deux requêtes pour un gain nul, et ferait croire que le
+    geste est risqué alors qu'il ne l'est pas. Le compte rendu dit après
+    coup exactement ce qui est entré, ce qui était déjà là, et ce qui a
+    été écarté.
+    """
+    company = _company(request)
+    rapport = None
+
+    if request.method == 'POST':
+        form = ImportSAFTForm(request.POST, request.FILES)
+        if form.is_valid():
+            depose = form.cleaned_data['fichier']
+            try:
+                rapport = saft_import.importer(
+                    company, depose.read(), depose.name,
+                    utilisateur=request.user)
+            except saft_import.ErreurImport as exc:
+                # L'ERREUR EST POSÉE SUR LE CHAMP, pas en bandeau : elle
+                # parle du fichier déposé, et c'est à côté de lui qu'on la
+                # cherche.
+                form.add_error('fichier', str(exc))
+            else:
+                messages.success(
+                    request,
+                    f'{rapport.documents_crees} document(s) importé(s), '
+                    f'{rapport.documents_deja_connus} déjà connu(s).')
+    else:
+        form = ImportSAFTForm()
+
+    importes = DocumentImporte.objects.filter(company=company)
+    comptes = importes.exclude(etat__in=ETATS_SANS_MONTANT).aggregate(
+        base=Sum('total_base'), tva=Sum('total_tva'), ttc=Sum('total_ttc'))
+
+    return render(request, 'fiscal_pt/import_saft.html', {
+        'page_title': 'Import SAF-T',
+        'page_subtitle': 'Ramener dans Orion les documents emis par un '
+                         'autre logiciel',
+        'form': form,
+        'rapport': rapport,
+        'imports': ImportSAFT.objects.filter(company=company)[:10],
+        'derniers': importes.select_related('import_saft')[:25],
+        'nombre': importes.count(),
+        'nombre_annules': importes.filter(
+            etat__in=ETATS_SANS_MONTANT).count(),
+        'totaux': comptes,
+    })
+
+
+@login_required
+def document_importe_detail(request, pk):
+    """Le détail d'un document venu d'ailleurs, ses lignes comprises.
+
+    EN LECTURE SEULE, et il n'y a pas d'écran pour le modifier : un
+    document fiscal émis ne change plus, et celui-ci a été émis par un
+    autre logiciel, qui l'a déjà déclaré à l'AT. Le corriger ici ne
+    corrigerait rien là-bas — cela ne ferait que faire diverger les deux.
+    """
+    company = _company(request)
+    document = get_object_or_404(DocumentImporte, pk=pk, company=company)
+    return render(request, 'fiscal_pt/document_importe.html', {
+        'page_title': document.numero,
+        'document': document,
+    })

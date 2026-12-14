@@ -145,6 +145,9 @@ urlpatterns = [
 
     # Catalogue des materiaux et fournitures
     path('materiaux/', vm.material_list, name='material_list'),
+    # Interrogee par la barre de recherche de l'ecran des fournitures :
+    # c'est elle qui remplace le catalogue entier ecrit dans la page.
+    path('materiaux/recherche/', vm.material_search, name='material_search'),
     path('materiaux/nouveau/', vm.material_create, name='material_create'),
     path('materiaux/<int:pk>/modifier/', vm.material_edit,
          name='material_edit'),

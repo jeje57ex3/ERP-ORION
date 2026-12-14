@@ -1,5 +1,11 @@
 {% load i18n %}<!DOCTYPE html>
-<html lang="{{ site.language|default:'fr' }}">
+{% comment %}
+  « site.language » N'EST PAS LA LANGUE SERVIE : c'est un champ du site,
+  que le bouton de traduction ne change pas. Un visiteur passe au
+  portugais, la page reste annoncee dans la langue du champ. On lit donc
+  d'abord « LANGUAGE_CODE », la langue que le middleware a activee.
+{% endcomment %}
+<html lang="{{ LANGUAGE_CODE|default:site.language|default:'fr' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
