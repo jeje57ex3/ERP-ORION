@@ -251,6 +251,16 @@ def valeurs_du_devis(quote):
         # _texte_du_champ), il n'imprime pas « None ».
         'nif_client': getattr(client, 'nif', '') or '',
         'objet': quote.subject or '',
+        # Le LIBELLE et non le code : un devis imprimant « etancheite » au
+        # lieu de « Étanchéité » serait remis au client tel quel.
+        # `get_..._display` n'existe pas sur un devis d'apercu construit
+        # sans modele, d'ou le repli -- ce depot a deja casse l'impression
+        # sur ce cas-la.
+        'type_de_chantier': (
+            quote.get_type_de_chantier_display()
+            if getattr(quote, 'type_de_chantier', '') else ''),
+        'lieu_du_chantier': getattr(quote, 'lieu_du_chantier', '') or '',
+        'delais': getattr(quote, 'delais', '') or '',
         'total_ht': _format_montant(quote.total_ht),
         'total_tva': _format_montant(quote.total_tva),
         'taux_tva': _taux_tva_appliques(quote),

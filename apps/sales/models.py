@@ -35,6 +35,49 @@ class Quote(models.Model):
     payment_terms = models.PositiveIntegerField('Délai paiement (j)', default=30)
     discount_rate = models.DecimalField('Remise globale %', max_digits=5, decimal_places=2, default=0)
 
+    # ── Le chantier, pour l'imprimer sur le devis ─────────────────────────────
+    #
+    # Ces trois champs existent parce qu'un CADRE du modèle de devis les
+    # réclame : un cadre placé sur le PDF doit avoir une valeur à écrire,
+    # faute de quoi il reste vide sur chaque devis imprimé. C'est le piège
+    # déjà rencontré dans ce dépôt — du code juste que rien n'alimente.
+    #
+    # Ils vivent sur le devis et non sur le chantier : un devis est émis
+    # AVANT qu'un chantier existe. Le rattacher à `btp.BTPProject` rendrait
+    # ces cadres vides sur tout devis de prospection, c'est-à-dire sur la
+    # plupart.
+
+    TYPE_CHANTIER_CHOICES = [
+        ('', 'Non précisé'),
+        ('electricite', 'Électricité'),
+        ('etancheite', 'Étanchéité'),
+        ('domotique', 'Domotique'),
+        ('informatique', 'Informatique & Réseaux'),
+    ]
+    """Les quatre mêmes codes que ceux du chantier, RECOPIÉS ici.
+
+    Importer la liste de `btp` ferait dépendre les ventes du module BTP pour
+    quatre chaînes de caractères. Les recopier garde les deux écrans
+    cohérents — un devis « étanchéité » devient un chantier « étanchéité » —
+    sans rien modifier chez le voisin.
+    """
+
+    type_de_chantier = models.CharField(
+        'Type de chantier', max_length=20, choices=TYPE_CHANTIER_CHOICES,
+        blank=True, default='',
+        help_text='Imprimé sur le devis si le modèle porte un cadre '
+                  '« Type de chantier ».')
+
+    lieu_du_chantier = models.CharField(
+        'Lieu du chantier', max_length=300, blank=True, default='',
+        help_text='Adresse ou désignation du lieu des travaux, quand elle '
+                  'diffère de l’adresse du client.')
+
+    delais = models.CharField(
+        'Délais', max_length=300, blank=True, default='',
+        help_text='En clair, tel qu’il doit apparaître sur le devis : '
+                  '« 3 semaines à compter de la commande ».')
+
     # ── Décomposition du chiffrage ────────────────────────────────────────────
     #
     # Saisis, et non calculés : les lignes d'un devis Ventes ne portent pas
@@ -506,6 +549,9 @@ class QuoteTemplateField(models.Model):
         ('telephone_client', 'Téléphone du client'),
         ('nif_client',     'NIF du client'),
         ('objet',          'Objet du devis'),
+        ('type_de_chantier', 'Type de chantier'),
+        ('lieu_du_chantier', 'Lieu du chantier'),
+        ('delais',         'Délais'),
         ('total_ht',       'Total HT'),
         ('total_tva',      'Total TVA'),
         ('taux_tva',       'Taux de TVA appliqué (%)'),
