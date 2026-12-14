@@ -31,6 +31,37 @@ Le fichier sera généré dans :
 desktop/orion_desktop_app/dist/OrionERP-Desktop/OrionERP-Desktop.exe
 ```
 
+## Onglets
+
+Plusieurs écrans d'Orion dans la même fenêtre : consulter une fiche chantier
+sans quitter le devis en cours de saisie.
+
+| Geste | Effet |
+|---|---|
+| `Ctrl+T`, bouton `+`, double-clic sur le vide de la barre | Nouvel onglet |
+| `Ctrl+W`, croix, clic du milieu | Fermer l'onglet |
+| `Ctrl+Tab` / `Ctrl+Maj+Tab`, `Ctrl+PagePréc` / `Ctrl+PageSuiv` | Onglet précédent / suivant (en boucle) |
+| `Ctrl+1` … `Ctrl+8` | Aller à l'onglet *n* |
+| `Ctrl+9` | Dernier onglet |
+| Glisser un onglet | Le réordonner |
+| `Ctrl+clic` sur un lien | Ouvrir derrière, sans quitter la page |
+
+Trois points à connaître :
+
+- **Le dernier onglet ne se ferme pas.** Une fenêtre à onglets vide est une
+  barre d'outils au-dessus de rien, et dans un ERP où l'on saisit, un
+  `Ctrl+W` de trop ne doit pas vider l'écran. Pour quitter, fermez la
+  fenêtre.
+- **Vingt onglets au maximum.** Chaque onglet est un moteur de rendu complet
+  en mémoire. Au-delà, l'application devient plus lente que le navigateur
+  qu'elle remplace ; le refus s'affiche dans la barre d'état.
+- **Les onglets sont rouverts au démarrage.** La liste est enregistrée dans
+  `settings.json` (clé `open_tabs`) et revalidée contre les domaines
+  autorisés avant d'être ouverte. Pour couper la restauration, mettre
+  `"restore_tabs": false` dans ce fichier.
+
+Tous les onglets partagent la même session : on se connecte une fois.
+
 ## URL par défaut
 
 ```text
