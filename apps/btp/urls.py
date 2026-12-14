@@ -199,6 +199,14 @@ urlpatterns = [
          name='project_supply_edit'),
     path('fournitures/<int:pk>/supprimer/', vm.project_supply_delete,
          name='project_supply_delete'),
+    # Main-d'oeuvre : des heures et un taux, saisis a la main. Le pointage
+    # (BTPTimesheet) compte les heures mais ne porte aucun prix.
+    path('chantiers/<int:project_pk>/main-doeuvre/ajouter/',
+         vm.project_labour_create, name='project_labour_create'),
+    path('main-doeuvre/<int:pk>/modifier/', vm.project_labour_edit,
+         name='project_labour_edit'),
+    path('main-doeuvre/<int:pk>/supprimer/', vm.project_labour_delete,
+         name='project_labour_delete'),
     path('chantiers/<int:pk>/reporter-fournitures/',
          vm.project_report_supplies, name='project_report_supplies'),
 

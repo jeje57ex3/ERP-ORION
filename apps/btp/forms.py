@@ -10,6 +10,7 @@ from .models import (
     BTPQuoteLine,
     BTPTimesheet,
     Material,
+    ProjectLabour,
     ProjectSupply,
     SituationOfWorks,
     WorkLibrary,
@@ -550,6 +551,61 @@ class ProjectSupplyForm(forms.ModelForm):
                 'catalogue.')
 
         return _completer_les_defauts(donnees)
+
+
+class ProjectLabourForm(forms.ModelForm):
+    """Des heures et un taux, saisis à la main.
+
+    Deux champs obligatoires, et c'est tout ce qu'on peut exiger
+    honnêtement : les heures et le taux. Sans l'un des deux il n'y a pas de
+    coût, et en supposer un fausserait le chantier en silence -- même
+    raisonnement que pour la quantité d'une fourniture.
+    """
+
+    class Meta:
+        model = ProjectLabour
+        fields = ['description', 'work_date', 'hours', 'hourly_rate',
+                  'is_extra', 'notes']
+        widgets = {
+            'description': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': "Maçon — reprise d'enduit"}),
+            'work_date': DateISO(attrs={'class': 'form-control',
+                                        'type': 'date'}),
+            'hours': forms.NumberInput(attrs={'class': 'form-control',
+                                              'step': '0.25', 'min': '0'}),
+            'hourly_rate': forms.NumberInput(attrs={'class': 'form-control',
+                                                    'step': '0.01',
+                                                    'min': '0'}),
+            'is_extra': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
+        }
+
+    def clean_hours(self):
+        """Zéro heure n'est pas une saisie, et un négatif encore moins.
+
+        Une ligne à zéro ne coûte rien et n'apprend rien ; un négatif
+        FERAIT BAISSER le coût du chantier, ce qui est le plus silencieux
+        des faux totaux.
+        """
+        heures = self.cleaned_data.get('hours')
+        if heures is not None and heures <= 0:
+            raise forms.ValidationError(
+                "Indiquez un nombre d'heures supérieur à zéro.")
+        return heures
+
+    def clean_hourly_rate(self):
+        """Un taux négatif ferait baisser le coût du chantier.
+
+        Zéro reste permis : du bénévolat, un geste commercial ou des heures
+        déjà payées ailleurs se saisissent à zéro, et la ligne garde sa
+        valeur de trace.
+        """
+        taux = self.cleaned_data.get('hourly_rate')
+        if taux is not None and taux < 0:
+            raise forms.ValidationError(
+                'Le taux horaire ne peut pas être négatif.')
+        return taux
 
 
 class BTPQuoteLineForm(forms.ModelForm):

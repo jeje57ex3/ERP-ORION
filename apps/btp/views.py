@@ -51,6 +51,9 @@ def project_detail(request, pk):
     # select_related sur les deux FK affichees : sans cela, une ligne par
     # achat part en requete pour le fournisseur et pour l'article.
     supplies = project.supplies.select_related('supplier', 'material')
+    # La main-d'oeuvre saisie a la main. Aucune FK affichee, donc aucun
+    # select_related a poser : la ligne se suffit a elle-meme.
+    labours = project.labours.all()
 
     # Le compteur de points importants non renseignés, affiché sur l'onglet
     # « Étapes ». C'est un AVERTISSEMENT et rien d'autre : rien n'est bloqué,
@@ -76,6 +79,7 @@ def project_detail(request, pk):
         'timesheets': timesheets,
         'phases': phases,
         'supplies': supplies,
+        'labours': labours,
         'nb_photos': services_photos.compter_les_photos(project),
         'nb_corbeille': len(
             services_photos.photos_du_chantier(

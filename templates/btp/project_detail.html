@@ -37,6 +37,9 @@
     <a href="?tab=situations" class="erp-tab {% if tab == 'situations' %}active{% endif %}"><i class="bi bi-graph-up me-1"></i>{% trans "Situations" %}</a>
     <a href="?tab=timesheet" class="erp-tab {% if tab == 'timesheet' %}active{% endif %}"><i class="bi bi-clock me-1"></i>{% trans "Pointage" %}</a>
     <a href="?tab=supplies" class="erp-tab {% if tab == 'supplies' %}active{% endif %}"><i class="bi bi-box-seam me-1"></i>{% blocktrans with c=supplies.count %}Fournitures ({{ c }}){% endblocktrans %}</a>
+    {% comment %} Distinct du Pointage, qui compte les HEURES sans leur
+       donner de prix. Ici ce sont des heures ET leur cout. {% endcomment %}
+    <a href="?tab=labour" class="erp-tab {% if tab == 'labour' %}active{% endif %}"><i class="bi bi-person-gear me-1"></i>{% blocktrans with c=labours.count %}Main-d'œuvre ({{ c }}){% endblocktrans %}</a>
     <a href="?tab=photos" class="erp-tab {% if tab == 'photos' %}active{% endif %}"><i class="bi bi-images me-1"></i>{% blocktrans with c=nb_photos %}Photos ({{ c }}){% endblocktrans %}</a>
     {% comment %}
       L'onglet pointe vers un ECRAN A PART et non vers « ?tab= » : le depot
@@ -218,6 +221,79 @@
       {% endif %}
       <tr><td class="text-muted">{% trans "Coût réel enregistré HT" %}</td><td class="text-end">{{ project.actual_cost|floatformat:2 }} €</td></tr>
       <tr class="total-row"><td>{% trans "Budget prévu HT" %}</td><td class="text-end">{{ project.estimated_budget|floatformat:2 }} €</td></tr>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+{% elif tab == 'labour' %}
+<div class="erp-card">
+  <div class="orion-orion-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h6 class="card-title mb-0"><i class="bi bi-person-gear me-1 text-primary"></i>{% trans "Main-d'œuvre du chantier" %}</h6>
+    <a href="{% url 'btp:project_labour_create' project.pk %}" class="orion-btn primary orion-btn sm"><i class="bi bi-plus-circle me-1"></i>{% trans "Ajouter de la main-d'œuvre" %}</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead>
+        <tr>
+          <th>{% trans "Date" %}</th>
+          <th>{% trans "Intitulé" %}</th>
+          <th class="text-end">{% trans "Heures" %}</th>
+          <th class="text-end">{% trans "Taux horaire HT" %}</th>
+          <th class="text-end">{% trans "Total HT" %}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ligne in labours %}
+        <tr>
+          <td class="small">{{ ligne.work_date|date:"d/m/Y" }}</td>
+          <td>
+            <div class="small">{{ ligne.description }}</div>
+            {% if ligne.is_extra %}
+            <span class="badge bg-warning text-dark" style="font-size:.65rem">
+              {% trans "Supplémentaire" %}
+            </span>
+            {% endif %}
+            {% if ligne.notes %}
+            <div class="text-muted" style="font-size:.7rem">{{ ligne.notes|truncatechars:80 }}</div>
+            {% endif %}
+          </td>
+          <td class="text-end small">{{ ligne.hours|floatformat:2 }} h</td>
+          <td class="text-end small">{{ ligne.hourly_rate|floatformat:2 }} €</td>
+          <td class="text-end small fw-semibold">{{ ligne.total_ht|floatformat:2 }} €</td>
+          <td class="text-end">
+            <div class="d-flex gap-1 justify-content-end">
+              <a href="{% url 'btp:project_labour_edit' ligne.pk %}" class="orion-btn sm" title="{% trans 'Modifier' %}"><i class="bi bi-pencil"></i></a>
+              {% comment %} POST et non lien : un GET destructeur se declenche
+                 au survol, a l'indexation ou au passage d'un antivirus. {% endcomment %}
+              <form method="post" action="{% url 'btp:project_labour_delete' ligne.pk %}" onsubmit="return confirm('{% trans "Retirer cette main-d’œuvre du chantier ?" %}')">
+                {% csrf_token %}
+                <button type="submit" class="orion-btn danger sm" title="{% trans 'Supprimer' %}"><i class="bi bi-trash"></i></button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-center text-muted py-4 small">{% blocktrans %}Aucune main-d'œuvre enregistrée. Le pointage compte les heures ; c'est ici qu'elles reçoivent un prix, et que le coût du chantier cesse d'être incomplet.{% endblocktrans %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if labours %}
+  <div class="d-flex justify-content-end flex-wrap gap-3 p-3 border-top">
+    <table class="totals-table" style="min-width:300px">
+      <tr><td class="text-muted">{% trans "Total main-d'œuvre HT" %}</td><td class="text-end fw-semibold">{{ project.total_main_doeuvre|floatformat:2 }} €</td></tr>
+      {% if project.total_main_doeuvre_supplementaire %}
+      {% comment %} « dont » : ces heures sont DEJA dans le total au-dessus.
+         Les presenter a cote ferait lire un cout gonfle. {% endcomment %}
+      <tr><td class="text-muted ps-3" style="font-size:.8rem">{% trans "dont supplémentaires (non prévues)" %}</td><td class="text-end" style="font-size:.8rem">{{ project.total_main_doeuvre_supplementaire|floatformat:2 }} €</td></tr>
+      {% endif %}
+      <tr><td class="text-muted">{% trans "Total fournitures HT" %}</td><td class="text-end">{{ project.total_fournitures|floatformat:2 }} €</td></tr>
+      {% comment %} Le debourse n'est NI l'un NI l'autre : c'est leur somme,
+         et il porte ce nom pour qu'on ne le confonde pas avec un de ses
+         deux termes. Distinct aussi du « cout reel », saisi a la main. {% endcomment %}
+      <tr class="total-row"><td>{% trans "Déboursé total HT" %}</td><td class="text-end">{{ project.total_debourse|floatformat:2 }} €</td></tr>
     </table>
   </div>
   {% endif %}
