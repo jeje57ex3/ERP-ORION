@@ -12,6 +12,27 @@ from apps.crm.models import Customer, Prospect
 
 class BTPProject(models.Model):
     """Chantier BTP."""
+
+    METIER_CHOICES = [
+        ('', 'Non précisé'),
+        ('electricite', 'Électricité'),
+        ('etancheite', 'Étanchéité'),
+        ('domotique', 'Domotique'),
+        ('informatique', 'Informatique & Réseaux'),
+    ]
+    """Le métier du chantier.
+
+    Les codes repris tels quels du vocabulaire déjà employé ailleurs dans
+    ce module (`electricite`, `etancheite`, `domotique`, `informatique`) :
+    en inventer un second jeu pour la même idée rendrait faux tout écran
+    qui croiserait les deux un jour. Rien d'autre n'est modifié pour
+    autant — ces quatre chaînes vivent ici, et ici seulement.
+
+    `''` reste une valeur, et c'est délibéré : les chantiers déjà ouverts
+    n'ont pas de métier, et leur en attribuer un d'office affirmerait
+    quelque chose que personne n'a saisi.
+    """
+
     STATUS_CHOICES = [
         ('study', 'Étude'),
         ('quoted', 'Devis envoyé'),
@@ -27,6 +48,10 @@ class BTPProject(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='btp_projects')
     code = models.CharField('Code chantier', max_length=30, blank=True)
     name = models.CharField('Nom du chantier', max_length=200)
+    metier = models.CharField(
+        'Métier', max_length=20, choices=METIER_CHOICES, blank=True,
+        default='',
+        help_text='La nature des travaux de ce chantier.')
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='btp_projects')
     status = models.CharField('Statut', max_length=20, choices=STATUS_CHOICES, default='study')
     description = models.TextField('Description', blank=True)

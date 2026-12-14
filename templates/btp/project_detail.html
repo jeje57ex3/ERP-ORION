@@ -13,6 +13,7 @@
       <div class="detail-meta">
         <span class="badge-status badge-{{ project.status }}">{{ project.get_status_display }}</span>
         {% if project.code %}<span>{{ project.code }}</span>{% endif %}
+        {% if project.metier %}<span><i class="bi bi-tools me-1"></i>{{ project.get_metier_display }}</span>{% endif %}
         <span><i class="bi bi-person me-1"></i>{{ project.customer.name }}</span>
         {% if project.site_foreman %}<span><i class="bi bi-hard-hat me-1"></i>{{ project.site_foreman }}</span>{% endif %}
       </div>

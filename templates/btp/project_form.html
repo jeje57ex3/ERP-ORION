@@ -19,6 +19,7 @@
           <div class="row g-3">
             <div class="col-md-4"><label class="form-label">{% trans "Code chantier" %}</label>{{ form.code }}</div>
             <div class="col-12"><label class="form-label">{% trans "Nom du chantier" %} *</label>{{ form.name }}{% if form.name.errors %}<div class="invalid-feedback d-block">{{ form.name.errors }}</div>{% endif %}</div>
+            <div class="col-md-6"><label class="form-label">{% trans "Métier" %}</label>{{ form.metier }}<div class="form-text">{{ form.metier.help_text }}</div>{% if form.metier.errors %}<div class="invalid-feedback d-block">{{ form.metier.errors }}</div>{% endif %}</div>
             <div class="col-12"><label class="form-label">{% trans "Client" %} *</label>{{ form.customer }}{% if form.customer.errors %}<div class="invalid-feedback d-block">{{ form.customer.errors }}</div>{% endif %}</div>
             <div class="col-12"><label class="form-label">{% trans "Description" %}</label>{{ form.description }}</div>
           </div>
