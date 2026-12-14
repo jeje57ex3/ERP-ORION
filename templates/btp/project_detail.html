@@ -165,6 +165,14 @@
               {% if achat.reference %}{{ achat.reference }}{% endif %}
               {% if achat.material %} · {% trans "catalogue" %}{% else %} · {% trans "hors catalogue" %}{% endif %}
             </div>
+            {% if achat.is_extra %}
+            {% comment %} Meme paire que le reste de cette page : bg-warning
+               pose AUSSI la couleur du texte, donc la marque reste lisible
+               dans les deux themes. {% endcomment %}
+            <span class="badge bg-warning text-dark" style="font-size:.65rem">
+              {% trans "Supplémentaire" %}
+            </span>
+            {% endif %}
           </td>
           <td class="small text-muted">{{ achat.supplier.name|default:"—" }}</td>
           <td class="text-end small">{{ achat.quantity|floatformat:3 }} {{ achat.unit }}</td>
@@ -202,6 +210,12 @@
     </div>
     <table class="totals-table" style="min-width:260px">
       <tr><td class="text-muted">{% trans "Total fournitures HT" %}</td><td class="text-end fw-semibold">{{ project.total_fournitures|floatformat:2 }} €</td></tr>
+      {% if project.total_fournitures_supplementaires %}
+      {% comment %} « dont » et non une ligne qui s'ajoute : ces achats sont
+         DEJA dans le total au-dessus. Les presenter a cote ferait lire un
+         cout de chantier gonfle. {% endcomment %}
+      <tr><td class="text-muted ps-3" style="font-size:.8rem">{% trans "dont supplémentaires (non prévues)" %}</td><td class="text-end" style="font-size:.8rem">{{ project.total_fournitures_supplementaires|floatformat:2 }} €</td></tr>
+      {% endif %}
       <tr><td class="text-muted">{% trans "Coût réel enregistré HT" %}</td><td class="text-end">{{ project.actual_cost|floatformat:2 }} €</td></tr>
       <tr class="total-row"><td>{% trans "Budget prévu HT" %}</td><td class="text-end">{{ project.estimated_budget|floatformat:2 }} €</td></tr>
     </table>
