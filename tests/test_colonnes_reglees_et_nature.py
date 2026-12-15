@@ -727,3 +727,156 @@ def test_les_trois_couts_font_toujours_le_total(entreprise, devis_btp):
     assert imprime.cout_materiels == Decimal('250')
     assert (imprime.cout_fournitures + imprime.cout_main_oeuvre
             + imprime.cout_materiels) == devis_btp.total_ht
+
+
+# ═══ 5. LE RATTRAPAGE DES DEVIS DEJA ENREGISTRES ════════════════════════════
+#
+# Mettre le code a jour ne suffisait pas. Les devis deja enregistres
+# portent des lignes sans declaration : une etape -- unite « forfait »,
+# aucun article, aucune heure -- retombe donc sur la nature par defaut,
+# c'est-a-dire dans le cadre des fournitures. C'est une DONNEE, pas un
+# comportement, et seule une migration de donnees la corrige.
+
+
+def _declarer():
+    """La fonction de la migration 0024, sur le registre reel."""
+    from django.apps import apps as registre
+
+    module = __import__(
+        'apps.btp.migrations.0024_declarer_les_lignes_deja_reprises',
+        fromlist=['declarer'])
+    module.declarer(registre, None)
+
+
+def _section(devis, intitule, ordre):
+    from apps.btp.models import BTPQuoteLine
+    return BTPQuoteLine.objects.create(
+        quote=devis, description=intitule, is_section=True, order=ordre,
+        quantity=0, unit_price=0, unit='')
+
+
+def test_une_etape_deja_enregistree_quitte_les_fournitures(devis_btp):
+    """LE TEST DE LA DEMANDE : « j'ai les etapes en forfait dans le cadre
+    fournitures ». Ce devis-la existait avant que le champ existe."""
+    _section(devis_btp, 'Étapes du chantier', 1)
+    etape = _ligne_btp(devis_btp, description='Nettoyage de la surface',
+                       quantite='1', prix='0', ordre=2, unit='forfait')
+
+    _declarer()
+
+    etape.refresh_from_db()
+    assert etape.nature_detail == 'action'
+    valeurs = _valeurs_btp(devis_btp)
+    assert _designations(valeurs, 'designation_fournitures') == []
+    assert _designations(valeurs, 'designation_actions') == [
+        'Nettoyage de la surface']
+
+
+def test_la_main_d_oeuvre_deja_enregistree_est_declaree_aussi(devis_btp):
+    """Elle tombait deja au bon endroit par son unite « h ». La declarer
+    la rend independante de ce repli, qui n'existe que pour l'ancien."""
+    _section(devis_btp, "Main-d'œuvre", 1)
+    heure = _ligne_btp(devis_btp, description='Macon', quantite='8',
+                       prix='45', ordre=2, unit='h')
+
+    _declarer()
+
+    heure.refresh_from_db()
+    assert heure.nature_detail == 'action'
+
+
+def test_les_fournitures_ne_sont_pas_touchees(devis_btp):
+    """La section des fournitures est la premiere ecrite par la reprise :
+    la confondre basculerait tout le devis en main-d'oeuvre."""
+    _section(devis_btp, 'Fournitures et matériel', 1)
+    rouleau = _ligne_btp(devis_btp, description='SOPRALENE', quantite='12',
+                         prix='38', ordre=2, unit='m2')
+
+    _declarer()
+
+    rouleau.refresh_from_db()
+    assert rouleau.nature_detail == ''
+    assert _designations(_valeurs_btp(devis_btp),
+                         'designation_fournitures') == ['SOPRALENE']
+
+
+def test_le_bloc_se_referme_a_la_section_suivante(devis_btp):
+    """Le drapeau doit se REMETTRE a faux. Sans cela, tout ce qui suit la
+    premiere section de main-d'oeuvre partirait en main-d'oeuvre, y
+    compris des fournitures ajoutees ensuite a la main."""
+    _section(devis_btp, 'Étapes du chantier', 1)
+    _ligne_btp(devis_btp, description='Nettoyage', quantite='1', prix='0',
+               ordre=2, unit='forfait')
+    _section(devis_btp, 'Fournitures et matériel', 3)
+    rouleau = _ligne_btp(devis_btp, description='SOPRALENE', quantite='12',
+                         prix='38', ordre=4, unit='m2')
+
+    _declarer()
+
+    rouleau.refresh_from_db()
+    assert rouleau.nature_detail == ''
+
+
+def test_une_declaration_posee_a_la_main_n_est_jamais_ecrasee(devis_btp):
+    """Écraser un choix délibéré au nom d'un rattrapage est precisement ce
+    qu'une migration de donnees ne doit pas faire. L'exploitant peut avoir
+    range une etape en fourniture pour de bonnes raisons."""
+    _section(devis_btp, 'Étapes du chantier', 1)
+    etape = _ligne_btp(devis_btp, description='Fourniture de la nacelle',
+                       quantite='1', prix='250', ordre=2, unit='forfait',
+                       nature_detail='materiel')
+
+    _declarer()
+
+    etape.refresh_from_db()
+    assert etape.nature_detail == 'materiel'
+
+
+def test_un_devis_sans_sections_n_est_pas_touche(devis_btp):
+    """Un devis tape a la main n'a pas ces sections : rien ne permet d'y
+    deviner quoi que ce soit, et une migration ne devine pas."""
+    ligne = _ligne_btp(devis_btp, description='Prestation', quantite='1',
+                       prix='500', ordre=1, unit='forfait')
+
+    _declarer()
+
+    ligne.refresh_from_db()
+    assert ligne.nature_detail == ''
+
+
+def test_les_sections_elles_memes_ne_sont_pas_declarees(devis_btp):
+    """Une section n'apparait dans aucun bloc de detail : lui poser une
+    nature n'aurait aucun effet, mais la ferait entrer dans les comptes
+    si un jour le filtre sur `is_section` disparaissait."""
+    section = _section(devis_btp, 'Étapes du chantier', 1)
+    _ligne_btp(devis_btp, description='Nettoyage', quantite='1', prix='0',
+               ordre=2, unit='forfait')
+
+    _declarer()
+
+    section.refresh_from_db()
+    assert section.nature_detail == ''
+
+
+def test_le_rattrapage_ne_change_aucun_total(devis_btp):
+    """Il deplace des lignes d'un cadre a l'autre, il ne retouche aucun
+    prix : les trois couts s'additionnent toujours au total HT."""
+    from apps.btp.devis_pdf import DevisBTPPourImpression
+
+    _section(devis_btp, 'Étapes du chantier', 1)
+    _ligne_btp(devis_btp, description='Nettoyage', quantite='1', prix='120',
+               ordre=2, unit='forfait')
+    _section(devis_btp, 'Fournitures et matériel', 3)
+    _ligne_btp(devis_btp, description='SOPRALENE', quantite='12', prix='38',
+               ordre=4, unit='m2')
+
+    avant = devis_btp.total_ht
+    _declarer()
+    devis_btp.refresh_from_db()
+
+    assert devis_btp.total_ht == avant
+    imprime = DevisBTPPourImpression(devis_btp)
+    assert (imprime.cout_materiels + imprime.cout_fournitures
+            + imprime.cout_main_oeuvre) == devis_btp.total_ht
+    assert imprime.cout_main_oeuvre == Decimal('120')
+    assert imprime.cout_fournitures == Decimal('456')
