@@ -29,7 +29,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from . import tipos
+from . import regime_tva_fiches, tipos
 from .models import (DocumentFiscal, ParametresFiscauxPT, RecuFiscal,
                      SerieFiscale)
 
@@ -202,6 +202,22 @@ def emettre_pour_facture(invoice, type_document=TYPE_PAR_DEFAUT,
         existant = document_pour(invoice)
         if existant is not None:
             return existant
+
+        # LE REGIME DE TVA EST DECIDE ICI, PAS SAISI.
+        #
+        # C'est le dernier point ou la facture peut encore etre refusee :
+        # une fois signee, elle ne se modifie plus et ne peut qu'etre
+        # corrigee par un autre document. Les neuf controles de
+        # `regime_tva` parlent donc maintenant, et `FactureBloquee` --
+        # qui est une `ValidationError` -- remonte telle quelle aux
+        # ecrans qui attrapent deja les refus d'emission.
+        #
+        # L'appel est volontairement DANS la transaction : si l'emission
+        # echoue plus bas, les taux reecrits sur les lignes partent avec
+        # elle, et la facture reste telle qu'on l'a vue a l'ecran.
+        if regime_tva_fiches.est_concernee(invoice):
+            regime_tva_fiches.appliquer_a_la_facture(invoice)
+            invoice.refresh_from_db()
 
         lignes = lignes_de_la_facture(invoice)
         if not lignes:

@@ -91,6 +91,15 @@
               {{ form.vat_rate }}
               {{ form.vat_rate.errors }}
             </div>
+            {% comment %}
+              LE TAUX CI-DESSUS EST UN TAUX DE CATALOGUE : il ignore le
+              client, le chantier et le contrat. Ces trois champs-la disent
+              ce que l'article EST, et c'est a partir de cela que la TVA
+              portugaise decide du taux reel de chaque ligne.
+            {% endcomment %}
+            <div class="col-md-4"><label class="form-label" for="{{ form.nature_fiscale.id_for_label }}">{{ form.nature_fiscale.label }}</label>{{ form.nature_fiscale }}{% if form.nature_fiscale.help_text %}<div class="form-text">{{ form.nature_fiscale.help_text }}</div>{% endif %}{{ form.nature_fiscale.errors }}</div>
+            <div class="col-md-6"><div class="form-check form-switch">{{ form.integre_au_batiment }}<label class="form-check-label" for="{{ form.integre_au_batiment.id_for_label }}">{{ form.integre_au_batiment.label }}</label></div>{% if form.integre_au_batiment.help_text %}<div class="form-text">{{ form.integre_au_batiment.help_text }}</div>{% endif %}{{ form.integre_au_batiment.errors }}</div>
+            <div class="col-md-6"><div class="form-check form-switch">{{ form.exclu_verba_227 }}<label class="form-check-label" for="{{ form.exclu_verba_227.id_for_label }}">{{ form.exclu_verba_227.label }}</label></div>{% if form.exclu_verba_227.help_text %}<div class="form-text">{{ form.exclu_verba_227.help_text }}</div>{% endif %}{{ form.exclu_verba_227.errors }}</div>
             <div class="col-12">
               {% comment %} Un prix de repere doit se decocher quand le vrai tarif
                  arrive : c'est le seul geste qui fait passer l'article de

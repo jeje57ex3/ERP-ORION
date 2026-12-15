@@ -16,8 +16,10 @@ class ParametresForm(forms.ModelForm):
     class Meta:
         model = ParametresFiscauxPT
         fields = ('est_actif', 'nif', 'numero_de_certificat',
-                  'region_par_defaut', 'regime_simplifiee', 'nom_editeur',
-                  'nif_editeur', 'version_produit')
+                  'region_par_defaut', 'regime_simplifiee',
+                  'titre_impic', 'numero_impic', 'titre_impic_valide_jusquau',
+                  'derniere_revue_tva',
+                  'nom_editeur', 'nif_editeur', 'version_produit')
         widgets = {
             'nif': forms.TextInput(attrs={'class': 'form-control',
                                           'placeholder': '123456789'}),
@@ -30,6 +32,20 @@ class ParametresForm(forms.ModelForm):
             'version_produit': forms.TextInput(attrs={'class': 'form-control'}),
             'est_actif': forms.CheckboxInput(
                 attrs={'class': 'form-check-input'}),
+            'titre_impic': forms.Select(attrs={'class': 'form-select'}),
+            'numero_impic': forms.TextInput(
+                attrs={'class': 'form-control',
+                       'placeholder': 'PT-00000/2026'}),
+            # TYPE « DATE », ET PAS UN CHAMP DE TEXTE.
+            #
+            # Une date de validité saisie « 31/12/2027 » dans une case
+            # libre part en base au format américain une fois sur dix, et
+            # un titre valable jusqu'en décembre se met à bloquer les
+            # factures dès janvier.
+            'titre_impic_valide_jusquau': DateISO(
+                attrs={'class': 'form-control', 'type': 'date'}),
+            'derniere_revue_tva': DateISO(
+                attrs={'class': 'form-control', 'type': 'date'}),
         }
 
 

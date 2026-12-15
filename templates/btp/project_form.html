@@ -9,7 +9,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post">
+<form method="post" enctype="multipart/form-data">
   {% csrf_token %}
   <div class="row g-3">
     <div class="col-12 col-lg-8">
@@ -54,6 +54,34 @@
             <div class="col-md-6"><label class="form-label">{% trans "Retenue garantie (%)" %}</label>{{ form.retention_rate }}</div>
             <div class="col-md-6"><label class="form-label">{% trans "Type de marché" %}</label>{{ form.market_type }}</div>
             <div class="col-md-6"><label class="form-label">{% trans "N° marché" %}</label>{{ form.market_number }}</div>
+          </div>
+        </div>
+      </div>
+      {% comment %}
+        LA TVA PORTUGAISE : QUATRE DES SIX QUESTIONS SE REPONDENT ICI.
+
+        Region de l'immeuble, usage, type d'intervention, zone ARU : aucune
+        ne se lit sur le client ni sur l'article. Laissees vides, elles ne
+        donnent pas « taux normal » -- elles BLOQUENT la facture, parce
+        qu'un champ vide est un oubli et qu'un oubli ne doit pas choisir un
+        taux sur un document qu'on ne pourra plus modifier.
+
+        Le cadre reste visible pour une entreprise francaise, ou il ne
+        change rien : le masquer obligerait a le retrouver le jour ou un
+        premier chantier portugais arrive.
+      {% endcomment %}
+      <div class="erp-card mb-3">
+        <div class="orion-orion-card-header"><h6 class="card-title"><i class="bi bi-receipt me-1 text-primary"></i>{% trans "TVA portugaise" %}</h6></div>
+        <div class="p-3">
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label" for="{{ form.region_fiscale.id_for_label }}">{{ form.region_fiscale.label }}</label>{{ form.region_fiscale }}{% if form.region_fiscale.help_text %}<div class="form-text">{{ form.region_fiscale.help_text }}</div>{% endif %}{{ form.region_fiscale.errors }}</div>
+            <div class="col-md-6"><label class="form-label" for="{{ form.usage_immeuble.id_for_label }}">{{ form.usage_immeuble.label }}</label>{{ form.usage_immeuble }}{% if form.usage_immeuble.help_text %}<div class="form-text">{{ form.usage_immeuble.help_text }}</div>{% endif %}{{ form.usage_immeuble.errors }}</div>
+            <div class="col-md-6"><label class="form-label" for="{{ form.type_intervention.id_for_label }}">{{ form.type_intervention.label }}</label>{{ form.type_intervention }}{% if form.type_intervention.help_text %}<div class="form-text">{{ form.type_intervention.help_text }}</div>{% endif %}{{ form.type_intervention.errors }}</div>
+            <div class="col-md-6"><label class="form-label" for="{{ form.destination_verba_242.id_for_label }}">{{ form.destination_verba_242.label }}</label>{{ form.destination_verba_242 }}{% if form.destination_verba_242.help_text %}<div class="form-text">{{ form.destination_verba_242.help_text }}</div>{% endif %}{{ form.destination_verba_242.errors }}</div>
+            <div class="col-md-6"><div class="form-check form-switch">{{ form.en_aru }}<label class="form-check-label" for="{{ form.en_aru.id_for_label }}">{{ form.en_aru.label }}</label></div>{% if form.en_aru.help_text %}<div class="form-text">{{ form.en_aru.help_text }}</div>{% endif %}{{ form.en_aru.errors }}</div>
+            <div class="col-md-6"><div class="form-check form-switch">{{ form.contrat_empreitada }}<label class="form-check-label" for="{{ form.contrat_empreitada.id_for_label }}">{{ form.contrat_empreitada.label }}</label></div>{% if form.contrat_empreitada.help_text %}<div class="form-text">{{ form.contrat_empreitada.help_text }}</div>{% endif %}{{ form.contrat_empreitada.errors }}</div>
+            <div class="col-md-6"><label class="form-label" for="{{ form.attestation_aru.id_for_label }}">{{ form.attestation_aru.label }}</label>{{ form.attestation_aru }}{% if form.attestation_aru.help_text %}<div class="form-text">{{ form.attestation_aru.help_text }}</div>{% endif %}{{ form.attestation_aru.errors }}</div>
+            <div class="col-md-6"><label class="form-label" for="{{ form.justificatifs_verba_242.id_for_label }}">{{ form.justificatifs_verba_242.label }}</label>{{ form.justificatifs_verba_242 }}{% if form.justificatifs_verba_242.help_text %}<div class="form-text">{{ form.justificatifs_verba_242.help_text }}</div>{% endif %}{{ form.justificatifs_verba_242.errors }}</div>
           </div>
         </div>
       </div>

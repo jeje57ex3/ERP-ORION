@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import coherence, export, it4billing, qr, saft_import, schema, tipos
+from . import regime_tva
 from .forms import (ConnexionIT4BillingForm, ImportSAFTForm, ParametresForm,
                     PeriodeForm, SerieForm)
 from .models import (CleDeSignature, ConnexionIT4Billing, DocumentFiscal,
@@ -172,6 +173,12 @@ def parametres(request):
     return render(request, 'fiscal_pt/parametres.html', {
         'page_title': 'Parametres de conformite',
         'form': form,
+        # LE NEUVIEME CONTROLE, SUR L'ECRAN OU ON PEUT Y REPONDRE.
+        #
+        # « Revoir les regles chaque 1er janvier » dans une note de
+        # procedure ne sert a personne. Affiche ici, a cote de la case
+        # qui date la revue, l'avertissement est a un clic de sa reponse.
+        'revue': regime_tva.revue_a_refaire(objet.derniere_revue_tva),
     })
 
 

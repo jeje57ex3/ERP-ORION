@@ -13,6 +13,9 @@ class CustomerForm(forms.ModelForm):
             'email', 'phone', 'mobile',
             'address', 'city', 'zip_code', 'country',
             'siret', 'vat_number', 'nif', 'website',
+            'qualite_tva', 'statut_tva', 'pays_etablissement',
+            'preuve_statut_tva', 'preuve_statut_tva_date',
+            'declare_verba_242',
             'payment_terms', 'credit_limit', 'discount_rate',
             'salesperson', 'notes', 'is_active',
         ]

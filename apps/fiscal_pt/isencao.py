@@ -44,6 +44,16 @@ Deux codes servent à l'inversion du redevable sur les travaux :
 
 from datetime import date
 
+#: LA VERSION DE LA TABLE, EN DONNEE ET PLUS SEULEMENT EN COMMENTAIRE.
+#:
+#: Elle était écrite trois fois dans ce fichier — en tête, dans un
+#: message d'erreur, et nulle part où un programme puisse la lire. Un
+#: contrôle doit pouvoir comparer cette date à celle de la dernière revue
+#: faite par l'entreprise : c'est le neuvième contrôle du cahier des
+#: charges, et sans donnée il n'était qu'une bonne intention.
+VERSION_DE_LA_TABLE = '4.0'
+PUBLIEE_LE = date(2026, 6, 18)
+
 #: La table officielle. Pour chaque code : la mention à faire figurer sur
 #: la facture, et la norme applicable.
 CODES = {

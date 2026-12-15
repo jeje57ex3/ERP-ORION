@@ -4,6 +4,7 @@ apps/crm/models.py — CRM : Clients, Prospects, Opportunités, Contacts
 from django.db import models
 from django.contrib.auth.models import User
 from apps.core.models import Company
+from apps.fiscal_pt import regime_tva
 
 
 class Customer(models.Model):
@@ -35,6 +36,42 @@ class Customer(models.Model):
     nif = models.CharField(
         'NIF', max_length=30, blank=True,
         help_text='Numéro d’identification fiscale du client.')
+    # ─── Ce que la TVA portugaise demande de savoir d'un client ──────────
+    #
+    # Ces six champs ne servent QU'A la conformite portugaise et restent
+    # vides pour une entreprise francaise, ou ils ne changent rien. Ils
+    # sont ici et non sur un modele a part parce que l'arbre de decision
+    # les lit sur la fiche du client : les mettre ailleurs obligerait a
+    # ouvrir deux ecrans pour repondre a une seule question.
+    qualite_tva = models.CharField(
+        'Qualité (TVA PT)', max_length=20, blank=True,
+        choices=regime_tva.QUALITES,
+        help_text='Consommateur ou professionnel. Décide de la branche de '
+                  'l’arbre de décision de la TVA.')
+    statut_tva = models.CharField(
+        'Statut TVA (PT)', max_length=20, blank=True,
+        choices=regime_tva.STATUTS_TVA,
+        help_text='C’est lui qui décide entre l’autoliquidation et la TVA '
+                  'facturée. Obligatoire pour un client professionnel.')
+    pays_etablissement = models.CharField(
+        'Pays d’établissement (TVA)', max_length=10, blank=True,
+        choices=(('PT', 'Portugal'), ('autre', 'Autre pays')),
+        help_text='L’autoliquidation ne joue qu’entre assujettis ÉTABLIS '
+                  'au Portugal. À ne pas confondre avec le pays de '
+                  'l’adresse postale, qui peut différer.')
+    preuve_statut_tva = models.FileField(
+        'Preuve du statut TVA', upload_to='crm/preuves_tva/%Y/%m/',
+        blank=True, null=True,
+        help_text='Attestation du statut, pour le contrôle.')
+    preuve_statut_tva_date = models.DateField(
+        'Date de la preuve', null=True, blank=True)
+    declare_verba_242 = models.BooleanField(
+        'Déclare relever de la verba 2.42', default=False,
+        help_text='Depuis le Decreto-Lei 97/2026, un client exonéré '
+                  '(article 9.º ou 53.º) autoliquide aussi les travaux '
+                  'verba 2.42 — mais il doit EN INFORMER l’entreprise. '
+                  'Cochez la case quand il l’a fait.')
+
     website = models.URLField('Site web', blank=True)
     payment_terms = models.PositiveIntegerField('Délai paiement (j)', default=30)
     credit_limit = models.DecimalField('Limite crédit', max_digits=12, decimal_places=2, null=True, blank=True)

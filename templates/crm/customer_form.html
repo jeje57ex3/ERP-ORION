@@ -14,7 +14,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post">
+<form method="post" enctype="multipart/form-data">
   {% csrf_token %}
   <div class="row g-3">
 
@@ -143,6 +143,28 @@
           <div class="mb-3">
             <label class="form-label">{% trans "Limite de crédit (€)" %}</label>
             {{ form.credit_limit }}
+          </div>
+        </div>
+      </div>
+
+      {% comment %}
+        LE STATUT TVA DECIDE ENTRE L'AUTOLIQUIDATION ET LES 23 %.
+
+        Pour un client professionnel portugais, le laisser vide bloque la
+        facture : le remplir par defaut ferait facturer la TVA a qui doit
+        l'autoliquider, ou l'inverse, et la facture signee ne se modifie
+        plus.
+      {% endcomment %}
+      <div class="erp-card mb-3">
+        <div class="orion-orion-card-header"><h6 class="card-title"><i class="bi bi-receipt me-1 text-primary"></i>{% trans "TVA portugaise" %}</h6></div>
+        <div class="p-3">
+          <div class="row g-3">
+            <div class="col-md-12"><label class="form-label" for="{{ form.qualite_tva.id_for_label }}">{{ form.qualite_tva.label }}</label>{{ form.qualite_tva }}{% if form.qualite_tva.help_text %}<div class="form-text">{{ form.qualite_tva.help_text }}</div>{% endif %}{{ form.qualite_tva.errors }}</div>
+            <div class="col-md-12"><label class="form-label" for="{{ form.statut_tva.id_for_label }}">{{ form.statut_tva.label }}</label>{{ form.statut_tva }}{% if form.statut_tva.help_text %}<div class="form-text">{{ form.statut_tva.help_text }}</div>{% endif %}{{ form.statut_tva.errors }}</div>
+            <div class="col-md-12"><label class="form-label" for="{{ form.pays_etablissement.id_for_label }}">{{ form.pays_etablissement.label }}</label>{{ form.pays_etablissement }}{% if form.pays_etablissement.help_text %}<div class="form-text">{{ form.pays_etablissement.help_text }}</div>{% endif %}{{ form.pays_etablissement.errors }}</div>
+            <div class="col-md-6"><div class="form-check form-switch">{{ form.declare_verba_242 }}<label class="form-check-label" for="{{ form.declare_verba_242.id_for_label }}">{{ form.declare_verba_242.label }}</label></div>{% if form.declare_verba_242.help_text %}<div class="form-text">{{ form.declare_verba_242.help_text }}</div>{% endif %}{{ form.declare_verba_242.errors }}</div>
+            <div class="col-md-12"><label class="form-label" for="{{ form.preuve_statut_tva.id_for_label }}">{{ form.preuve_statut_tva.label }}</label>{{ form.preuve_statut_tva }}{% if form.preuve_statut_tva.help_text %}<div class="form-text">{{ form.preuve_statut_tva.help_text }}</div>{% endif %}{{ form.preuve_statut_tva.errors }}</div>
+            <div class="col-md-12"><label class="form-label" for="{{ form.preuve_statut_tva_date.id_for_label }}">{{ form.preuve_statut_tva_date.label }}</label>{{ form.preuve_statut_tva_date }}{% if form.preuve_statut_tva_date.help_text %}<div class="form-text">{{ form.preuve_statut_tva_date.help_text }}</div>{% endif %}{{ form.preuve_statut_tva_date.errors }}</div>
           </div>
         </div>
       </div>

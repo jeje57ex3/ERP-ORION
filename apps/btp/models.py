@@ -7,6 +7,21 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 from apps.core.models import Company
+
+# LES LISTES DE CHOIX VIENNENT DU MOTEUR, ELLES NE SONT PAS RECOPIEES.
+#
+# Le mot ecrit en base et le mot que la regle teste doivent etre le MEME.
+# Un `choices` recopie a la main finit par porter « art_9 » la ou la
+# regle attend « art9 », et la condition devient silencieusement toujours
+# fausse -- sans erreur, sans test rouge, juste un taux qui ne s'applique
+# jamais.
+from apps.fiscal_pt.regime_tva import (
+    DESTINATIONS_242 as REGIME_DESTINATIONS_242,
+    INTERVENTIONS as REGIME_INTERVENTIONS,
+    NATURES as REGIME_NATURES,
+    USAGES as REGIME_USAGES,
+)
+from apps.fiscal_pt.taxas import REGIONS as TAXAS_REGIONS
 from apps.crm.models import Customer, Prospect
 
 
@@ -76,6 +91,56 @@ class BTPProject(models.Model):
     retention_rate = models.DecimalField('Retenue garantie %', max_digits=5, decimal_places=2, default=5)
 
     # Marché
+    # ─── Ce que la TVA portugaise demande de savoir d'un chantier ────────
+    #
+    # SEPT CHAMPS QUI NE DECIDENT RIEN TOUT SEULS. Chacun repond a une
+    # question de l'arbre de `fiscal_pt.regime_tva`, et c'est l'ordre des
+    # questions qui decide. Les laisser vides ne donne pas « taux
+    # normal » : cela BLOQUE la facture, parce qu'un champ vide est un
+    # oubli et qu'un oubli ne doit pas choisir un taux.
+    #
+    # Ils restent vides pour une entreprise francaise, ou ils ne changent
+    # rien a la facturation existante.
+    region_fiscale = models.CharField(
+        'Région fiscale de l’immeuble', max_length=10, blank=True,
+        choices=TAXAS_REGIONS,
+        help_text='Les taux diffèrent entre le continent, les Açores et '
+                  'Madère. C’est la région de l’IMMEUBLE, pas celle du '
+                  'siège de l’entreprise.')
+    usage_immeuble = models.CharField(
+        'Usage de l’immeuble', max_length=30, blank=True,
+        choices=REGIME_USAGES,
+        help_text='Le taux réduit de la verba 2.27 suppose un logement '
+                  'occupé avant et après les travaux.')
+    type_intervention = models.CharField(
+        'Type d’intervention', max_length=30, blank=True,
+        choices=REGIME_INTERVENTIONS,
+        help_text='Sépare la construction neuve de la réhabilitation et '
+                  'de l’entretien : les trois n’ont pas le même taux.')
+    en_aru = models.BooleanField(
+        'Immeuble situé en ARU', default=False,
+        help_text='Zone de réhabilitation urbaine. Ouvre le taux réduit '
+                  'de la verba 2.23, sur attestation de la mairie.')
+    attestation_aru = models.FileField(
+        'Attestation ARU', upload_to='btp/chantiers/aru/%Y/%m/',
+        blank=True, null=True,
+        help_text='Délivrée par la mairie. Sans elle, le taux réduit de '
+                  'la verba 2.23 est refusé à l’émission.')
+    destination_verba_242 = models.CharField(
+        'Destination (verba 2.42)', max_length=40, blank=True,
+        choices=REGIME_DESTINATIONS_242,
+        help_text='Vente en résidence principale ou location '
+                  'd’habitation à prix modérés : le client autoliquide '
+                  'alors au taux réduit (code M35).')
+    justificatifs_verba_242 = models.FileField(
+        'Justificatifs verba 2.42',
+        upload_to='btp/chantiers/verba242/%Y/%m/', blank=True, null=True,
+        help_text='Pièces établissant la destination des logements.')
+    contrat_empreitada = models.BooleanField(
+        'Contrat d’empreitada', default=False,
+        help_text='La verba 2.27 ne vise QUE l’empreitada. Une vente de '
+                  'matériel, même posé, n’en relève pas.')
+
     market_type = models.CharField('Type marché', max_length=100, blank=True)
     market_number = models.CharField('N° marché', max_length=50, blank=True)
 
@@ -337,6 +402,31 @@ class Material(models.Model):
         help_text='Ce que vous facturez. Repris dans les lignes de devis.')
     vat_rate = models.DecimalField('TVA %', max_digits=5, decimal_places=2,
                                    default=20)
+
+    # ─── Ce que la TVA portugaise demande de savoir d'un article ─────────
+    #
+    # LE TAUX CI-DESSUS NE SUFFIT PAS, et c'est tout le sujet. Un taux
+    # recopie du catalogue est un taux de catalogue : il ignore le
+    # client, le chantier et le contrat. Ces trois champs-la disent ce
+    # que l'article EST, et c'est a partir de cela que
+    # `fiscal_pt.regime_tva` decide du taux reel de la ligne.
+    nature_fiscale = models.CharField(
+        'Nature fiscale (TVA PT)', max_length=30, blank=True,
+        choices=REGIME_NATURES,
+        help_text='Main-d’œuvre ou matériau incorporé entrent dans la '
+                  'règle des 20 % ; une vente sans pose et un service '
+                  'informatique en sortent, au taux normal.')
+    integre_au_batiment = models.BooleanField(
+        'Intégré au bâtiment de façon permanente', default=False,
+        help_text='C’est ce qui distingue une POSE (travaux de '
+                  'construction) d’une vente avec montage démontable. '
+                  'Décisif pour la domotique et le réseau : un appareil '
+                  'simplement configuré reste une vente à taux normal.')
+    exclu_verba_227 = models.BooleanField(
+        'Exclu de la verba 2.27', default=False,
+        help_text='Piscine, sauna, tennis, golf, espaces verts, '
+                  'nettoyage : ces travaux restent au taux normal même '
+                  'dans une empreitada sur un logement.')
 
     supplier = models.ForeignKey(
         'purchases.Supplier', on_delete=models.SET_NULL, null=True, blank=True,

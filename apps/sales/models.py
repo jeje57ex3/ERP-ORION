@@ -131,6 +131,13 @@ class Quote(models.Model):
         self.save(update_fields=['total_ht', 'total_tva', 'total_ttc'])
 
 
+#: Les choix viennent du moteur : voir la note de `apps/btp/models.py`.
+from apps.fiscal_pt.regime_tva import (  # noqa: E402
+    CHOIX_DE_REGIME as REGIME_CHOIX,
+    NATURES as REGIME_NATURES,
+)
+
+
 class QuoteLine(models.Model):
     """Ligne de devis."""
     LINE_TYPES = [('product', 'Produit'), ('service', 'Service'), ('subtotal', 'Sous-total'), ('text', 'Texte')]
@@ -147,6 +154,23 @@ class QuoteLine(models.Model):
     total_ht = models.DecimalField('Total HT', max_digits=12, decimal_places=2, default=0)
     total_tva = models.DecimalField('Total TVA', max_digits=12, decimal_places=2, default=0)
     order = models.PositiveIntegerField('Ordre', default=0)
+
+    # ─── La nature fiscale, portee par le DEVIS et pas seulement par la
+    # facture ────────────────────────────────────────────────────────────
+    #
+    # POURQUOI LE DEVIS LA PORTE AUSSI. La part des materiaux de la verba
+    # 2.27 se mesure sur l'ENSEMBLE du contrat, puis le meme decoupage
+    # s'applique a chaque facture, acomptes compris. Un acompte de
+    # main-d'oeuvre seule afficherait sinon 0 % de materiaux et passerait
+    # tout entier au taux reduit, alors que le contrat qu'il regle est a
+    # 40 %. Le devis est l'endroit ou le contrat existe.
+    nature_fiscale = models.CharField(
+        'Nature fiscale (TVA PT)', max_length=30, blank=True,
+        choices=REGIME_NATURES)
+    integre_au_batiment = models.BooleanField(
+        'Intégré au bâtiment', default=False)
+    exclu_verba_227 = models.BooleanField(
+        'Exclu de la verba 2.27', default=False)
 
     class Meta:
         ordering = ['order']
@@ -294,6 +318,20 @@ class Invoice(models.Model):
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='invoices')
     order = models.ForeignKey(SalesOrder, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoices')
     quote = models.ForeignKey(Quote, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoices')
+    #: LE CHANTIER, ET POURQUOI UNE FACTURE DE TRAVAUX EN A BESOIN.
+    #:
+    #: Quatre des six questions de l'arbre de TVA portugais portent sur
+    #: l'IMMEUBLE : sa région, son usage, le type d'intervention, la zone
+    #: ARU. Aucune ne se lit sur le client ni sur l'article. Sans ce lien,
+    #: le moteur ne peut pas décider et la facture est bloquée -- ce qui
+    #: est le comportement voulu, mais seulement une fois que le lien
+    #: existe pour pouvoir être rempli.
+    #:
+    #: Il reste facultatif : une facture de fournitures sans chantier
+    #: existe, et la facturation française n'en a aucun usage.
+    chantier = models.ForeignKey(
+        'btp.BTPProject', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='factures', verbose_name='Chantier')
     status = models.CharField('Statut', max_length=20, choices=STATUS_CHOICES, default='draft')
     issue_date = models.DateField('Date émission', default=timezone.now)
     due_date = models.DateField('Date échéance', null=True, blank=True)
@@ -438,6 +476,34 @@ class InvoiceLine(models.Model):
         help_text='Code de la table de l’AT, par exemple M31 pour '
                   'l’autoliquidation en sous-traitance de construction. '
                   'Obligatoire au Portugal sur une ligne sans TVA.')
+
+    # ─── La nature fiscale, RECOPIEE du catalogue et non referencee ──────
+    #
+    # Meme raison que le prix : un article du catalogue change, une
+    # facture emise ne change pas. Si la ligne allait lire la nature sur
+    # `Material`, requalifier un article en « vente sans pose » six mois
+    # plus tard changerait retroactivement le regime de factures deja
+    # signees -- et la signature, elle, ne changerait pas.
+    nature_fiscale = models.CharField(
+        'Nature fiscale (TVA PT)', max_length=30, blank=True,
+        choices=REGIME_NATURES)
+    integre_au_batiment = models.BooleanField(
+        'Intégré au bâtiment', default=False)
+    exclu_verba_227 = models.BooleanField(
+        'Exclu de la verba 2.27', default=False)
+
+    #: LA DECISION, ECRITE SUR LA LIGNE.
+    #:
+    #: Le taux seul ne dit pas POURQUOI. Deux lignes a 23 % peuvent l'etre
+    #: l'une parce qu'aucune verba ne s'applique, l'autre parce que les
+    #: materiaux depassent 20 % -- et seule la seconde doit etre revue si
+    #: les quantites changent. Le regime est donc conserve a cote du taux,
+    #: et la mention legale avec lui.
+    regime_tva = models.CharField(
+        'Régime de TVA (PT)', max_length=10, blank=True,
+        choices=REGIME_CHOIX)
+    mention_tva = models.CharField(
+        'Mention légale (PT)', max_length=200, blank=True)
 
     class Meta:
         ordering = ['order']
