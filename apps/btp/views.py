@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from .models import BTPProject, BTPQuote, SituationOfWorks, BTPTimesheet
 from .forms import BTPProjectForm, BTPQuoteForm, SituationForm, BTPTimesheetForm
+from . import reprise_de_chantier
 from apps.crm.models import Customer
 
 
@@ -331,11 +332,54 @@ def quote_detail(request, pk):
     return render(request, 'btp/quote_detail.html', ctx)
 
 
+def _borner_aux_fiches_de_l_entreprise(form, company, quote=None):
+    """Restreint les listes deroulantes du devis aux fiches de l'entreprise.
+
+    APPELE AUSSI EN POST, et c'est tout l'interet. Un queryset borne
+    seulement a l'affichage laisse passer, a la validation, le pk d'un
+    chantier ou d'un client appartenant a une autre entreprise : le nom ne
+    figurerait dans aucune liste, mais le devis serait bien cree dessus.
+    Les deux branches doivent donc borner, pas seulement celle qui dessine
+    le formulaire.
+
+    Le client deja choisi reste propose meme devenu inactif : sans cela,
+    modifier un vieux devis deviendrait impossible le jour ou l'on archive
+    son client.
+    """
+    clients = Customer.objects.filter(company=company, is_active=True)
+    if quote is not None and quote.customer_id:
+        clients = Customer.objects.filter(company=company).filter(
+            Q(is_active=True) | Q(pk=quote.customer_id))
+    form.fields['customer'].queryset = clients
+    form.fields['project'].queryset = BTPProject.objects.filter(
+        company=company)
+
+
+def _chantier_demande(request, company):
+    """Le chantier d'ou l'on vient, ou None.
+
+    Le bouton « Nouveau devis » de la fiche chantier passe ?project=
+    depuis toujours -- mais l'ecran ne le lisait pas : on arrivait sur une
+    liste deroulante vide et il fallait retrouver son propre chantier a la
+    main, sur un ecran ouvert depuis ce chantier.
+
+    `isdigit` et non un try/except : un pk non numerique dans l'URL ferait
+    lever ValueError au filtre, c'est-a-dire une erreur 500 pour une
+    adresse bricolee.
+    """
+    brut = (request.GET.get('project') or '').strip()
+    if not brut.isdigit():
+        return None
+    return BTPProject.objects.filter(company=company, pk=brut).first()
+
+
 @login_required
 def quote_create(request):
     company = request.current_company
+    chantier = _chantier_demande(request, company)
     if request.method == 'POST':
         form = BTPQuoteForm(request.POST)
+        _borner_aux_fiches_de_l_entreprise(form, company)
         if form.is_valid():
             quote = form.save(commit=False)
             quote.company = company
@@ -344,12 +388,35 @@ def quote_create(request):
             quote.number = f'DEVBTP-{count:04d}'
             quote.save()
             messages.success(request, f'Devis BTP {quote.number} créé.')
+            # Les trois listes du chantier, recopiees en lignes de devis.
+            # Apres `quote.save()` : une ligne a besoin du devis, et le
+            # devis a besoin de son numero.
+            reprise = reprise_de_chantier.reprendre_le_chantier(
+                quote,
+                fournitures=form.cleaned_data['reprendre_fournitures'],
+                main_doeuvre=form.cleaned_data['reprendre_main_doeuvre'],
+                etapes=form.cleaned_data['reprendre_etapes'])
+            resume = reprise.resume()
+            if resume:
+                messages.success(request, resume)
+            for alerte in reprise.avertissements():
+                messages.warning(request, alerte)
             return redirect('btp:quote_detail', pk=quote.pk)
     else:
-        form = BTPQuoteForm()
-        form.fields['customer'].queryset = Customer.objects.filter(company=company, is_active=True)
-        form.fields['project'].queryset = BTPProject.objects.filter(company=company)
-    return render(request, 'btp/quote_form.html', {'form': form, 'action': 'create'})
+        initial = {}
+        if chantier is not None:
+            initial = {
+                'project': chantier.pk,
+                'customer': chantier.customer_id,
+                'subject': chantier.name,
+            }
+        form = BTPQuoteForm(initial=initial)
+        _borner_aux_fiches_de_l_entreprise(form, company)
+    return render(request, 'btp/quote_form.html', {
+        'form': form,
+        'action': 'create',
+        'chantier': chantier,
+    })
 
 
 @login_required
@@ -358,14 +425,14 @@ def quote_edit(request, pk):
     quote = get_object_or_404(BTPQuote, pk=pk, company=company)
     if request.method == 'POST':
         form = BTPQuoteForm(request.POST, instance=quote)
+        _borner_aux_fiches_de_l_entreprise(form, company, quote=quote)
         if form.is_valid():
             form.save()
             messages.success(request, 'Devis BTP mis à jour.')
             return redirect('btp:quote_detail', pk=quote.pk)
     else:
         form = BTPQuoteForm(instance=quote)
-        form.fields['customer'].queryset = Customer.objects.filter(company=company, is_active=True)
-        form.fields['project'].queryset = BTPProject.objects.filter(company=company)
+        _borner_aux_fiches_de_l_entreprise(form, company, quote=quote)
     return render(request, 'btp/quote_form.html', {'form': form, 'quote': quote, 'action': 'edit'})
 
 
