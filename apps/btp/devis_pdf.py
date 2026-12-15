@@ -126,16 +126,28 @@ def _taches_principales(project):
 
 
 class _LigneDeDetail:
-    """Une ligne telle que `_detail_des_lignes` la lit."""
+    """Une ligne telle que `_detail_des_lignes` la lit.
 
-    __slots__ = ('nature', 'designation', 'quantity', 'unit', 'unit_price')
+    `total_ht` EN FAIT PARTIE, et l'oublier coutait cher : le moteur
+    retombe alors sur quantite x prix unitaire, c'est-a-dire sur un
+    recalcul. Or c'est `BTPQuoteLine.total_ht` -- un champ, pas un calcul
+    -- que `BTPQuote.calculate_totals` additionne pour faire le total du
+    devis. Les deux chiffres s'accordent presque toujours ; le jour ou ils
+    divergent, le PDF imprimerait des lignes dont la somme ne ferait pas
+    le total affiche en bas, sans qu'aucune ligne paraisse fausse.
+    """
 
-    def __init__(self, nature, designation, quantity, unit, unit_price):
+    __slots__ = ('nature', 'designation', 'quantity', 'unit', 'unit_price',
+                 'total_ht')
+
+    def __init__(self, nature, designation, quantity, unit, unit_price,
+                 total_ht):
         self.nature = nature
         self.designation = designation
         self.quantity = quantity
         self.unit = unit
         self.unit_price = unit_price
+        self.total_ht = total_ht
 
 
 class _LigneFacturee:
@@ -229,7 +241,8 @@ class DevisBTPPourImpression:
                 designation=' '.join((ligne.description or '').split()),
                 quantity=ligne.quantity,
                 unit=ligne.unit or '',
-                unit_price=ligne.unit_price))
+                unit_price=ligne.unit_price,
+                total_ht=ligne.total_ht))
         self.detail_lines = _Lignes(detail)
 
         self.cout_materiels = couts[MATERIEL]

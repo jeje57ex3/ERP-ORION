@@ -159,14 +159,52 @@ def _ligne(devis, nature='materiel', **kw):
 
 # ═══ LES DEUX BLOCS DE DÉTAIL ═══════════════════════════════════════════════
 
-def test_le_bloc_porte_designation_quantite_et_prix_unitaire(devis):
-    from apps.sales.quote_pdf import valeurs_du_devis
+def test_le_bloc_porte_cinq_colonnes_dont_le_total(devis):
+    """CINQ COLONNES, separees par une TABULATION.
+
+    Le bloc etait du texte libre (« Carrelage — 40 m² × 25,00 € ») et les
+    nombres y restaient en escalier : comparer deux prix unitaires
+    demandait de les chercher ligne a ligne. Les colonnes sont desormais
+    des DONNEES, et c'est le dessin qui les aligne.
+
+    Le total de la ligne n'existait pas du tout : le client lisait une
+    quantite et un prix unitaire, et faisait la multiplication lui-meme.
+    """
+    from apps.sales.quote_pdf import SEPARATEUR_COLONNE, valeurs_du_devis
 
     _ligne(devis, 'materiel', designation='Carrelage grès cérame 60x60',
            quantity=Decimal('40'), unit='m²', unit_price=Decimal('25'))
 
     bloc = valeurs_du_devis(devis)['designation_materiels']
-    assert bloc == 'Carrelage grès cérame 60x60 — 40 m² × 25,00 €'
+    assert bloc.split(SEPARATEUR_COLONNE) == [
+        'Carrelage grès cérame 60x60', '40', 'm²',
+        '25,00 €', '1 000,00 €']
+
+
+def test_le_total_ne_melange_jamais_Decimal_et_float(devis):
+    """Ce depot a deja imprime un flottant sur un devis : une
+    multiplication Decimal par float rend un float."""
+    from apps.sales.quote_pdf import _total_de_la_ligne
+
+    ligne = _ligne(devis, 'materiel', designation='Carrelage',
+                   quantity=Decimal('3'), unit_price=Decimal('0.1'))
+    total = _total_de_la_ligne(ligne)
+    assert isinstance(total, Decimal)
+    assert total == Decimal('0.3')
+
+
+def test_une_designation_sur_plusieurs_lignes_ne_decale_pas_les_colonnes(
+        devis):
+    """Un retour a la ligne dans la designation ajouterait une ligne au
+    bloc, et le prix imprime se retrouverait en face du mauvais article."""
+    from apps.sales.quote_pdf import SEPARATEUR_COLONNE, valeurs_du_devis
+
+    _ligne(devis, 'materiel', designation='Carrelage\n60x60',
+           quantity=Decimal('1'), unit_price=Decimal('25'))
+
+    bloc = valeurs_du_devis(devis)['designation_materiels']
+    assert bloc.count('\n') == 0
+    assert bloc.split(SEPARATEUR_COLONNE)[0] == 'Carrelage 60x60'
 
 
 def test_chaque_nature_va_dans_son_propre_bloc(devis):
@@ -203,9 +241,14 @@ def test_la_quantite_perd_ses_decimales_inutiles(devis):
     _ligne(devis, 'fourniture', designation='Sable',
            quantity=Decimal('2.500'), unit='t', unit_price=Decimal('30'))
 
+    # En colonnes, la quantite et l'unite ne se touchent plus : c'est le
+    # dessin qui les met cote a cote, chacune dans sa colonne.
+    from apps.sales.quote_pdf import SEPARATEUR_COLONNE
     valeurs = valeurs_du_devis(devis)
-    assert '40 m²' in valeurs['designation_materiels']
-    assert '2,5 t' in valeurs['designation_fournitures']
+    assert valeurs['designation_materiels'].split(
+        SEPARATEUR_COLONNE)[1:3] == ['40', 'm²']
+    assert valeurs['designation_fournitures'].split(
+        SEPARATEUR_COLONNE)[1:3] == ['2,5', 't']
 
 
 def test_sans_detail_les_deux_blocs_restent_vides(devis):
@@ -242,13 +285,39 @@ def test_les_caracteres_du_bloc_existent_dans_WinAnsi(devis):
                   hauteur=60, taille=9)
     flux = _flux(_page_de_texte([cadre], valeurs, 595, 842))
 
-    # Une seule ecriture : le texte n'a pas ete coupe par un glyphe absent.
-    assert flux.count(') Tj') == 1
+    # Cinq cellules, cinq ecritures : aucune n'a ete coupee par un glyphe
+    # absent, et chacune est posee a SON abscisse -- c'est ce qui les
+    # aligne verticalement d'une ligne a l'autre.
+    assert flux.count(') Tj') == 5
     b = chr(92)
-    assert b + '227' in flux, 'tiret cadratin (0x97)'
-    assert b + '327' in flux, 'signe multiplie (0xD7)'
     assert b + '200' in flux, 'euro (0x80)'
     assert b + '262' in flux, 'exposant deux (0xB2)'
+    # Le tiret cadratin et le signe multiplie etaient le DECOR du texte
+    # libre. Les colonnes les rendent inutiles.
+    assert b + '227' not in flux, 'tiret cadratin'
+    assert b + '327' not in flux, 'signe multiplie'
+
+
+def test_les_points_de_suspension_existent_dans_WinAnsi(devis):
+    """`_tronque` coupe une designation trop longue avec U+2026.
+
+    Le caractere appartient a WinAnsi (0x85) : verifie SUR LE PDF RENDU et
+    non suppose -- U+202F avait passe la relecture et donne un carre noir
+    sur le devis du client.
+    """
+    from apps.sales.quote_pdf import _page_de_texte, valeurs_du_devis
+
+    _ligne(devis, 'materiel', quantity=Decimal('40'), unit='m2',
+           unit_price=Decimal('25'),
+           designation='Carrelage gres cerame rectifie grand format pose '
+                       'collee double encollage sur chape anhydrite fluide')
+    valeurs = valeurs_du_devis(devis)
+
+    cadre = Cadre(cle='designation_materiels', multiligne=True, largeur=200,
+                  hauteur=40, taille=9)
+    flux = _flux(_page_de_texte([cadre], valeurs, 595, 842))
+
+    assert chr(92) + '205' in flux, 'points de suspension (0x85)'
 
 
 def test_le_detail_n_entre_PAS_dans_les_totaux(devis):
