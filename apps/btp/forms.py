@@ -141,6 +141,38 @@ class BTPProjectForm(forms.ModelForm):
 
 
 class BTPQuoteForm(forms.ModelForm):
+    """Le devis BTP, et ce qu'il reprend du chantier a sa creation.
+
+    LES TROIS CASES NE SONT PAS DES CHAMPS DU MODELE, et c'est voulu :
+    elles disent ce qu'il faut FAIRE une fois le devis cree, pas ce que le
+    devis EST. Les enregistrer donnerait a chaque devis trois colonnes qui
+    ne veulent plus rien dire le lendemain de sa creation -- et qui
+    laisseraient croire qu'on peut les recocher pour tout reprendre une
+    seconde fois, en doublant les lignes.
+
+    Elles sont cochees par defaut : quelqu'un qui cree un devis DEPUIS un
+    chantier veut ce que le chantier contient. L'ecran de modification ne
+    les affiche pas (voir templates/btp/quote_form.html).
+    """
+
+    reprendre_fournitures = forms.BooleanField(
+        label='Reprendre les fournitures et le matériel',
+        required=False, initial=True,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        help_text="Au prix de vente du catalogue quand l'article en a un.")
+    reprendre_main_doeuvre = forms.BooleanField(
+        label="Reprendre la main-d'œuvre",
+        required=False, initial=True,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        help_text='Heures et taux horaire saisis sur le chantier, à leur '
+                  'prix de revient.')
+    reprendre_etapes = forms.BooleanField(
+        label='Reprendre les étapes du planning',
+        required=False, initial=True,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        help_text='Une ligne par étape, sans montant : une étape ne porte '
+                  'aucun prix.')
+
     class Meta:
         model = BTPQuote
         fields = ['project', 'customer', 'status', 'issue_date', 'validity_date', 'subject', 'notes']
