@@ -609,6 +609,44 @@ def test_les_taux_sont_ceux_de_taxas_et_non_une_seconde_table():
             assert taxas.palier(valeur, region) == r.REGIMES[code].palier
 
 
+def test_les_neuf_taux_regionaux_sont_ceux_en_vigueur():
+    """LES CHIFFRES EUX-MÊMES, ÉCRITS UNE FOIS DANS UN TEST.
+
+    Le garde ci-dessus interdit une SECONDE table, mais il resterait vert
+    si la seule table portait des taux périmés : il vérifie la cohérence,
+    pas l'exactitude. C'est exactement ce qui est arrivé — Madère y
+    figurait à 5 %, son taux d'avant le 1er octobre 2024 (Decreto
+    Legislativo Regional n.º 6/2024/M, article 21, qui l'a porté à 4 %).
+
+    L'erreur était cohérente avec elle-même : la table sert à CHOISIR le
+    taux et à le CLASSER pour le code QR, si bien qu'un 5 % émis était un
+    5 % parfaitement classé. Rien ne l'aurait signalée avant un contrôle.
+    D'où ce test, qui écrit les neuf nombres en toutes lettres.
+    """
+    attendu = {
+        taxas.CONTINENT: {'normal': 23, 'intermedia': 13, 'reduzida': 6},
+        taxas.ACORES: {'normal': 16, 'intermedia': 9, 'reduzida': 4},
+        taxas.MADERE: {'normal': 22, 'intermedia': 12, 'reduzida': 4},
+    }
+    for region, paliers in attendu.items():
+        for nom, valeur in paliers.items():
+            trouve = [t for t, p in
+                      taxas.PALIERS_PAR_REGION[region].items() if p == nom]
+            assert trouve == [Decimal(valeur)], (
+                f'{region} / {nom} : {trouve} au lieu de [{valeur}]')
+
+
+def test_le_taux_reduit_de_madere_vaut_quatre_pour_cent():
+    """Le cas de recette n° 9, en chiffres plutôt qu'en comparaison.
+
+    Le test du cas 9 compare Madère au continent sans écrire de nombre :
+    il resterait vert avec n'importe quel taux madérien différent de 6 %.
+    Celui-ci dit lequel.
+    """
+    assert r.taux(r.RED_227, taxas.MADERE) == Decimal('4')
+    assert r.taux(r.RED_223, taxas.MADERE) == Decimal('4')
+
+
 def test_une_region_inconnue_leve_plutot_que_de_deviner():
     with pytest.raises(r.RegionInconnue):
         r.taux(r.NOR, 'PT-XX')

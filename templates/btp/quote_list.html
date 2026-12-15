@@ -119,6 +119,7 @@
             <td>
               <div class="d-flex gap-1 justify-content-end">
                 <a href="{% url 'btp:quote_detail' qt.pk %}" class="orion-btn orion-btn-outline orion-orion-btn sm" title="{% trans 'Voir' %}"><i class="bi bi-eye"></i></a>
+                <a href="{% url 'btp:quote_pdf' qt.pk %}" target="_blank" rel="noopener" class="orion-btn orion-btn-outline orion-orion-btn sm" title="{% trans 'Devis en PDF' %}"><i class="bi bi-file-earmark-pdf"></i></a>
                 {% if qt.status == 'draft' %}
                 <a href="{% url 'btp:quote_send' qt.pk %}" class="orion-btn orion-btn-outline orion-orion-btn sm" title="{% trans 'Envoyer' %}"><i class="bi bi-send"></i></a>
                 {% endif %}
