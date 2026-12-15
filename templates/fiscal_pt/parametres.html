@@ -13,6 +13,17 @@
   <div class="orion-card-header"><h6 class="erp-card-title"><i class="bi bi-sliders me-2"></i>Paramètres de conformité</h6></div>
   <div class="p-3">
     {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    {% if revue %}
+    {% comment %}
+      Un AVERTISSEMENT et non un blocage : une revue en retard ne rend pas
+      la facture du jour irreguliere, elle rend le logiciel incertain. Cela
+      se corrige en regardant, pas en arretant l'entreprise de facturer.
+    {% endcomment %}
+    <div class="alert alert-warning d-flex gap-2">
+      <i class="bi bi-exclamation-triangle mt-1"></i>
+      <div>{{ revue.message }}</div>
+    </div>
+    {% endif %}
     {% for champ in form %}
     <div class="mb-3">
       {% if champ.field.widget.input_type == 'checkbox' %}

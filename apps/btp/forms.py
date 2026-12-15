@@ -56,7 +56,11 @@ class BTPProjectForm(forms.ModelForm):
             'code', 'name', 'metier', 'customer', 'status', 'description',
             'address', 'city', 'zip_code', 'project_manager', 'site_foreman',
             'start_date', 'end_date', 'actual_start_date', 'actual_end_date',
-            'estimated_budget', 'retention_rate', 'market_type', 'market_number', 'notes',
+            'estimated_budget', 'retention_rate', 'market_type', 'market_number',
+            'region_fiscale', 'usage_immeuble', 'type_intervention',
+            'en_aru', 'attestation_aru', 'destination_verba_242',
+            'justificatifs_verba_242', 'contrat_empreitada',
+            'notes',
         ]
         widgets = {
             'code': forms.TextInput(attrs={'class': 'form-control'}),
@@ -78,6 +82,19 @@ class BTPProjectForm(forms.ModelForm):
             'retention_rate': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'market_type': forms.TextInput(attrs={'class': 'form-control'}),
             'market_number': forms.TextInput(attrs={'class': 'form-control'}),
+            'region_fiscale': forms.Select(attrs={'class': 'form-select'}),
+            'usage_immeuble': forms.Select(attrs={'class': 'form-select'}),
+            'type_intervention': forms.Select(attrs={'class': 'form-select'}),
+            'destination_verba_242': forms.Select(
+                attrs={'class': 'form-select'}),
+            'en_aru': forms.CheckboxInput(
+                attrs={'class': 'form-check-input'}),
+            'contrat_empreitada': forms.CheckboxInput(
+                attrs={'class': 'form-check-input'}),
+            'attestation_aru': forms.ClearableFileInput(
+                attrs={'class': 'form-control'}),
+            'justificatifs_verba_242': forms.ClearableFileInput(
+                attrs={'class': 'form-control'}),
             'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
         }
 
@@ -265,6 +282,7 @@ class MaterialForm(forms.ModelForm):
         model = Material
         fields = ['kind', 'reference', 'name', 'category', 'unit',
                   'purchase_price', 'sale_price', 'vat_rate',
+                  'nature_fiscale', 'integre_au_batiment', 'exclu_verba_227',
                   'supplier', 'supplier_reference', 'description',
                   'prix_indicatif', 'is_active']
         widgets = {
@@ -285,6 +303,11 @@ class MaterialForm(forms.ModelForm):
                                                    'step': '0.0001'}),
             'vat_rate': forms.NumberInput(attrs={'class': 'form-control',
                                                  'step': '0.01'}),
+            'nature_fiscale': forms.Select(attrs={'class': 'form-select'}),
+            'integre_au_batiment': forms.CheckboxInput(
+                attrs={'class': 'form-check-input'}),
+            'exclu_verba_227': forms.CheckboxInput(
+                attrs={'class': 'form-check-input'}),
             'supplier': forms.Select(attrs={'class': 'form-select'}),
             'supplier_reference': forms.TextInput(attrs={'class': 'form-control'}),
             'description': forms.Textarea(attrs={'class': 'form-control',

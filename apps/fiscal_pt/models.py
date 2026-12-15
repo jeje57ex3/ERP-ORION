@@ -34,7 +34,8 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
-from . import assinatura, atcud, isencao, it4billing, qr, taxas, tipos
+from . import (assinatura, atcud, isencao, it4billing, qr, regime_tva,
+               taxas, tipos)
 
 #: Le format que le SAF-T (PT) impose au numéro de document.
 #:
@@ -367,6 +368,37 @@ class ParametresFiscauxPT(models.Model):
         help_text='Fixe le plafond au-delà duquel une facture simplifiée '
                   'n’est plus régulière. Une entreprise de travaux relève '
                   'du cas b).')
+    #: LE TITRE IMPIC, ET POURQUOI IL EST ICI ET PAS SUR `Company`.
+    #:
+    #: Sans alvará ni certificado, les travaux de construction sont
+    #: INTERDITS, l'autoliquidation ne s'applique pas, et le numéro doit
+    #: figurer sur toute facture de travaux (Lei 41/2015, art. 17.º,
+    #: n.º 3). C'est une obligation portugaise de bout en bout : elle vit
+    #: donc avec les autres paramètres portugais, et une entreprise
+    #: française ne voit jamais ces trois cases.
+    titre_impic = models.CharField(
+        'Titre IMPIC', max_length=20, blank=True,
+        choices=regime_tva.TITRES_IMPIC,
+        help_text='Alvará ou certificado délivré par l’IMPIC. Sans lui, '
+                  'les factures de travaux sont bloquées.')
+    numero_impic = models.CharField(
+        'N° du titre IMPIC', max_length=40, blank=True,
+        help_text='Imprimé sur chaque facture de travaux.')
+    titre_impic_valide_jusquau = models.DateField(
+        'Titre valable jusqu’au', null=True, blank=True,
+        help_text='Un titre expiré bloque l’émission : le renouvellement '
+                  'ne se voit nulle part ailleurs.')
+    #: LE CONTRÔLE N° 9 DU CAHIER DES CHARGES, rendu visible.
+    #:
+    #: La table des motifs de l'AT et la loi de finances changent. Une
+    #: date de dernière revue affichée à l'écran est ce qui fait qu'on
+    #: s'en aperçoit, là où un rappel dans un fichier de notes ne sert à
+    #: personne.
+    derniere_revue_tva = models.DateField(
+        'Dernière revue des règles de TVA', null=True, blank=True,
+        help_text='À refaire chaque 1er janvier et à chaque nouvelle '
+                  'version de la table des motifs de l’AT.')
+
     nom_editeur = models.CharField('Éditeur du logiciel', max_length=120,
                                    default='Orion')
     nif_editeur = models.CharField('NIF de l’éditeur', max_length=20,
