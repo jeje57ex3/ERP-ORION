@@ -55,16 +55,28 @@ main sur un devis BTP est plus souvent un consommable qu'un équipement.
 
 
 def _nature_de_la_ligne(ligne):
-    """La nature d'une ligne de devis BTP.
+    """La nature d'une ligne de devis BTP, du plus sûr au moins sûr.
 
-    `BTPQuoteLine` porte ce que `QuoteLine` n'a pas : un article du
-    catalogue, et donc son `kind`. C'est ce qui rend ici légitime une
-    déduction que le devis Ventes s'interdit — là-bas, classer une ligne
-    reviendrait à inventer une information qui n'existe nulle part.
-
-    Une action du catalogue EST de la main-d'œuvre : son `sale_price` est
-    « le taux facturé » (voir `Material.KIND_CHOICES`).
+    1. CE QUI EST DÉCLARÉ. `nature_detail` est une décision de
+       l'exploitant : elle l'emporte sur toute déduction, y compris sur
+       le catalogue. C'est le seul moyen de ranger une ligne de
+       main-d'œuvre tapée à la main — « exécution de finitions
+       verticales, 30 ML » — ailleurs que dans les fournitures.
+    2. CE QUE DIT LE CATALOGUE. `BTPQuoteLine` porte ce que `QuoteLine`
+       n'a pas : un article, et donc son `kind`. C'est ce qui rend ici
+       légitime une déduction que le devis Ventes s'interdit. Une action
+       du catalogue EST de la main-d'œuvre : son `sale_price` est « le
+       taux facturé » (voir `Material.KIND_CHOICES`).
+    3. CE QUE DIT L'UNITÉ. Pour les lignes écrites avant que la nature
+       existe : des heures reprises d'un chantier portent l'unité « h ».
+       Sans ce repli, tous les devis déjà enregistrés verraient leur
+       main-d'œuvre repasser dans les fournitures.
+    4. À DÉFAUT, fourniture — voir `NATURE_PAR_DEFAUT`.
     """
+    declaree = (getattr(ligne, 'nature_detail', '') or '').strip()
+    if declaree:
+        return declaree
+
     article = ligne.material
     if article is not None:
         nature = QuoteDetailLine.NATURE_DEPUIS_KIND.get(article.kind)

@@ -555,6 +555,62 @@ def _tronque(feuille, police, taille, texte, largeur):
     return (court.rstrip() + points) if court.strip() else ''
 
 
+def colonnes_demandees(champ, largeur):
+    """Les bords gauches des quatre colonnes reglees sur le cadre, ou None.
+
+    None et non une liste vide : l'absence de reglage doit rendre le
+    calage AUTOMATIQUE, pas un tableau a quatre colonnes de largeur nulle.
+
+    Tolerant a la saisie -- virgules, points-virgules ou espaces -- parce
+    que c'est un champ de texte et que personne ne devine le separateur
+    attendu. Toute valeur illisible annule le reglage entier plutot que
+    d'en garder la moitie : un tableau a moitie cale serait pire
+    qu'automatique, et l'exploitant verrait bien que rien n'a change.
+
+    Les bords doivent etre croissants et tenir dans le cadre. Un reglage
+    desordonne poserait les colonnes dans le desordre, ce qui ne se
+    rattrape pas a la lecture.
+    """
+    brut = (getattr(champ, 'colonnes', '') or '').strip()
+    if not brut:
+        return None
+    morceaux = brut.replace(';', ' ').replace(',', ' ').split()
+    if len(morceaux) != len(ALIGNEMENTS_DU_DETAIL) - 1:
+        return None
+    try:
+        bords = [float(morceau) for morceau in morceaux]
+    except ValueError:
+        return None
+    if bords != sorted(bords) or bords[0] <= 0:
+        return None
+    if largeur > 0 and bords[-1] >= largeur:
+        return None
+    return bords
+
+
+def _colonnes_imposees(reglees, gauche, droite, gouttiere, nombre):
+    """Les bords droits et les largeurs d'un tableau a colonnes reglees.
+
+    Les valeurs saisies sont les DEBUTS des colonnes. Le bord droit de
+    l'une est donc le debut de la suivante, moins la gouttiere : sans ce
+    retrait, un nombre cale a droite toucherait le premier caractere de la
+    colonne d'apres et les deux se liraient comme un seul mot. La derniere
+    colonne se termine au bord du cadre.
+
+    Largeurs IMPOSEES et non mesurees : une unite calee a gauche part du
+    debut de sa colonne, celui que l'exploitant a donne, et non de la
+    largeur de son propre contenu.
+    """
+    debuts = [gauche + bord for bord in reglees]
+    bords = [0.0] * nombre
+    for index in range(1, nombre):
+        bords[index] = (debuts[index] - gouttiere
+                        if index < len(debuts) else droite)
+    largeurs = [max(debuts[0] - gouttiere - gauche, 0.0)] + [
+        bords[index] - debuts[index - 1] for index in range(1, nombre)]
+    return bords, largeurs
+
+
 def _ecrire_tableau(feuille, champ, lignes, gauche, bas, largeur, hauteur):
     """Le detail des articles, colonnes alignees verticalement.
 
@@ -570,34 +626,61 @@ def _ecrire_tableau(feuille, champ, lignes, gauche, bas, largeur, hauteur):
     chaque devis.
     """
     police = _police(champ)
+    reglees = colonnes_demandees(champ, largeur)
     taille = int(champ.taille or 10)
 
     while True:
         largeurs = _largeur_des_colonnes(feuille, police, lignes, taille)
         gouttiere = taille * GOUTTIERE
-        chiffres = sum(largeurs[1:]) + gouttiere * max(len(largeurs) - 1, 0)
         besoin = len(lignes) * taille * INTERLIGNE
-        tient = ((largeur <= 0 or chiffres + largeurs[0] <= largeur)
-                 and (hauteur <= 0 or besoin <= hauteur))
+        droite = gauche + (largeur if largeur > 0
+                           else sum(largeurs) + gouttiere * len(largeurs))
+
+        if reglees is not None:
+            # LES COLONNES NE BOUGENT PAS, LEUR CONTENU DOIT Y TENIR.
+            # L'exploitant les a calees sous les titres imprimes sur son
+            # papier : reduire la police ne deplace donc rien ici, les
+            # bords venant du reglage et non de la mesure. Mais un montant
+            # plus large que sa colonne deborde vers la GAUCHE quand il est
+            # cale a droite, et vient se superposer au prix unitaire --
+            # deux nombres l'un sur l'autre, illisibles, et c'est bien pire
+            # qu'un texte d'un point plus petit.
+            _, imposees = _colonnes_imposees(
+                reglees, gauche, droite, gouttiere, len(largeurs))
+            tient_en_largeur = all(
+                mesuree <= imposee + 0.01
+                for mesuree, imposee in zip(largeurs[1:], imposees[1:]))
+        else:
+            chiffres = (sum(largeurs[1:])
+                        + gouttiere * max(len(largeurs) - 1, 0))
+            tient_en_largeur = (largeur <= 0
+                                or chiffres + largeurs[0] <= largeur)
+
+        tient = tient_en_largeur and (hauteur <= 0 or besoin <= hauteur)
         if taille <= 5 or tient:
             break
         taille -= 1
 
     feuille.setFont(police, taille)
-
-    # Le bord droit de chaque colonne numerique, en remontant depuis la
-    # droite du cadre. Sans largeur de cadre, on se rabat sur la largeur
-    # naturelle du tableau : un cadre non dimensionne ne doit pas tout
-    # empiler a l'abscisse zero.
-    droite = gauche + (largeur if largeur > 0
-                       else sum(largeurs) + gouttiere * len(largeurs))
     bords = [0.0] * len(largeurs)
-    curseur = droite
-    for index in range(len(largeurs) - 1, 0, -1):
-        bords[index] = curseur
-        curseur -= largeurs[index] + gouttiere
-    largeur_designation = max(curseur - gauche, 0.0)
 
+    if reglees is not None:
+        bords, largeurs = _colonnes_imposees(
+            reglees, gauche, droite, gouttiere, len(largeurs))
+    else:
+        # Depuis le bord DROIT du cadre, chaque colonne a la largeur de
+        # son contenu le plus large. Les poser depuis la gauche ferait
+        # dependre leur position de la designation la plus longue, qui
+        # change a chaque devis. Sans largeur de cadre, on se rabat sur la
+        # largeur naturelle du tableau : un cadre non dimensionne ne doit
+        # pas tout empiler a l'abscisse zero.
+        curseur = droite
+        for index in range(len(largeurs) - 1, 0, -1):
+            bords[index] = curseur
+            curseur -= largeurs[index] + gouttiere
+        largeurs[0] = max(curseur - gauche, 0.0)
+
+    largeur_designation = largeurs[0]
     haut = bas + hauteur if hauteur > 0 else bas
     ligne_de_base = haut - taille
     for cellules in lignes:

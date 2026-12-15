@@ -300,6 +300,7 @@ def quote_template_editor(request, pk):
             'alignement': champ.alignement,
             'couleur': champ.couleur,
             'multiligne': champ.multiligne,
+            'colonnes': champ.colonnes,
             'prefixe': champ.prefixe,
             'suffixe': champ.suffixe,
         }
@@ -426,6 +427,11 @@ def quote_template_save_frames(request, pk):
                 if cadre.get('couleur') in couleurs else '#000000'
             ),
             multiligne=bool(cadre.get('multiligne')),
+            # Les colonnes voyagent avec le cadre, comme la couleur et le
+            # multiligne : l'enregistrement REMPLACE tous les cadres, et
+            # les laisser au seul formulaire les effacerait au premier
+            # passage par l'editeur visuel.
+            colonnes=str(cadre.get('colonnes') or '')[:60],
             prefixe=str(cadre.get('prefixe') or '')[:40],
             suffixe=str(cadre.get('suffixe') or '')[:40],
         ))

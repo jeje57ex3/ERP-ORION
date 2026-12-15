@@ -385,7 +385,7 @@ class QuoteTemplateFieldForm(forms.ModelForm):
     class Meta:
         model = QuoteTemplateField
         fields = ['cle', 'page', 'x', 'y', 'taille', 'gras', 'alignement',
-                  'couleur', 'multiligne', 'prefixe', 'suffixe']
+                  'couleur', 'multiligne', 'colonnes', 'prefixe', 'suffixe']
         widgets = {
             'cle': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'page': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'min': 1}),
@@ -396,6 +396,9 @@ class QuoteTemplateFieldForm(forms.ModelForm):
             'alignement': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'couleur': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'multiligne': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'colonnes': forms.TextInput(attrs={
+                'class': 'form-control form-control-sm',
+                'placeholder': '180, 230, 280, 360'}),
             'prefixe': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
             'suffixe': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
         }

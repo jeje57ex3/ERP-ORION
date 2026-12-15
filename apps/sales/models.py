@@ -702,6 +702,33 @@ class QuoteTemplateField(models.Model):
                   'à la largeur du cadre et rempli du haut vers le bas. '
                   'Sinon il tient sur une seule ligne, réduite si besoin.')
 
+    colonnes = models.CharField(
+        'Colonnes du détail (pt)', max_length=60, blank=True, default='',
+        help_text='Pour les cadres « Détail des… » : où commence chaque '
+                  'colonne, en points depuis le bord GAUCHE du cadre, dans '
+                  'l’ordre quantité, unité, prix unitaire, total. '
+                  'Exemple : « 180, 230, 280, 360 ». Vide : les colonnes '
+                  'se calent automatiquement à droite du cadre.',
+    )
+    """POUR QUE LES COLONNES TOMBENT SOUS LES TITRES DU MODELE.
+
+    Le calage automatique dimensionne chaque colonne d'apres son contenu
+    et les range depuis le bord droit du cadre. C'est juste, lisible, et
+    cela n'a aucune raison de coincider avec les en-tetes imprimes sur le
+    papier a en-tete de l'exploitant -- « QTD. », « UN. », « PREÇO UN. »,
+    « TOTAL » sont a des abscisses que seul le modele connait. Les
+    chiffres tombaient donc a cote de leur titre.
+
+    En POINTS DEPUIS LE BORD GAUCHE DU CADRE, et non en abscisses de page :
+    deplacer le cadre emmene ses colonnes avec lui. Des abscisses absolues
+    auraient oblige a tout ressaisir au moindre ajustement.
+
+    Une chaine et non quatre colonnes : ce sont quatre nombres qui n'ont
+    de sens qu'ensemble, et qui ne servent qu'a trois cles sur vingt-huit.
+    Quatre champs numeriques vides sur chaque autre cadre seraient quatre
+    occasions de se tromper.
+    """
+
     prefixe = models.CharField(
         'Texte avant', max_length=40, blank=True,
         help_text='Exemple : « N° » ou « Client : ».',
