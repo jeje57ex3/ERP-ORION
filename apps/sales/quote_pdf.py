@@ -135,16 +135,63 @@ def _taux_tva_appliques(quote):
         (total_tva / total_ht * 100).quantize(Decimal('0.01')))
 
 
+SEPARATEUR_COLONNE = '\t'
+"""Ce qui separe deux colonnes dans un bloc de detail.
+
+La TABULATION et non un tiret : c'est un separateur de DONNEES, lu par le
+dessin pour poser chaque colonne a son abscisse. Un caractere visible
+servirait aussi de decor, et il faudrait alors le distinguer d'un tiret
+present dans une designation.
+
+Aucun chemin n'imprime jamais une tabulation telle quelle : le decoupage
+d'un paragraphe (`_lignes_du_cadre`) passe par `str.split()`, qui coupe
+sur toute espace blanche, et le chemin a une seule ligne la normalise
+explicitement. Une tabulation dessinee par reportlab ne produirait rien du
+tout -- deux colonnes collees, sans que rien ne le signale.
+"""
+
+ALIGNEMENTS_DU_DETAIL = ('left', 'right', 'left', 'right', 'right')
+"""Designation, quantite, unite, prix unitaire, total.
+
+L'unite est calee a GAUCHE de sa colonne alors que les nombres le sont a
+droite, et ce n'est pas une inconsequence : une unite calee a droite se
+colle au nombre qui la precede (« 2 u » puis « 12 ml » ne s'alignent plus
+sur rien). A gauche de sa propre colonne, elle forme une colonne nette.
+"""
+
+
+def _total_de_la_ligne(ligne):
+    """Le total d'une ligne de detail, sans jamais melanger les types.
+
+    `Decimal(str(...))` des deux cotes : ce depot a deja paye une
+    multiplication Decimal par float, qui donne un flottant et imprime
+    « 1000.0000000001 » sur un devis. Un total deja stocke (BTPQuoteLine)
+    ou deja calcule (QuoteDetailLine.total_ht) est prefere : c'est le
+    chiffre qui fait foi ailleurs dans l'ecran.
+    """
+    total = getattr(ligne, 'total_ht', None)
+    if total is not None:
+        return Decimal(str(total))
+    return (Decimal(str(ligne.quantity or 0))
+            * Decimal(str(ligne.unit_price or 0)))
+
+
 def _detail_des_lignes(quote, nature):
-    """Un bloc de texte : une ligne par article, avec quantité et PU HT.
+    """Un bloc tabulaire : une ligne par article, cinq colonnes.
 
-    Le séparateur est le tiret cadratin et le signe multiplié — tous deux
-    présents dans WinAnsi, contrairement à U+202F qui s'imprimait en carré
-    noir. Vérifié par un test qui rend réellement la page.
+    Designation, quantite, unite, prix unitaire, total. Les colonnes sont
+    separees par une tabulation et le dessin les aligne verticalement :
+    un bloc de texte libre laissait les nombres en escalier, et comparer
+    deux prix unitaires y demandait de les chercher.
 
-    Le « € » est écrit dans la ligne, et non laissé au suffixe du cadre :
+    Le « € » est écrit dans la cellule, et non laissé au suffixe du cadre :
     le suffixe ne peut se placer qu'à la fin du bloc entier, pas après
     chaque montant.
+
+    La designation est repliee sur une ligne : `designation` peut contenir
+    un retour a la ligne ou une tabulation, et l'un comme l'autre
+    decalerait les colonnes de cette ligne-la -- le prix imprime se
+    retrouverait en face du mauvais article.
     """
     if not quote.pk:
         # Le devis d'exemple de l'apercu n'est pas enregistre : interroger
@@ -158,12 +205,13 @@ def _detail_des_lignes(quote, nature):
         if ligne.nature == nature
     ]
     return '\n'.join(
-        '%s \u2014 %s %s \u00d7 %s\u00a0\u20ac' % (
-            ligne.designation,
+        SEPARATEUR_COLONNE.join((
+            ' '.join((ligne.designation or '').split()),
             _format_nombre(ligne.quantity),
-            ligne.unit,
-            _format_montant(ligne.unit_price),
-        )
+            ligne.unit or '',
+            '%s\u00a0\u20ac' % _format_montant(ligne.unit_price),
+            '%s\u00a0\u20ac' % _format_montant(_total_de_la_ligne(ligne)),
+        ))
         for ligne in lignes
     )
 
@@ -445,6 +493,133 @@ def _ecrire_ligne(feuille, champ, texte, gauche, ligne_de_base, largeur):
         feuille.drawString(gauche, ligne_de_base, texte)
 
 
+GOUTTIERE = 0.6
+"""Espace entre deux colonnes, en multiples de la taille du texte.
+
+Proportionnel et non fixe : un bloc reduit a 6 points par manque de place
+garderait, avec une gouttiere en points absolus, des colonnes aussi
+ecartees qu'a 10 points -- et la designation perdrait la largeur dont elle
+manque deja.
+"""
+
+
+def _colonnes_du_detail(texte):
+    """Les lignes d'un bloc tabulaire, ou None si le bloc n'en est pas un.
+
+    None et non une liste vide : un bloc ordinaire (les taches
+    principales, par exemple) doit suivre le chemin du texte libre, et une
+    liste vide s'y confondrait avec un tableau sans ligne.
+    """
+    if SEPARATEUR_COLONNE not in texte:
+        return None
+    return [ligne.split(SEPARATEUR_COLONNE)
+            for ligne in texte.splitlines() if ligne.strip()]
+
+
+def _largeur_des_colonnes(feuille, police, lignes, taille):
+    """La largeur de chaque colonne : celle de son contenu le plus large.
+
+    Mesuree, et non devinee d'apres un nombre de caracteres : Helvetica
+    n'est pas a chasse fixe, et « 111,00 » y est sensiblement plus etroit
+    que « 888,00 ». Des colonnes calculees au caractere se chevaucheraient
+    sur certaines factures et pas sur d'autres.
+    """
+    nombre = max(len(ligne) for ligne in lignes)
+    return [
+        max((feuille.stringWidth(ligne[index], police, taille)
+             for ligne in lignes if index < len(ligne)), default=0.0)
+        for index in range(nombre)
+    ]
+
+
+def _tronque(feuille, police, taille, texte, largeur):
+    """Le texte, raccourci avec des points de suspension s'il deborde.
+
+    Reserve a la colonne de designation d'un tableau. Ailleurs, ce depot
+    laisse deliberement deborder -- un debordement se voit, donc se
+    corrige. Ici il ne se verrait pas comme tel : la designation entrerait
+    dans la colonne des quantites, et l'on lirait un tableau faux plutot
+    qu'un texte trop long.
+
+    Les points de suspension sont le caractere U+2026, present dans
+    WinAnsi -- contrairement a U+202F, qui s'imprimait en carre noir. Un
+    test rend la page et relit le caractere.
+    """
+    if largeur <= 0 or feuille.stringWidth(texte, police, taille) <= largeur:
+        return texte
+    points = '…'
+    court = texte
+    while court and feuille.stringWidth(
+            court + points, police, taille) > largeur:
+        court = court[:-1]
+    return (court.rstrip() + points) if court.strip() else ''
+
+
+def _ecrire_tableau(feuille, champ, lignes, gauche, bas, largeur, hauteur):
+    """Le detail des articles, colonnes alignees verticalement.
+
+    La premiere colonne (la designation) est calee a gauche du cadre et
+    prend ce qui reste ; les autres sont posees a partir du bord DROIT,
+    chacune a la largeur de son contenu le plus large. C'est ce qui aligne
+    les quantites entre elles, les unites entre elles, les prix entre eux
+    -- un bloc de texte libre les laissait en escalier.
+
+    A partir de la droite, et non de la gauche : ce sont les nombres qui
+    doivent s'aligner. Les poser depuis la gauche ferait dependre leur
+    position de la longueur de la designation la plus longue, qui change a
+    chaque devis.
+    """
+    police = _police(champ)
+    taille = int(champ.taille or 10)
+
+    while True:
+        largeurs = _largeur_des_colonnes(feuille, police, lignes, taille)
+        gouttiere = taille * GOUTTIERE
+        chiffres = sum(largeurs[1:]) + gouttiere * max(len(largeurs) - 1, 0)
+        besoin = len(lignes) * taille * INTERLIGNE
+        tient = ((largeur <= 0 or chiffres + largeurs[0] <= largeur)
+                 and (hauteur <= 0 or besoin <= hauteur))
+        if taille <= 5 or tient:
+            break
+        taille -= 1
+
+    feuille.setFont(police, taille)
+
+    # Le bord droit de chaque colonne numerique, en remontant depuis la
+    # droite du cadre. Sans largeur de cadre, on se rabat sur la largeur
+    # naturelle du tableau : un cadre non dimensionne ne doit pas tout
+    # empiler a l'abscisse zero.
+    droite = gauche + (largeur if largeur > 0
+                       else sum(largeurs) + gouttiere * len(largeurs))
+    bords = [0.0] * len(largeurs)
+    curseur = droite
+    for index in range(len(largeurs) - 1, 0, -1):
+        bords[index] = curseur
+        curseur -= largeurs[index] + gouttiere
+    largeur_designation = max(curseur - gauche, 0.0)
+
+    haut = bas + hauteur if hauteur > 0 else bas
+    ligne_de_base = haut - taille
+    for cellules in lignes:
+        for index, cellule in enumerate(cellules):
+            if not cellule:
+                continue
+            if index == 0:
+                feuille.drawString(
+                    gauche, ligne_de_base,
+                    _tronque(feuille, police, taille, cellule,
+                             largeur_designation))
+                continue
+            alignement = (ALIGNEMENTS_DU_DETAIL[index]
+                          if index < len(ALIGNEMENTS_DU_DETAIL) else 'right')
+            if alignement == 'left':
+                feuille.drawString(bords[index] - largeurs[index],
+                                   ligne_de_base, cellule)
+            else:
+                feuille.drawRightString(bords[index], ligne_de_base, cellule)
+        ligne_de_base -= taille * INTERLIGNE
+
+
 def _ecrire_multiligne(feuille, champ, texte, gauche, bas, largeur, hauteur):
     """Un bloc de texte, rempli du HAUT du cadre vers le bas.
 
@@ -456,6 +631,12 @@ def _ecrire_multiligne(feuille, champ, texte, gauche, bas, largeur, hauteur):
     jusqu'a 5 points. En dessous, on laisse deborder : un debordement se
     voit et se corrige, un texte de 3 points ne se lit pas.
     """
+    colonnes = _colonnes_du_detail(texte)
+    if colonnes is not None:
+        _ecrire_tableau(feuille, champ, colonnes, gauche, bas, largeur,
+                        hauteur)
+        return
+
     taille = int(champ.taille or 10)
     while True:
         lignes = _lignes_du_cadre(feuille, champ, texte, taille)
@@ -535,6 +716,11 @@ def _page_de_texte(champs, valeurs, largeur, hauteur, images=None):
                                largeur_cadre, hauteur_cadre)
             continue
 
+        # Un cadre a une seule ligne recevant un bloc tabulaire
+        # dessinerait ses tabulations, c'est-a-dire RIEN : deux colonnes
+        # collees, sans que l'ecran ne le signale. Les retours a la ligne
+        # posaient deja le meme probleme avant les colonnes.
+        texte = ' '.join(texte.split())
         taille = _taille_qui_tient(feuille, champ, texte)
         feuille.setFont(_police(champ), taille)
 
