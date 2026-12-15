@@ -929,6 +929,43 @@ class BTPQuoteLine(models.Model):
     order = models.PositiveIntegerField('Ordre', default=0)
     is_section = models.BooleanField('Sous-total section', default=False)
 
+    NATURES = [
+        ('materiel', 'Matériel'),
+        ('fourniture', 'Fourniture'),
+        ('action', "Main-d'œuvre"),
+    ]
+    """Les trois blocs de detail du devis imprime.
+
+    Recopiees de `sales.QuoteDetailLine.NATURES` -- un test verifie que les
+    deux listes concordent. Les importer ferait dependre `apps.btp.models`,
+    charge tres tot, de `apps.sales.models`, qui pointe deja vers
+    `btp.Material` : le cycle ne se verrait qu'au demarrage.
+
+    Le libelle differe sur un point : « Main-d'oeuvre » plutot que
+    « Action ». Le code reste `action` -- c'est la meme chose, et c'est le
+    mot que l'exploitant emploie.
+    """
+
+    nature_detail = models.CharField(
+        'Nature (bloc du devis imprimé)', max_length=20, choices=NATURES,
+        blank=True, default='',
+        help_text='Dans quel bloc du devis imprimé cette ligne apparaît. '
+                  'Vide : déduite de l’article du catalogue, et à défaut '
+                  'rangée en fourniture.')
+    """CE QUI SE DEVINAIT, ET QUI SE DECLARE.
+
+    Le bloc de detail etait choisi d'apres le `kind` de l'article du
+    catalogue, et toute ligne sans article tombait en fourniture. Une
+    ligne de main-d'oeuvre tapee a la main -- « EXECUTION DE FINITIONS
+    VERTICALES, 30 ML » -- s'imprimait donc parmi les fournitures, et rien
+    a l'ecran ne permettait de la deplacer.
+
+    Vide et non « fourniture » par defaut : une ligne qui porte un article
+    doit suivre son catalogue, meme si le catalogue change de nature plus
+    tard. Une valeur ecrite ici l'emporte et ne bouge plus -- c'est une
+    decision de l'exploitant, pas une deduction.
+    """
+
     class Meta:
         ordering = ['order']
 

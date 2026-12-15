@@ -118,6 +118,31 @@
     }).join('');
   }
 
+  // Les trois cles qui dessinent un tableau. Recopiees du modele Django,
+  // ou elles s'appellent « designation_* » : un test verifie que les deux
+  // listes concordent, faute de quoi l'ecran proposerait les colonnes sur
+  // un cadre qui n'en a pas, ou les cacherait sur un cadre qui en a.
+  var CLES_DE_DETAIL = ['designation_materiels', 'designation_fournitures',
+    'designation_actions'];
+
+  function estUnDetail(cle) {
+    return CLES_DE_DETAIL.indexOf(cle) !== -1;
+  }
+
+  function apercuDesColonnes(cadre) {
+    // Ce que les colonnes donnent en abscisses de PAGE : c'est ce qu'on
+    // lit sur la grille de calage, alors que le reglage se compte depuis
+    // le cadre.
+    var morceaux = (cadre.colonnes || '').replace(/[;,]/g, ' ').split(/\s+/)
+      .filter(function (m) { return m !== ''; });
+    if (morceaux.length !== 4) { return ''; }
+    var absolues = morceaux.map(function (m) {
+      var valeur = parseFloat(m);
+      return isNaN(valeur) ? '?' : (cadre.x + valeur).toFixed(0);
+    });
+    return '<br>Soit, sur la page : x = ' + absolues.join(', ') + '.';
+  }
+
   function rendreInspecteur() {
     if (!selection) {
       inspecteur.innerHTML =
@@ -145,6 +170,15 @@
       + '<label><input type="checkbox" id="i-multiligne"'
       + (selection.multiligne ? ' checked' : '')
       + '> Texte sur plusieurs lignes</label>'
+      + (estUnDetail(selection.cle)
+        ? '<label>Colonnes du détail (pt depuis la gauche du cadre)'
+          + '  <input type="text" id="i-colonnes" maxlength="60" '
+          + 'placeholder="180, 230, 280, 360" value="'
+          + (selection.colonnes || '').replace(/"/g, '&quot;') + '"></label>'
+          + '<p class="aide">Quantité, unité, prix unitaire, total. '
+          + 'Vide : calage automatique à droite du cadre.'
+          + apercuDesColonnes(selection) + '</p>'
+        : '')
       + '<label>Texte avant'
       + '  <input type="text" id="i-prefixe" maxlength="40" value="'
       + (selection.prefixe || '').replace(/"/g, '&quot;') + '"></label>'
@@ -174,6 +208,22 @@
         marquerModifie();
         dessiner();
       });
+    var champColonnes = document.getElementById('i-colonnes');
+    if (champColonnes) {
+      champColonnes.addEventListener('input', function () {
+        selection.colonnes = this.value;
+        marquerModifie();
+        // L'apercu se recalcule a la frappe : les points PDF se comptent
+        // depuis la gauche du CADRE, et personne ne fait l'addition de
+        // tete pour verifier qu'ils tombent sous le bon titre.
+        var aide = this.parentNode.nextSibling;
+        if (aide) {
+          aide.innerHTML = 'Quantité, unité, prix unitaire, total. '
+            + 'Vide : calage automatique à droite du cadre.'
+            + apercuDesColonnes(selection);
+        }
+      });
+    }
 
     document.getElementById('i-taille').addEventListener('input', function () {
       selection.taille = parseInt(this.value, 10) || 10;

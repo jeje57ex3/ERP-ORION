@@ -87,6 +87,14 @@
               </div>
               {{ form.description.errors }}
             </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">{{ form.nature_detail.label }}</label>
+              {{ form.nature_detail }}
+              <div class="form-text">
+                {% trans "Dans quel bloc du devis imprimé cette ligne apparaît. Laissez vide pour suivre l'article du catalogue." %}
+              </div>
+              {{ form.nature_detail.errors }}
+            </div>
             <div class="col-md-3">
               <label class="form-label fw-semibold">{{ form.quantity.label }}</label>
               {{ form.quantity }}

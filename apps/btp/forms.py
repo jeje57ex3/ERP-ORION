@@ -698,13 +698,15 @@ class BTPQuoteLineForm(forms.ModelForm):
     class Meta:
         model = BTPQuoteLine
         fields = ['is_section', 'material', 'work_item', 'phase',
-                  'description', 'unit', 'quantity', 'unit_price', 'vat_rate']
+                  'description', 'nature_detail', 'unit', 'quantity',
+                  'unit_price', 'vat_rate']
         widgets = {
             'is_section': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'material': forms.Select(attrs={'class': 'form-select'}),
             'work_item': forms.Select(attrs={'class': 'form-select'}),
             'phase': forms.Select(attrs={'class': 'form-select'}),
             'description': forms.TextInput(attrs={'class': 'form-control'}),
+            'nature_detail': forms.Select(attrs={'class': 'form-select'}),
             'unit': forms.TextInput(attrs={'class': 'form-control'}),
             'quantity': forms.NumberInput(attrs={'class': 'form-control',
                                                  'step': '0.001'}),

@@ -42,6 +42,15 @@ SECTION_ETAPES = 'Étapes du chantier'
 UNITE_HEURE = 'h'
 UNITE_ETAPE = 'forfait'
 
+NATURE_MAIN_DOEUVRE = 'action'
+"""Le bloc du devis imprime ou vont les heures et les etapes.
+
+Lu sur le modele plutot qu'ecrit ici : une seconde chaine « action »
+recopiee divergerait le jour ou les natures changeraient de code, et la
+ligne tomberait alors silencieusement dans le bloc par defaut.
+"""
+assert NATURE_MAIN_DOEUVRE in dict(BTPQuoteLine.NATURES)
+
 
 def taux_de_vente_par_defaut():
     """Le taux de TVA d'une ligne de devis, lu sur le modèle.
@@ -187,6 +196,8 @@ def lignes_du_chantier(project, fournitures=True, main_doeuvre=True,
                 ordre += 1
                 lignes.append(BTPQuoteLine(
                     material=achat.material,
+                    # Laissee vide : une ligne qui porte un article suit
+                    # son catalogue. Voir BTPQuoteLine.nature_detail.
                     description=achat.description,
                     unit=achat.unit or 'u',
                     quantity=achat.quantity or 0,
@@ -203,6 +214,11 @@ def lignes_du_chantier(project, fournitures=True, main_doeuvre=True,
                 ordre += 1
                 lignes.append(BTPQuoteLine(
                     description=heure.description,
+                    # DECLAREE, et non deduite de l'unite « h » : une
+                    # heure saisie en « jour » ou en « forfait » est
+                    # toujours de la main-d'oeuvre, et s'imprimait
+                    # pourtant parmi les fournitures.
+                    nature_detail=NATURE_MAIN_DOEUVRE,
                     unit=UNITE_HEURE,
                     quantity=heure.hours or 0,
                     unit_price=heure.hourly_rate or 0,
@@ -230,6 +246,11 @@ def lignes_du_chantier(project, fournitures=True, main_doeuvre=True,
                 # `avertissements()` le dit.
                 lignes.append(BTPQuoteLine(
                     description=etape.name,
+                    # Une etape de chantier est du TRAVAIL : « depose de
+                    # l'ancienne etancheite », « nettoyage du support ».
+                    # Rangee en fourniture, elle faisait lire au client
+                    # une liste de materiaux ou figurent des taches.
+                    nature_detail=NATURE_MAIN_DOEUVRE,
                     unit=UNITE_ETAPE,
                     quantity=1,
                     unit_price=0,
