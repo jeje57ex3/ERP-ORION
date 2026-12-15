@@ -11,7 +11,7 @@ dépend de la région, ce qui est l'erreur qu'on ne voit pas venir.
     ────────────────────────────────────────────
     Normal              23 %     16 %     22 %
     Intermédiaire       13 %      9 %     12 %
-    Réduit               6 %      4 %      5 %
+    Réduit               6 %      4 %      4 %
     Exonéré              0 %      0 %      0 %
 
 Un taux de 22 % est le taux NORMAL à Madère et n'existe pas sur le
@@ -54,7 +54,23 @@ PALIERS_PAR_REGION = {
     MADERE: {
         Decimal('22'): 'normal',
         Decimal('12'): 'intermedia',
-        Decimal('5'): 'reduzida',
+        # 4 % ET NON 5 % DEPUIS LE 1er OCTOBRE 2024.
+        #
+        # Decreto Legislativo Regional n.º 6/2024/M, article 21 : le taux
+        # réduit de Madère passe de 5 % à 4 %. Cette table portait encore
+        # le 5 %, c'est-à-dire un taux périmé — et comme elle sert DANS LES
+        # DEUX SENS (choisir le taux à l'émission, et le classer pour le
+        # code QR), l'erreur était cohérente avec elle-même : rien ne
+        # l'aurait signalée avant un contrôle.
+        #
+        # Un document daté d'AVANT le 1er octobre 2024 reste légalement à
+        # 5 %. Il n'y en a aucun ici — la conformité portugaise date de
+        # novembre 2026 — mais si l'on en importait un jour, c'est ce
+        # qu'il faudrait traiter : un taux par période, et non un taux de
+        # plus dans cette table. Deux taux pointant sur « reduzida »
+        # rendraient `regime_tva.taux()` dépendant de l'ordre
+        # d'insertion du dictionnaire.
+        Decimal('4'): 'reduzida',
         Decimal('0'): 'isenta',
     },
 }
