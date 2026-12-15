@@ -79,6 +79,9 @@ urlpatterns = [
     path('devis/nouveau/', views.quote_create, name='quote_create'),
     path('devis/<int:pk>/', views.quote_detail, name='quote_detail'),
     path('devis/<int:pk>/modifier/', views.quote_edit, name='quote_edit'),
+    # « pdf » n'est pas un entier : cette adresse ne peut pas etre
+    # capturee par « devis/<int:pk>/ » juste au-dessus.
+    path('devis/<int:pk>/pdf/', views.quote_pdf, name='quote_pdf'),
     path('devis/<int:pk>/supprimer/', views.quote_delete, name='quote_delete'),
 
     # Situations

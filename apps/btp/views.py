@@ -8,6 +8,7 @@ from django.urls import reverse
 from .models import BTPProject, BTPQuote, SituationOfWorks, BTPTimesheet
 from .forms import BTPProjectForm, BTPQuoteForm, SituationForm, BTPTimesheetForm
 from . import reprise_de_chantier
+from . import devis_pdf
 from apps.crm.models import Customer
 
 
@@ -434,6 +435,54 @@ def quote_edit(request, pk):
         form = BTPQuoteForm(instance=quote)
         _borner_aux_fiches_de_l_entreprise(form, company, quote=quote)
     return render(request, 'btp/quote_form.html', {'form': form, 'quote': quote, 'action': 'edit'})
+
+
+@login_required
+def quote_pdf(request, pk):
+    """Le devis BTP imprime sur le modele PDF de l'exploitant.
+
+    Le MEME modele que les devis Ventes (`sales.QuoteTemplate`), et c'est
+    delibere : une entreprise a un papier a en-tete, pas deux. Un second
+    jeu de modeles obligerait a replacer chaque cadre, et les deux
+    finiraient par diverger sur la meme page.
+
+    Le modele se choisit par `?modele=` ; a defaut celui marque par defaut,
+    a defaut le premier actif.
+    """
+    from django.http import HttpResponse
+    from apps.sales.models import QuoteTemplate
+    from apps.sales.quote_pdf import ModeleDevisError
+
+    company = request.current_company
+    quote = get_object_or_404(BTPQuote, pk=pk, company=company)
+
+    modeles = QuoteTemplate.objects.filter(company=company, is_active=True)
+    demande = request.GET.get('modele')
+    modele = None
+    if demande:
+        # Le queryset est deja borne a l'entreprise : un identifiant venu
+        # d'une autre societe ne designe rien.
+        modele = modeles.filter(pk=demande).first()
+    if modele is None:
+        modele = modeles.filter(is_default=True).first() or modeles.first()
+
+    if modele is None:
+        messages.error(
+            request,
+            'Aucun modèle de devis actif. Déposez votre devis vierge en '
+            'PDF dans Ventes ▸ Modèles de devis, puis revenez ici.')
+        return redirect('btp:quote_detail', pk=pk)
+
+    try:
+        tampon = devis_pdf.remplir_le_modele(quote, modele)
+    except ModeleDevisError as exc:
+        messages.error(request, str(exc))
+        return redirect('btp:quote_detail', pk=pk)
+
+    reponse = HttpResponse(tampon.getvalue(), content_type='application/pdf')
+    reponse['Content-Disposition'] = (
+        f'inline; filename="{quote.number or "devis"}.pdf"')
+    return reponse
 
 
 @login_required
