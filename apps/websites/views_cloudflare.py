@@ -11,7 +11,7 @@ from .models_domains import CloudflareAccount, CloudflareTunnel, TunnelIngressRu
 from .forms_domains import CloudflareAccountForm
 from .cloudflare_service import (test_token, get_zones, refresh_account,
                                  fetch_cf_tunnels, fetch_tunnel_ingress,
-                                 droits_du_jeton)
+                                 droits_du_jeton, tester_ecriture_dns)
 from .cloudflared_service import ACTIONS, CloudflaredError, etat as etat_cloudflared, executer
 
 
@@ -444,5 +444,37 @@ def cloudflared_action(request, action):
             "Consultez le journal du tunnel.")
     else:
         messages.success(request, f"{libelle} : fait.")
+
+    return redirect('websites:cloudflare_dashboard')
+
+
+# ─── Prouver le droit d'ecriture ─────────────────────────────────────────────
+
+@login_required
+@require_POST
+def cloudflare_test_ecriture(request, pk):
+    """Ecrit vraiment, sur un nom cree pour cela, puis le retire.
+
+    SEPARE DE « Tester la connexion », ET CE N'EST PAS UNE COQUETTERIE.
+    Le test de connexion n'exerce que des lectures : on peut le lancer a
+    volonte, sans rien changer. Celui-ci ECRIT chez Cloudflare. Les
+    confondre ferait partir une ecriture au moment ou l'on croit seulement
+    verifier un reglage -- la meme raison qui fait de la propagation DNS un
+    bouton et non un effet de bord de l'enregistrement d'un domaine.
+
+    POST SEULEMENT, et le gabarit demande confirmation : une adresse
+    joignable en GET serait declenchable par un prefetch de navigateur.
+    """
+    company = _company(request)
+    account = get_object_or_404(CloudflareAccount, pk=pk, company=company)
+
+    for constat in tester_ecriture_dns(account):
+        texte = f"{constat['nom']} : {constat['detail']}"
+        if constat.get('action'):
+            texte = f"{texte} {constat['action']}"
+        if constat['ok']:
+            messages.success(request, texte)
+        else:
+            messages.error(request, texte)
 
     return redirect('websites:cloudflare_dashboard')

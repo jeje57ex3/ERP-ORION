@@ -12,6 +12,8 @@ urlpatterns = [
     # ─── Actions sur un compte ────────────────────────────────────────────────
     path('<int:pk>/modifier/',      v.cloudflare_edit,      name='cloudflare_edit'),
     path('<int:pk>/tester/',        v.cloudflare_test,      name='cloudflare_test'),
+    path('<int:pk>/tester-ecriture/', v.cloudflare_test_ecriture,
+         name='cloudflare_test_ecriture'),
     path('<int:pk>/toggle/',        v.cloudflare_toggle,    name='cloudflare_toggle'),
     path('<int:pk>/supprimer/',     v.cloudflare_delete,    name='cloudflare_delete'),
 

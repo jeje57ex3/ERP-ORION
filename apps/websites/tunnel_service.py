@@ -522,7 +522,25 @@ def parse_config_yml(path: str) -> dict:
 # ─── Sync DNS Cloudflare API ─────────────────────────────────────────────────
 
 def _cf_headers(api_token: str) -> dict:
-    return {'Authorization': f'Bearer {api_token}', 'Content-Type': 'application/json'}
+    """Les en-têtes d'authentification Cloudflare, jeton NETTOYÉ.
+
+    TROIS COPIES DE CET EN-TÊTE EXISTAIENT, ET UNE SEULE NETTOYAIT.
+    `cloudflare_service._headers` applique `.strip()` depuis longtemps,
+    avec une raison écrite noir sur blanc : un jeton copié depuis le
+    tableau de bord arrive souvent avec une espace ou un retour à la
+    ligne, ce qui rend l'en-tête Authorization invalide. Celle-ci et celle
+    de `CloudflareAccount.get_zones` ne le faisaient pas.
+
+    Le même jeton pouvait donc être accepté par un écran d'Orion et refusé
+    par un autre, sans que rien ne relie les deux — on conclut alors que
+    le jeton « a tout » puisque le premier écran le dit.
+
+    On délègue désormais à l'unique implémentation, plutôt que d'en
+    maintenir une quatrième : deux écritures de la même règle finissent
+    toujours par diverger, et c'est précisément ce qui s'est produit ici.
+    """
+    from .cloudflare_service import _headers
+    return _headers(api_token)
 
 
 def _get_zone_id(api_token: str, zone_name: str) -> str | None:
@@ -875,7 +893,22 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
         msg = errors[0].get('message', 'Erreur inconnue') if errors else 'Erreur inconnue'
         aide = ''
         if est_un_refus_de_droit(resp, data):
-            aide = f' — {AIDE_PERMISSION_DNS}'
+            # NOMMER LA ZONE ET LE COMPTE, car le conseil est inapplicable
+            # sans eux. « Vérifiez que la zone est bien incluse dans Zone
+            # Resources » ne dit pas LAQUELLE, et Orion peut détenir
+            # plusieurs comptes Cloudflare, donc plusieurs jetons : on
+            # corrige alors le mauvais, on reteste, et l'on conclut que le
+            # message ment. Le libellé du compte est celui de l'écran des
+            # comptes, pour qu'il se retrouve sans chercher.
+            #
+            # L'identifiant de zone est public — il figure sur la page
+            # d'accueil de la zone chez Cloudflare — et c'est lui qui permet
+            # de verifier qu'on regarde bien la meme. Le jeton, lui, n'est
+            # jamais montre, meme tronque.
+            ou = (f" Zone concernée : « {zone.get('name')} » "
+                  f"(identifiant {zone.get('id')}), atteinte avec le compte "
+                  f"Orion « {account.label} ».")
+            aide = f' — {AIDE_PERMISSION_DNS}{ou}'
         # RASSURER SUR L'ÉTAT EST PART DU MESSAGE : sans cette phrase, on ne
         # sait pas si l'échec a laissé le DNS à moitié défait, et l'on
         # n'ose plus rien retenter.
