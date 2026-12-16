@@ -53,6 +53,31 @@ def _nomme(constats, nom):
     return next(c for c in constats if c['nom'] == nom)
 
 
+JETON_ACTIF = {'success': True, 'result': {'id': 'tok', 'status': 'active'}}
+
+
+def _aiguille(suite):
+    """Repond a /user/tokens/verify, et delegue tout le reste a `suite`.
+
+    POURQUOI CE DECOR EXISTE. `droits_du_jeton` commence par verifier que
+    le jeton est RECONNU -- le seul point d'acces de Cloudflare qui ne
+    demande aucune permission, et donc le seul ou « Authentication error »
+    a une cause unique. Un decor qui renvoie la meme reponse a TOUTES les
+    URL faisait echouer cette premiere etape, et le diagnostic s'arretait
+    la : tous les constats suivants disparaissaient, y compris ceux que le
+    test voulait mesurer.
+
+    C'est le meme piege qu'un decor trop uniforme a deja tendu ici : une
+    fausse reponse unique ne represente pas une API qui a plusieurs points
+    d'acces aux exigences differentes.
+    """
+    def get(url, *a, **k):
+        if '/user/tokens/verify' in str(url):
+            return FausseReponse(JETON_ACTIF)
+        return suite(url, *a, **k)
+    return get
+
+
 def _tout_va_bien(monkeypatch):
     """Zones lues, DNS lu, tunnels lus : le decor nominal."""
     import requests
@@ -65,9 +90,8 @@ def _tout_va_bien(monkeypatch):
                             'zones': [{'id': 'z1', 'name': 'siecle.shop'}]})
     monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
                         lambda a: {'success': True, 'tunnels': [{'id': 't1'}]})
-    monkeypatch.setattr(requests, 'get',
-                        lambda *a, **k: FausseReponse(
-                            {'success': True, 'result': []}))
+    monkeypatch.setattr(requests, 'get', _aiguille(
+        lambda *a, **k: FausseReponse({'success': True, 'result': []})))
 
 
 # ═══ 1. LE CONSTAT QU'ON NE PEUT PAS FAIRE ══════════════════════════════════
@@ -115,35 +139,48 @@ def test_un_jeton_sans_aucune_zone_est_arrete_net(compte, monkeypatch):
     enregistrement, quelle que soit sa permission : c'est « Zone Resources »
     qui est vide. Continuer le diagnostic donnerait des constats sur une
     zone qui n'existe pas."""
+    import requests
+
     from apps.websites import cloudflare_service
     from apps.websites.cloudflare_service import droits_du_jeton
 
     monkeypatch.setattr(cloudflare_service, 'get_zones',
                         lambda t, page=1: {'success': True, 'total': 0,
                                            'zones': []})
+    # Sans ce decor, `verifier_le_jeton` partirait VRAIMENT sur le reseau :
+    # ce fichier promet qu'aucune requete ne sort.
+    monkeypatch.setattr(requests, 'get', _aiguille(
+        lambda *a, **k: FausseReponse({'success': True, 'result': []})))
 
     constats = droits_du_jeton(compte)
 
-    # Le constat de FORME precede celui des zones : on mesure donc le
-    # dernier, et surtout qu'aucun constat de DROIT ne suit.
-    assert [c['nom'] for c in constats] == ['Forme du jeton',
-                                            'Lecture des zones']
+    # Les constats de RECONNAISSANCE et de FORME precedent celui des zones :
+    # on mesure donc le dernier, et surtout qu'aucun constat de DROIT ne
+    # suit.
+    assert [c['nom'] for c in constats] == [
+        'Forme du jeton', 'Jeton reconnu par Cloudflare',
+        'Lecture des zones']
     assert constats[-1]['ok'] is False
     assert 'Zone Resources' in constats[-1]['action']
 
 
 def test_une_lecture_de_zones_refusee_est_nommee(compte, monkeypatch):
+    import requests
+
     from apps.websites import cloudflare_service
     from apps.websites.cloudflare_service import droits_du_jeton
 
     monkeypatch.setattr(cloudflare_service, 'get_zones',
                         lambda t, page=1: {'success': False, 'zones': [],
                                            'error': 'Invalid API Token'})
+    monkeypatch.setattr(requests, 'get', _aiguille(
+        lambda *a, **k: FausseReponse({'success': True, 'result': []})))
 
     constats = droits_du_jeton(compte)
 
-    assert [c['nom'] for c in constats] == ['Forme du jeton',
-                                            'Lecture des zones']
+    assert [c['nom'] for c in constats] == [
+        'Forme du jeton', 'Jeton reconnu par Cloudflare',
+        'Lecture des zones']
     assert 'Invalid API Token' in constats[-1]['detail']
 
 
@@ -157,8 +194,10 @@ def test_lire_une_zone_n_implique_pas_de_lire_son_dns(compte, monkeypatch):
     from apps.websites.cloudflare_service import droits_du_jeton
 
     _tout_va_bien(monkeypatch)
-    monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
-        {'success': False, 'errors': [{'message': 'Authentication error'}]}))
+    monkeypatch.setattr(requests, 'get', _aiguille(
+        lambda *a, **k: FausseReponse(
+            {'success': False,
+             'errors': [{'message': 'Authentication error'}]})))
 
     constats = droits_du_jeton(compte)
 
@@ -211,7 +250,7 @@ def test_un_reseau_coupe_ne_fait_pas_tomber_l_ecran(compte, monkeypatch):
     def tombe(*a, **k):
         raise requests.ConnectionError('coupe')
 
-    monkeypatch.setattr(requests, 'get', tombe)
+    monkeypatch.setattr(requests, 'get', _aiguille(tombe))
 
     dns = _nomme(droits_du_jeton(compte), 'Lecture du DNS')
     assert dns['ok'] is False
@@ -290,7 +329,7 @@ def _zones_multiples(monkeypatch, refusees=()):
                 {'message': 'Authentication error'}]})
         return FausseReponse({'success': True, 'result': []})
 
-    monkeypatch.setattr(requests, 'get', get)
+    monkeypatch.setattr(requests, 'get', _aiguille(get))
 
 
 def test_une_seconde_zone_refusee_ne_passe_pas_inapercue(compte, monkeypatch):
@@ -373,7 +412,7 @@ def test_un_refus_d_ecriture_nomme_la_zone_et_le_compte(db, monkeypatch):
                 'result_info': {'total_pages': 1}})
         return FausseReponse({'success': True, 'result': []})
 
-    monkeypatch.setattr(requests, 'get', get)
+    monkeypatch.setattr(requests, 'get', _aiguille(get))
     monkeypatch.setattr(requests, 'post', lambda *a, **k: FausseReponse(
         {'success': False,
          'errors': [{'code': 10000, 'message': 'Authentication error'}]}))
@@ -487,7 +526,9 @@ def test_une_zone_refusee_n_empeche_pas_de_tester_les_autres(compte,
     envoyes, _ = _ecriture(monkeypatch, refus_sur=('z-ely',))
     constats = tester_ecriture_dns(compte)
 
-    assert len(constats) == 2
+    assert [c['nom'] for c in constats] == [
+        'Écriture sur elysiums.fr', 'Écriture sur siecle.shop',
+        'Lecture et écriture comparées']
     assert len(envoyes) == 2
 
 
@@ -793,3 +834,205 @@ def test_le_tiret_et_le_souligne_sont_admis(compte, monkeypatch):
     forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
 
     assert forme['ok'] is True, forme['detail']
+
+
+# ═══ 8. L'ÉCART ENTRE CE QU'IL LIT ET CE QU'IL ÉCRIT ════════════════════════
+#
+# Les constats par zone sont exacts mais ne se lisent pas : il faut les
+# comparer de l'oeil pour voir que le jeton LIT plus de zones qu'il n'en
+# ECRIT. Or c'est cet ecart qui designe la cause -- un jeton a DEUX groupes
+# de permissions, « Read » sur toutes les zones et « DNS Edit » sur une
+# seule. L'interface de Cloudflare ne le montre pas d'un coup d'oeil, et
+# l'exploitant qui a coche « Edit » quelque part croit legitimement avoir
+# tout donne.
+
+def test_l_ecart_entre_lecture_et_ecriture_est_nomme(compte, monkeypatch):
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    _ecriture(monkeypatch, refus_sur=('z-scl',))
+    synthese = _nomme(tester_ecriture_dns(compte),
+                      'Lecture et écriture comparées')
+
+    assert synthese['ok'] is False
+    assert 'siecle.shop' in synthese['detail']
+    assert 'elysiums.fr' in synthese['detail']
+    assert 'Zone Resources' in synthese['action']
+
+
+def test_aucune_zone_ecrivable_designe_la_permission_elle_meme(compte,
+                                                               monkeypatch):
+    """DEUX CAUSES QUI DEMANDENT DEUX GESTES DIFFERENTS. Si une seule zone
+    refuse, c'est la liste « Zone Resources » du groupe « Edit » qui est
+    incomplete. Si TOUTES refusent, c'est la permission qui dit « Read ».
+    Confondre les deux envoie chercher au mauvais endroit."""
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    _ecriture(monkeypatch, refus_sur=('z-ely', 'z-scl'))
+    synthese = _nomme(tester_ecriture_dns(compte),
+                      'Lecture et écriture comparées')
+
+    assert 'AUCUNE' in synthese['detail']
+    assert 'Read' in synthese['action'] and 'Edit' in synthese['action']
+    # Le texte NOMME la fausse piste pour l'ecarter, ce qui est utile au
+    # lecteur. Ce qu'il ne doit pas faire, c'est y envoyer : on mesure donc
+    # la negation, et non l'absence du terme.
+    assert "pas une liste « Zone Resources » incomplète" in synthese['action']
+
+
+def test_tout_ecrivable_ne_produit_aucune_synthese(compte, monkeypatch):
+    """LE SILENCE ATTENDU : rien a comparer, rien a dire."""
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    _ecriture(monkeypatch)
+    noms = [c['nom'] for c in tester_ecriture_dns(compte)]
+
+    assert 'Lecture et écriture comparées' not in noms
+
+
+def test_une_zone_en_attente_est_signalee(compte, monkeypatch):
+    """CE QUE LA REPONSE DISAIT DEJA. Le statut de la zone arrive dans la
+    MEME reponse que sa liste : on l'avait, on ne le disait pas. Une zone
+    dont les serveurs de noms ne sont pas bascules n'est pas pleinement
+    pilotable, et le refus serait impute aux permissions."""
+    import requests
+
+    from apps.websites import cloudflare_service
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    monkeypatch.setattr(cloudflare_service, 'get_zones',
+                        lambda t, page=1: {'success': True, 'zones': [
+                            {'id': 'z-scl', 'name': 'siecle.shop',
+                             'status': 'pending',
+                             'account': {'name': 'Un autre compte'}}]})
+    monkeypatch.setattr(requests, 'post', lambda *a, **k: FausseReponse(
+        {'success': False, 'errors': [{'code': 10000,
+                                       'message': 'Authentication error'}]}))
+
+    constat = tester_ecriture_dns(compte)[0]
+
+    assert 'pending' in constat['action']
+    assert 'Un autre compte' in constat['action']
+
+
+def test_une_zone_active_n_ajoute_pas_de_bruit(compte, monkeypatch):
+    from apps.websites.cloudflare_service import _contexte_de_la_zone
+
+    assert _contexte_de_la_zone('active', '') == ''
+
+
+# ═══ 9. CE QU'UN JETON PEUT DIRE DE LUI-MÊME ════════════════════════════════
+
+def test_un_refus_de_lire_ses_permissions_est_explique(compte, monkeypatch):
+    """L'ANCIENNE VERSION RENVOYAIT UNE LISTE VIDE dans DEUX situations
+    opposees : aucune permission, et refus de repondre. Un `except: pass`
+    les rendait indistinguables -- et la fonction n'etait appelee par
+    personne, ce qui a longtemps cache le defaut."""
+    import requests
+
+    from apps.websites.cloudflare_service import lire_les_permissions
+
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
+        {'success': False, 'errors': [{'code': 9109,
+                                       'message': 'Unauthorized'}]}))
+
+    lecture = lire_les_permissions('jeton-de-test')
+
+    assert lecture['lisible'] is False
+    assert 'Unauthorized' in lecture['raison']
+    assert 'API Tokens' in lecture['raison']
+
+
+def test_un_jeton_revoque_est_distingue_d_un_jeton_sans_droits(compte,
+                                                               monkeypatch):
+    """/user/tokens/verify NE DEMANDE AUCUNE PERMISSION. Un refus la ne
+    peut donc pas venir des droits : c'est le seul endroit ou « Authen-
+    tication error » a une cause unique."""
+    import requests
+
+    from apps.websites.cloudflare_service import verifier_le_jeton
+
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
+        {'success': False, 'errors': [{'code': 1000,
+                                       'message': 'Invalid API Token'}]}))
+
+    verdict = verifier_le_jeton('jeton-de-test')
+
+    assert verdict['valide'] is False
+    assert 'AUCUNE permission' in verdict['detail']
+    assert 'révoqué' in verdict['detail'] or 'expiré' in verdict['detail']
+
+
+def test_un_jeton_actif_est_reconnu(monkeypatch):
+    import requests
+
+    from apps.websites.cloudflare_service import verifier_le_jeton
+
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
+        {'success': True, 'result': {'id': 'abc', 'status': 'active'}}))
+
+    assert verifier_le_jeton('jeton-de-test')['valide'] is True
+
+
+def test_un_jeton_suspendu_n_est_pas_tenu_pour_actif(monkeypatch):
+    """SUCCESS N'EST PAS ACTIVE. Cloudflare repond « success » en declarant
+    un jeton « disabled » ou « expired » : se fier au drapeau de succes
+    ferait annoncer valide un jeton qui ne l'est plus."""
+    import requests
+
+    from apps.websites.cloudflare_service import verifier_le_jeton
+
+    for statut in ('disabled', 'expired'):
+        monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
+            {'success': True, 'result': {'status': statut}}))
+        verdict = verifier_le_jeton('jeton-de-test')
+        assert verdict['valide'] is False, statut
+        assert statut in verdict['detail']
+
+
+def test_get_token_permissions_ne_ment_plus_par_omission(monkeypatch):
+    """La fonction historique est conservee -- elle est publique -- mais
+    elle delegue desormais, au lieu d'avaler l'echec."""
+    import requests
+
+    from apps.websites.cloudflare_service import get_token_permissions
+
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
+        {'success': False, 'errors': [{'message': 'Unauthorized'}]}))
+
+    assert get_token_permissions('jeton-de-test') == []
+
+
+def test_un_jeton_non_reconnu_arrete_le_diagnostic(compte, monkeypatch):
+    """CONTINUER SERAIT NUISIBLE. Si le jeton n'est pas reconnu, tous les
+    constats suivants seront rouges pour la meme raison, et l'ecran
+    donnerait quatre pistes de permissions alors qu'aucune n'est en cause.
+    """
+    import requests
+
+    from apps.websites import cloudflare_service
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    appels = []
+    monkeypatch.setattr(cloudflare_service, 'get_zones',
+                        lambda t, page=1: appels.append('zones') or {
+                            'success': True, 'zones': []})
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: FausseReponse(
+        {'success': False, 'errors': [{'message': 'Invalid API Token'}]}))
+
+    constats = droits_du_jeton(compte)
+
+    assert [c['nom'] for c in constats] == ['Forme du jeton',
+                                            'Jeton reconnu par Cloudflare']
+    assert appels == [], 'inutile d’interroger les zones d’un jeton refusé'
+    assert 'aucun réglage de permission' in constats[-1]['action']
+
+
+def test_un_jeton_reconnu_ne_reclame_rien(compte, monkeypatch):
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+
+    reconnu = _nomme(droits_du_jeton(compte), 'Jeton reconnu par Cloudflare')
+
+    assert reconnu['ok'] is True
+    assert reconnu['action'] == ''
