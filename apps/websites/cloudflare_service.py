@@ -238,19 +238,89 @@ def get_zones(api_token: str, page: int = 1) -> dict:
 
 
 def get_token_permissions(api_token: str) -> list[dict]:
-    """Récupère les permissions attachées au token."""
+    """Permissions du jeton — RAREMENT LISIBLES, et il faut le dire.
+
+    CETTE FONCTION A LONGTEMPS MENTI PAR OMISSION. Elle n'était appelée par
+    personne, et son `except: pass` renvoyait une liste vide aussi bien
+    quand le jeton n'avait aucune permission que lorsque Cloudflare avait
+    refusé de répondre. Deux situations opposées, un seul résultat.
+
+    POURQUOI LE REFUS EST LA NORME : `GET /user/tokens` exige
+    « User > API Tokens > Read ». Un jeton créé pour piloter du DNS ne la
+    porte presque jamais, et il ne peut donc pas s'interroger lui-même.
+    C'est la raison pour laquelle Orion prouve le droit d'écriture en
+    ÉCRIVANT (voir `tester_ecriture_dns`) plutôt qu'en lisant une liste de
+    permissions : la lecture est le chemin qui n'aboutit pas.
+
+    ON NE DEVINE PLUS LEQUEL EST LE BON JETON. L'ancienne version
+    retournait les policies du PREMIER jeton actif de la liste — pas
+    forcément celui qui venait de poser la question.
+    """
+    return lire_les_permissions(api_token).get('policies') or []
+
+
+def lire_les_permissions(api_token: str) -> dict:
+    """Tente la lecture et NOMME son échec. {lisible, policies, raison}."""
+    import requests
+
     try:
-        import requests
-        r = requests.get(f'{CF_BASE}/user/tokens', headers=_headers(api_token), timeout=10)
-        data = r.json()
-        if data.get('success') and data.get('result'):
-            tokens = data['result']
-            for token in tokens:
-                if token.get('status') == 'active':
-                    return token.get('policies', [])
-    except Exception:
-        pass
-    return []
+        r = requests.get(f'{CF_BASE}/user/tokens',
+                         headers=_headers(api_token), timeout=10)
+        donnees = r.json()
+    except Exception as exc:
+        return {'lisible': False, 'policies': [],
+                'raison': f'Cloudflare injoignable : {exc}'}
+
+    if not donnees.get('success'):
+        erreurs = donnees.get('errors') or []
+        msg = (erreurs[0].get('message') if erreurs else 'refus sans message')
+        return {'lisible': False, 'policies': [], 'raison': (
+            f"{msg} — ce jeton ne peut pas lire sa propre définition "
+            "(« User > API Tokens > Read » n'est pas coché). C'est le cas "
+            "normal, et c'est pourquoi Orion prouve le droit d'écriture en "
+            "écrivant.")}
+
+    return {'lisible': True, 'policies': [], 'raison': (
+        "Cloudflare a répondu, mais `GET /user/tokens` renvoie la liste des "
+        "jetons de l'utilisateur, sans dire lequel pose la question : on ne "
+        "peut pas en déduire les permissions de CELUI-CI.")}
+
+
+def verifier_le_jeton(api_token: str) -> dict:
+    """Interroge /user/tokens/verify. {valide, statut, detail}.
+
+    CE POINT D'ACCÈS-LÀ est ouvert à tout jeton, sans permission : c'est le
+    seul qui réponde toujours. Il ne dit rien des droits, mais il dit si le
+    jeton est ACTIF — un jeton révoqué, expiré, ou dont la date de début
+    n'est pas atteinte répond « Authentication error », exactement comme un
+    jeton sans droits.
+    """
+    import requests
+
+    try:
+        r = requests.get(f'{CF_BASE}/user/tokens/verify',
+                         headers=_headers(api_token), timeout=10)
+        donnees = r.json()
+    except Exception as exc:
+        return {'valide': False, 'statut': '',
+                'detail': f'Cloudflare injoignable : {exc}'}
+
+    if not donnees.get('success'):
+        erreurs = donnees.get('errors') or []
+        msg = erreurs[0].get('message') if erreurs else 'refus sans message'
+        return {'valide': False, 'statut': 'refusé', 'detail': (
+            f"{msg} — ce point d'accès ne demande AUCUNE permission. Un "
+            "refus ici ne vient donc pas des droits : le jeton est "
+            "révoqué, expiré, mal recopié, ou sa date de début n'est pas "
+            "atteinte.")}
+
+    resultat = donnees.get('result') or {}
+    statut = resultat.get('status') or ''
+    if statut != 'active':
+        return {'valide': False, 'statut': statut, 'detail': (
+            f"Cloudflare déclare ce jeton « {statut} » et non « active ».")}
+    return {'valide': True, 'statut': statut,
+            'detail': 'Jeton reconnu et actif.'}
 
 
 def fetch_cf_tunnels(account: "CloudflareAccount") -> dict:
@@ -841,6 +911,19 @@ def droits_du_jeton(account: "CloudflareAccount") -> list[dict]:
                 "Un jeton Cloudflare en compte 40 : vérifiez qu'il n'a pas "
                 "été tronqué au collage.")
 
+    # LE SEUL POINT D'ACCÈS QUI NE DEMANDE AUCUNE PERMISSION. Un refus ici
+    # ne peut donc pas venir des droits, et c'est ce qui le rend précieux :
+    # il sépare « jeton invalide » de « jeton sans droit », deux causes que
+    # Cloudflare annonce avec le MÊME « Authentication error ».
+    jeton = verifier_le_jeton(account.api_token)
+    constat('Jeton reconnu par Cloudflare', jeton['valide'], jeton['detail'],
+            '' if jeton['valide'] else
+            "Tant que ce constat est rouge, aucun réglage de permission ne "
+            "changera quoi que ce soit : c'est le jeton lui-même qui est en "
+            "cause.")
+    if not jeton['valide']:
+        return constats
+
     zones = get_zones(account.api_token)
     liste = zones.get('zones') or []
     if not zones.get('success'):
@@ -991,8 +1074,17 @@ def tester_ecriture_dns(account: "CloudflareAccount") -> list[dict]:
     marque = timezone.now().strftime('%Y%m%d%H%M%S')
     entetes = _headers(account.api_token)
 
+    lisibles = [z.get('name', '') for z in liste]
+    ecrivables = []
+
     for zone in liste:
         nom_zone = zone.get('name', '')
+        # Le statut et le compte viennent de la MÊME réponse que la liste :
+        # on les avait déjà, on ne les disait pas. Une zone « pending » ou
+        # logée dans un autre compte Cloudflare explique un refus que l'on
+        # imputerait sinon aux permissions.
+        statut_zone = zone.get('status') or ''
+        compte_zone = ((zone.get('account') or {}).get('name') or '')
         url = f"{CF_BASE}/zones/{zone.get('id')}/dns_records"
         charge = {
             'type': 'TXT',
@@ -1022,7 +1114,8 @@ def tester_ecriture_dns(account: "CloudflareAccount") -> list[dict]:
                     "Dans Cloudflare ▸ API Tokens ▸ ce jeton, la ligne "
                     "« Zone > DNS » doit dire « Edit », et « Zone "
                     f"Resources » doit inclure « {nom_zone} » — inclure la "
-                    "zone n'est pas la même chose que lui donner le droit.")
+                    "zone n'est pas la même chose que lui donner le droit."
+                    + _contexte_de_la_zone(statut_zone, compte_zone))
             constats.append({
                 'nom': f'Écriture sur {nom_zone}', 'ok': False,
                 'detail': f'Refusée : {detail}', 'action': action})
@@ -1040,6 +1133,7 @@ def tester_ecriture_dns(account: "CloudflareAccount") -> list[dict]:
                 retire = False
 
         if retire:
+            ecrivables.append(nom_zone)
             constats.append({
                 'nom': f'Écriture sur {nom_zone}', 'ok': True,
                 'detail': "Confirmée : un enregistrement de test a été créé "
@@ -1056,4 +1150,67 @@ def tester_ecriture_dns(account: "CloudflareAccount") -> list[dict]:
                           "Cloudflare. Le droit d'écriture, lui, est "
                           "confirmé."})
 
+    # ─── La synthèse, qui est la seule chose vraiment actionnable ────────
+    #
+    # Les constats par zone sont exacts mais ne se lisent pas : il faut les
+    # comparer de l'œil pour voir que le jeton LIT plus de zones qu'il
+    # n'en ÉCRIT. Or c'est précisément cet écart qui désigne la cause — un
+    # jeton à deux groupes de permissions, « Read » sur toutes les zones et
+    # « DNS Edit » sur une seule, ce que l'interface de Cloudflare ne
+    # montre pas d'un coup d'œil.
+    refusees = [n for n in lisibles if n and n not in ecrivables]
+    if lisibles and refusees and ecrivables:
+        constats.append({
+            'nom': 'Lecture et écriture comparées', 'ok': False,
+            'detail': (
+                f"Ce jeton LIT {len(lisibles)} zone(s) et ÉCRIT sur "
+                f"{len(ecrivables)} : {', '.join(ecrivables)}. Refus sur : "
+                f"{', '.join(refusees)}."),
+            'action': (
+                "Cet écart désigne la cause : le jeton porte DEUX groupes "
+                "de permissions, et celui qui donne « Zone > DNS > Edit » "
+                "ne couvre pas toutes les zones. Dans Cloudflare ▸ My "
+                "Profile ▸ API Tokens ▸ ce jeton ▸ Edit, regardez la ligne "
+                "« Zone > DNS > Edit » et son « Zone Resources » : c'est "
+                f"LÀ qu'il faut ajouter {', '.join(refusees)}, et non dans "
+                "le groupe de lecture. Un jeton créé pour un domaine ne "
+                "couvre pas ceux ajoutés au compte plus tard.")})
+    elif lisibles and refusees and not ecrivables:
+        constats.append({
+            'nom': 'Lecture et écriture comparées', 'ok': False,
+            'detail': (
+                f"Ce jeton LIT {len(lisibles)} zone(s) et n'écrit sur "
+                "AUCUNE."),
+            'action': (
+                "Aucune zone n'accepte l'écriture : ce n'est donc pas une "
+                "liste « Zone Resources » incomplète, mais la permission "
+                "elle-même. La ligne « Zone > DNS » du jeton dit « Read » "
+                "et doit dire « Edit ». Un jeton existant SE MODIFIE "
+                "(Cloudflare ▸ My Profile ▸ API Tokens ▸ ce jeton ▸ Edit), "
+                "il n'est pas nécessaire d'en créer un autre — mais "
+                "vérifiez que vous modifiez bien celui qui est enregistré "
+                "dans Orion, et non un homonyme plus ancien.")})
+
     return constats
+
+
+def _contexte_de_la_zone(statut: str, compte: str) -> str:
+    """Ce que la réponse de Cloudflare disait déjà sur cette zone.
+
+    Une zone « pending » n'a pas encore ses serveurs de noms basculés, et
+    une zone logée dans un AUTRE compte Cloudflare n'est pas couverte par
+    un jeton limité à « Account Resources ». Les deux produisent un refus
+    qu'on imputerait sinon aux seules permissions DNS.
+    """
+    morceaux = []
+    if statut and statut != 'active':
+        morceaux.append(
+            f" Cette zone est au statut « {statut} » chez Cloudflare, et "
+            "non « active » : tant que ses serveurs de noms ne sont pas "
+            "basculés, elle n'est pas pleinement pilotable.")
+    if compte:
+        morceaux.append(
+            f" Zone logée dans le compte Cloudflare « {compte} » : si ce "
+            "n'est pas celui que vise le jeton, aucune permission de zone "
+            "n'y donnera accès.")
+    return ''.join(morceaux)
