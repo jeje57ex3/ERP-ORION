@@ -230,8 +230,17 @@ def publier_ingress_du_tunnel(tunnel: "CloudflareTunnel",
             "publier. Publier une liste vide effacerait la configuration "
             "distante, ce qui est refusé.")}
 
+    # Les hotes a defendre sont lus EN BASE, sur les regles elles-memes, et
+    # non deduits d'un reglage : l'exploitant coche « Regle protegee » depuis
+    # l'interface, et c'est sa decision qui fait foi.
+    hotes_proteges = list(
+        tunnel.ingress_rules.filter(protegee=True)
+        .exclude(hostname='')
+        .values_list('hostname', flat=True))
+
     from .cloudflare_service import publier_ingress
-    return publier_ingress(account, tunnel.tunnel_id, regles, a_blanc=a_blanc)
+    return publier_ingress(account, tunnel.tunnel_id, regles, a_blanc=a_blanc,
+                           hotes_proteges=hotes_proteges)
 
 
 def install_connector_from_account(tunnel) -> tuple[bool, str]:

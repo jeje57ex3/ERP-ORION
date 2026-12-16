@@ -314,6 +314,26 @@ class TunnelIngressRule(models.Model):
         help_text='Ex: http://localhost:8000',
     )
     order = models.PositiveSmallIntegerField('Ordre', default=0)
+    # SÉPARER L'ACCÈS À L'ERP DES SITES WEB.
+    #
+    # Une publication remplace la configuration ENTIÈRE du tunnel : une
+    # erreur sur un site web peut donc emporter la règle par laquelle
+    # l'ERP lui-même est joignable — et l'écran qui permettrait de la
+    # réparer devient alors inaccessible, ce qui n'est rattrapable que
+    # depuis le tableau de bord Cloudflare.
+    #
+    # Ce drapeau est volontairement porté par la RÈGLE et non déduit d'un
+    # réglage : l'exploitant n'a pas de terminal, il doit pouvoir le
+    # cocher et le décocher depuis l'interface. Deux réglages voisins
+    # (`ORION_PUBLIC_LOGIN_URL`, `SIECLE_STORE_DOMAIN`) existent d'ailleurs
+    # sans être lus par aucun settings — s'y fier donnerait une protection
+    # qui ne protège rien.
+    protegee = models.BooleanField(
+        'Règle protégée', default=False,
+        help_text="Empêche une publication de supprimer cette règle ou d'en "
+                  "changer le service. À cocher pour le domaine par lequel "
+                  "l'ERP est joignable.",
+    )
     is_active = models.BooleanField('Actif', default=True)
     dns_synced = models.BooleanField('DNS synchronisé', default=False)
     dns_synced_at = models.DateTimeField('DNS sync à', null=True, blank=True)

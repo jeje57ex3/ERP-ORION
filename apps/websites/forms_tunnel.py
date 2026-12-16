@@ -51,12 +51,16 @@ class TunnelIngressRuleForm(forms.ModelForm):
 
     class Meta:
         model = TunnelIngressRule
-        fields = ['hostname', 'local_port', 'service', 'order', 'is_active', 'website']
+        # « protegee » voyage AVEC le formulaire : sans cela, le drapeau
+        # n'est réglable que depuis un terminal, et l'exploitant n'en a pas.
+        fields = ['hostname', 'local_port', 'service', 'order', 'is_active',
+                  'protegee', 'website']
         widgets = {
             'hostname': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'login.elysiums.fr'}),
             'service': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'http://localhost:9000'}),
             'order': forms.NumberInput(attrs={'class': 'form-control', 'min': 0}),
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'protegee': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'website': forms.Select(attrs={'class': 'form-select'}),
         }
 

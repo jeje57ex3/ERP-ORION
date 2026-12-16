@@ -482,7 +482,8 @@ def fusionner_ingress(config: dict, regles: list[dict]) -> dict:
 
 
 def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
-                    regles: list[dict], a_blanc: bool = False) -> dict:
+                    regles: list[dict], a_blanc: bool = False,
+                    hotes_proteges: "list[str] | tuple[str, ...]" = ()) -> dict:
     """Publie des regles d'ingress dans la configuration DISTANTE du tunnel.
 
     C'est la piece qui manquait. L'ERP savait deja ecrire un config.yml
@@ -497,6 +498,12 @@ def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
     lecture -> fusion -> ecriture, et le refus d'ecrire si la lecture a
     echoue : publier a l'aveugle effacerait les regles existantes, dont
     celle qui donne acces a l'ERP.
+
+    hotes_proteges separe l'acces a l'ERP des sites web : la publication
+    est refusee si elle changerait le service de l'un d'eux, ou le faisait
+    disparaitre. C'est la garde demandee pour ne pas « melanger » -- une
+    erreur sur un site ne doit pas pouvoir emporter l'adresse par laquelle
+    l'ERP, et donc cet ecran meme, reste joignable.
 
     a_blanc=True calcule et retourne tout sans rien ecrire.
 
@@ -538,6 +545,40 @@ def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
         return {**vide, 'success': False, 'error': (
             'Publication annulée : la fusion aurait supprimé '
             f'{", ".join(sorted(perdus))}. Rien n\'a été écrit.')}
+
+    # ─── Les règles protégées ────────────────────────────────────────────
+    #
+    # Le contrôle precedent n'attrape qu'une DISPARITION. Un detournement
+    # est tout aussi grave et passe inapercu : l'hote reste present, son
+    # service pointe ailleurs, et l'ERP repond 502 sur sa propre adresse.
+    # On compare donc les services, pas seulement les noms.
+    proteges = {_normaliser_hostname(h) for h in (hotes_proteges or []) if h}
+    if proteges:
+        def _services(cfg):
+            entrees = cfg.get('ingress') if isinstance(cfg, dict) else None
+            return {_normaliser_hostname(e.get('hostname', '')):
+                    (e.get('service') or '')
+                    for e in (entrees or [])
+                    if isinstance(e, dict) and e.get('hostname')}
+
+        services_avant = _services(avant)
+        services_apres = _services(fusion['config'])
+        touches = []
+        for hote in sorted(proteges):
+            if hote not in services_avant:
+                # Protege mais absent de la configuration distante : rien a
+                # defendre, et refuser ici empecherait de poser la regle.
+                continue
+            if services_avant[hote] != services_apres.get(hote, ''):
+                touches.append(
+                    f"{hote} ({services_avant[hote]} → "
+                    f"{services_apres.get(hote) or 'supprimé'})")
+        if touches:
+            return {**vide, 'success': False, 'error': (
+                'Publication annulée : elle toucherait une règle protégée — '
+                + '; '.join(touches) + ". Rien n'a été écrit. Ces règles "
+                "donnent accès à l'ERP ; pour les modifier malgré tout, "
+                "décochez « Règle protégée » sur la règle concernée.")}
 
     avertissement = ''
     if lecture['source'] == 'local':
