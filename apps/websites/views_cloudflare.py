@@ -9,7 +9,9 @@ from django.views.decorators.http import require_POST
 
 from .models_domains import CloudflareAccount, CloudflareTunnel, TunnelIngressRule
 from .forms_domains import CloudflareAccountForm
-from .cloudflare_service import test_token, get_zones, refresh_account, fetch_cf_tunnels, fetch_tunnel_ingress
+from .cloudflare_service import (test_token, get_zones, refresh_account,
+                                 fetch_cf_tunnels, fetch_tunnel_ingress,
+                                 droits_du_jeton)
 from .cloudflared_service import ACTIONS, CloudflaredError, etat as etat_cloudflared, executer
 
 
@@ -145,10 +147,25 @@ def cloudflare_test(request, pk):
     account = get_object_or_404(CloudflareAccount, pk=pk, company=company)
     result = refresh_account(account)
     if result['success']:
+        # « CONNEXION OK » TOUT COURT ETAIT UN SILENCE RASSURANT : ce test ne
+        # verifie QUE la validite du jeton, jamais un droit. Il repondait
+        # donc « reussi » pendant que la propagation DNS et la publication
+        # d'ingress echouaient toutes les deux, et l'on cherchait la panne
+        # ailleurs. On rend desormais chaque constat, y compris celui qu'on
+        # ne peut pas faire : les ecritures ne sont pas testees.
+        constats = droits_du_jeton(account)
         messages.success(
             request,
             f'Connexion Cloudflare OK — {result.get("zones_count", 0)} zone(s) accessible(s).'
         )
+        for constat in constats:
+            texte = f"{constat['nom']} : {constat['detail']}"
+            if constat.get('action'):
+                texte = f"{texte} {constat['action']}"
+            if constat['ok']:
+                messages.info(request, texte)
+            else:
+                messages.warning(request, texte)
     else:
         messages.error(request, f'Connexion échouée : {result.get("error", "Erreur inconnue")}')
     return redirect('websites:cloudflare_dashboard')

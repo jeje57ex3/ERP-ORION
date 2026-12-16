@@ -678,3 +678,109 @@ def refresh_account(account: "CloudflareAccount") -> dict:
         'zones_count': zones_result.get('total', 0),
         'zones': zones_result.get('zones', []),
     }
+
+
+# ─── Ce que le jeton sait faire, et ce qu'on n'a pas verifie ────────────────
+
+def droits_du_jeton(account: "CloudflareAccount") -> list[dict]:
+    """Les droits REELLEMENT exerçables avec ce jeton, constat par constat.
+
+    POURQUOI : « Connexion Cloudflare OK » ÉTAIT UN SILENCE RASSURANT.
+
+    `test_token` ne vérifie qu'une chose — que le jeton est reconnu et qu'il
+    peut lire un compte. Il répond donc « réussi » à un jeton qui n'a aucun
+    droit d'écriture, et l'écran affichait « Connexion OK — N zone(s)
+    accessible(s) » pendant que la propagation DNS et la publication
+    d'ingress échouaient toutes les deux. On cherchait la panne ailleurs,
+    puisque la connexion était « bonne ».
+
+    CE QUE CETTE FONCTION MESURE, ET CE QU'ELLE NE MESURE PAS
+
+    Elle n'exerce QUE DES LECTURES. Un échec de lecture est alors un verdict
+    CERTAIN : qui ne peut pas lire ne pourra pas écrire. Un succès, lui, ne
+    promet rien sur l'écriture — « Read » et « Edit » sont deux permissions
+    distinctes, et c'est précisément le piège dans lequel on tombe.
+
+    ON NE TESTE AUCUNE ÉCRITURE, et c'est délibéré. Il faudrait écrire pour
+    le savoir : créer puis effacer un enregistrement dans le DNS de
+    production de l'exploitant, ou publier une configuration de tunnel. Un
+    bouton « tester » qui modifie la production n'est pas un test. On
+    préfère dire franchement ce qui n'a pas été vérifié plutôt que de le
+    laisser croire — c'est ce silence-là qui a coûté cher.
+    """
+    constats = []
+
+    def constat(nom, ok, detail, action=''):
+        constats.append({'nom': nom, 'ok': ok, 'detail': detail,
+                         'action': action})
+
+    zones = get_zones(account.api_token)
+    liste = zones.get('zones') or []
+    if not zones.get('success'):
+        constat('Lecture des zones', False,
+                f"Refusée : {zones.get('error') or 'erreur inconnue'}",
+                "Le jeton doit porter « Zone > Zone > Read » au minimum.")
+        return constats
+    if not liste:
+        constat('Lecture des zones', False,
+                "Le jeton est valide mais ne voit AUCUNE zone. Les écritures "
+                "DNS échoueront toutes, quelle que soit la permission.",
+                "Dans le jeton, section « Zone Resources », incluez la ou "
+                "les zones concernées.")
+        return constats
+
+    constat('Lecture des zones', True,
+            f"{len(liste)} zone(s) visible(s) : "
+            + ', '.join(sorted(z.get('name', '') for z in liste)[:8]))
+
+    # Les enregistrements d'une zone : c'est « Zone > DNS > Read ». Lire les
+    # zones ne l'implique pas — ce sont deux permissions differentes, et un
+    # jeton peut voir une zone sans voir son DNS.
+    premiere = liste[0]
+    try:
+        import requests
+        r = requests.get(
+            f"{CF_BASE}/zones/{premiere.get('id')}/dns_records",
+            params={'per_page': 1}, headers=_headers(account.api_token),
+            timeout=10)
+        donnees = r.json()
+    except Exception as exc:
+        donnees = {'success': False, 'errors': [{'message': str(exc)}]}
+
+    if donnees.get('success'):
+        constat('Lecture du DNS', True,
+                f"Les enregistrements de « {premiere.get('name')} » se "
+                "lisent.")
+    else:
+        erreurs = donnees.get('errors') or []
+        detail = erreurs[0].get('message') if erreurs else 'erreur inconnue'
+        constat('Lecture du DNS', False,
+                f"Refusée sur « {premiere.get('name')} » : {detail}",
+                "Le jeton doit porter « Zone > DNS > Read », et « Edit » "
+                "pour propager un domaine.")
+
+    # Les tunnels : permission de COMPTE, pas de zone. Un jeton taille pour
+    # le DNS echoue ici sans que rien ne le relie au DNS.
+    tunnels = fetch_cf_tunnels(account)
+    if tunnels.get('success'):
+        constat('Lecture des tunnels', True,
+                f"{len(tunnels.get('tunnels') or [])} tunnel(s) visible(s).")
+    else:
+        constat('Lecture des tunnels', False,
+                f"Refusée : {tunnels.get('error')}",
+                "Le jeton doit porter « Account > Cloudflare Tunnel > Read », "
+                "et « Edit » pour publier l'ingress.")
+
+    # LE CONSTAT LE PLUS IMPORTANT EST CELUI QU'ON NE PEUT PAS FAIRE.
+    constat('Droits d’écriture', False,
+            "NON VÉRIFIÉS. Tester une écriture demanderait d'écrire "
+            "vraiment dans votre DNS ou dans la configuration de votre "
+            "tunnel : un bouton « tester » n'a pas à modifier la "
+            "production. Les lectures ci-dessus peuvent donc toutes "
+            "réussir alors que « Propager le DNS » et « Publier chez "
+            "Cloudflare » échouent.",
+            "Vérifiez dans le jeton que les permissions portent « Edit » "
+            "et non « Read » : « Zone > DNS > Edit » pour le DNS, "
+            "« Account > Cloudflare Tunnel > Edit » pour l'ingress.")
+
+    return constats
