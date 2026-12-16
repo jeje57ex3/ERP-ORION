@@ -619,12 +619,35 @@ def _trouver_la_zone(api_token: str, hostname: str):
 
 
 
-def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False) -> tuple[bool, str]:
+# ─── Le nom du geste de remplacement, écran par écran ────────────────────────
+#
+# UN MESSAGE NE PEUT PAS DEVINER DEPUIS QUEL ÉCRAN ON L'A DÉCLENCHÉ, et le
+# refus ci-dessous disait « Employez « Remplacer » » quel que soit
+# l'appelant. Ce libellé n'existe QUE sur l'écran d'un tunnel. Depuis
+# l'écran d'un domaine, le bouton porte une tout autre phrase : l'exploitant
+# lisait une consigne exacte désignant un bouton introuvable, et cherchait
+# un « Remplacer » qui n'était pas sur sa page.
+#
+# Les deux libellés vivent donc ICI, et chaque appelant passe le sien. Un
+# test vérifie que chaque gabarit contient bien le libellé qu'il annonce :
+# sans cette garde, renommer un bouton rétablirait le défaut en silence,
+# puisque rien en Python ne peut lire un gabarit.
+LIBELLE_REMPLACER_TUNNEL = "Remplacer"
+LIBELLE_REMPLACER_DOMAINE = "Propager en remplaçant l'enregistrement A existant"
+
+
+def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
+                    libelle_remplacement: str = LIBELLE_REMPLACER_TUNNEL,
+                    ) -> tuple[bool, str]:
     """
     Crée ou met à jour l'enregistrement DNS CNAME pour cette règle d'ingress
     chez Cloudflare (hostname → <tunnel_id>.cfargotunnel.com).
 
     Nécessite que le tunnel soit lié à un CloudflareAccount actif.
+
+    `libelle_remplacement` est le nom du bouton, SUR L'ÉCRAN APPELANT, qui
+    relance l'opération en effaçant l'enregistrement A/AAAA qui bloque. Le
+    défaut est celui de l'écran du tunnel, seul appelant pendant longtemps.
     """
     from django.utils import timezone
 
@@ -688,11 +711,11 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False) -> tuple
         # un autre, ailleurs, sans trace. On nomme donc ce qui bloque, et
         # on laisse decider.
         return False, (
-            f"Un enregistrement {bloquant.get('type')} existe deja pour "
+            f"Un enregistrement {bloquant.get('type')} existe déjà pour "
             f"« {hostname} » (il pointe vers {bloquant.get('content')}). "
             "Un tunnel exige un CNAME, et Cloudflare interdit les deux sur "
-            "le meme nom. Employez « Remplacer » pour le supprimer et poser "
-            "le CNAME a sa place.")
+            f"le même nom. Employez « {libelle_remplacement} », sur cet "
+            "écran, pour le supprimer et poser le CNAME à sa place.")
 
     if remplacer:
         # Tous les enregistrements A/AAAA du nom, pas seulement le premier :
