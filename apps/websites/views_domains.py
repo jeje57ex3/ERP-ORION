@@ -15,6 +15,7 @@ from .forms_domains import (
     CloudflareAccountForm,
     DomainWizardStep1Form, DomainWizardStep2Form, DomainWizardStep3Form,
 )
+from .propagation_dns import propager_le_domaine
 from .domain_services import (
     generate_verification_token, normalize_domain, validate_domain_format,
     get_expected_dns_records, verify_domain_ownership, set_primary_domain,
@@ -166,6 +167,42 @@ def domain_verify(request, pk):
     # Réponse JSON si AJAX
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return JsonResponse({'verified': verified, 'status': domain.status, 'error': domain.last_error})
+
+    return redirect('websites:domain_detail', pk=pk)
+
+
+# ─── Propager le DNS chez Cloudflare ─────────────────────────────────────────
+
+@login_required
+@require_POST
+def domain_propagate_dns(request, pk):
+    """Pose la route du domaine dans le tunnel, puis ecrit son CNAME.
+
+    LE CHAINON QUI MANQUAIT. Orion savait ecrire un CNAME -- mais la seule
+    fonction qui le fait prend une regle d'ingress, et n'etait appelee que
+    depuis l'ecran d'un tunnel, regle par regle. Un domaine ajoute ici ne
+    declenchait rien : le message de creation disait « Configurez vos
+    DNS », et il fallait le comprendre au pied de la lettre.
+
+    POST SEULEMENT, et ce n'est pas une formalite : cette vue ECRIT dans le
+    DNS de production. Une adresse joignable en GET serait declenchable par
+    un lien, un prefetch de navigateur ou un robot d'indexation.
+    """
+    company = _company(request)
+    domain  = get_object_or_404(WebsiteDomain, pk=pk, company=company)
+
+    # « remplacer » supprime l'enregistrement A/AAAA qui bloque le CNAME.
+    # Il ne vient que d'un second clic delibere : effacer un enregistrement
+    # DNS peut couper un service qui n'a rien a voir avec ce domaine. Meme
+    # regle que le bouton de l'ecran du tunnel.
+    remplacer = request.POST.get('remplacer') == '1'
+
+    succes, message = propager_le_domaine(domain, remplacer=remplacer,
+                                          user=request.user)
+    if succes:
+        messages.success(request, message)
+    else:
+        messages.error(request, message)
 
     return redirect('websites:domain_detail', pk=pk)
 

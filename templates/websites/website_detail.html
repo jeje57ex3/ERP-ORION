@@ -174,7 +174,15 @@
   <div class="col-6 col-md-3">
     <div class="kpi-card" style="--kpi-color:#6366F1">
       <div class="kpi-icon"><i class="bi bi-file-earmark-text"></i></div>
+      {% comment %}
+        Un « 0 » sans explication se lit comme une panne. Un site livré en
+        fichiers n'a pas de WebsitePage : ses pages sont dans son dossier.
+      {% endcomment %}
+      {% if livre_en_fichiers %}
+      <div class="kpi-body"><div class="kpi-value" style="font-size:1rem">{% trans "En fichiers" %}</div><div class="kpi-label">{{ website.dossier_statique }}</div></div>
+      {% else %}
       <div class="kpi-body"><div class="kpi-value">{{ pages_count }}</div><div class="kpi-label">{% trans "Pages" %}</div></div>
+      {% endif %}
     </div>
   </div>
   <div class="col-6 col-md-3">

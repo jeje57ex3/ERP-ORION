@@ -43,12 +43,31 @@
         </tr>
         {% empty %}
         <tr><td colspan="6">
+          {% comment %}
+            UN SITE LIVRÉ EN FICHIERS N'A PAS DE PAGE ICI, ET C'EST NORMAL.
+            Afficher « Créez votre première page web » laissait croire que
+            la livraison avait échoué — et une page créée ici n'aurait
+            AUCUN effet sur le site, puisque le middleware sert son
+            dossier. Proposer le bouton était donc une invitation à perdre
+            son temps.
+          {% endcomment %}
+          {% if site_en_fichiers %}
+          <div class="orion-empty">
+            <div class="orion-empty-icon"><i class="bi bi-folder-check"></i></div>
+            <div class="orion-empty-title">{% trans 'Site livré en fichiers' %}</div>
+            <div class="orion-empty-text">
+              {% blocktrans with nom=site_en_fichiers.name dossier=site_en_fichiers.dossier_statique %}Les pages de « {{ nom }} » ne se modifient pas ici : le site est servi depuis le dossier « {{ dossier }} ». Créer une page sur cet écran n'aurait aucun effet sur le site publié.{% endblocktrans %}
+            </div>
+            <a href="{% url 'websites:website_detail' site_en_fichiers.pk %}" class="orion-btn orion-orion-btn primary"><i class="bi bi-arrow-right me-1"></i>{% trans 'Ouvrir la fiche du site' %}</a>
+          </div>
+          {% else %}
           <div class="orion-empty">
             <div class="orion-empty-icon"><i class="bi bi-file-earmark-text"></i></div>
             <div class="orion-empty-title">{% trans 'Aucune page' %}</div>
             <div class="orion-empty-text">{% trans 'Créez votre première page web.' %}</div>
             <a href="{% url 'websites:page_create' %}" class="orion-btn orion-orion-btn primary"><i class="bi bi-plus-circle me-1"></i>{% trans 'Nouvelle page' %}</a>
           </div>
+          {% endif %}
         </td></tr>
         {% endfor %}
       </tbody>
