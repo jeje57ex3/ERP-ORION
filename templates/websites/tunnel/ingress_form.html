@@ -99,9 +99,27 @@
       </div>
 
       {# Actif #}
-      <div class="mb-4 d-flex align-items-center gap-2">
+      <div class="mb-3 d-flex align-items-center gap-2">
         {{ form.is_active }}
         <label class="form-check-label fw-semibold small mb-0">{% trans "Règle active" %}</label>
+      </div>
+
+      {% comment %}
+        CE GABARIT NOMME SES CHAMPS UN PAR UN : un champ ajouté au
+        formulaire sans être écrit ici reste invisible, donc inaccessible
+        à l'exploitant, qui n'a pas de terminal pour le régler autrement.
+      {% endcomment %}
+      <div class="mb-4">
+        <div class="d-flex align-items-center gap-2">
+          {{ form.protegee }}
+          <label class="form-check-label fw-semibold small mb-0">
+            <i class="bi bi-shield-lock me-1"></i>{% trans "Règle protégée" %}
+          </label>
+        </div>
+        <div class="form-text small text-muted">
+          {% trans "Une publication remplace la configuration entière du tunnel. Cochez cette case pour le domaine par lequel l'ERP est joignable : une erreur commise sur un site web ne pourra alors ni supprimer cette règle ni en changer le service." %}
+        </div>
+        {% if form.protegee.errors %}<div class="invalid-feedback d-block small text-danger mt-1">{{ form.protegee.errors|join:", " }}</div>{% endif %}
       </div>
 
       <div class="d-flex gap-2 justify-content-end">

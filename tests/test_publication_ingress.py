@@ -395,6 +395,107 @@ def test_le_403_nomme_la_permission_manquante(compte, reseau):
     assert 'Cloudflare Tunnel' in rapport['error']
 
 
+def test_un_refus_sans_statut_403_nomme_quand_meme_la_permission(compte,
+                                                                 reseau):
+    """LE CAS REELLEMENT RENCONTRE, et celui que le decor manquait.
+
+    Sur /cfd_tunnel/..., Cloudflare repond « Not authorized » avec un
+    statut qui n'est PAS 403. L'ancienne condition testait
+    « r.status_code in (403, 9109) » -- or 9109 est un code d'erreur
+    Cloudflare, jamais un statut HTTP : les deux registres etaient
+    melanges et la moitie de la condition ne pouvait pas se realiser.
+    L'exploitant lisait donc « Not authorized » tout court, sans savoir
+    quelle permission ajouter ni ou.
+
+    Le test precedent forcait 403, c'est-a-dire le seul cas qui marchait."""
+    import requests
+
+    def refus_sans_403(url, **kwargs):
+        return ReponseFactice(
+            {'success': False,
+             'errors': [{'code': 9109, 'message': 'Not authorized'}]},
+            status_code=400)
+
+    ancien = requests.get
+    requests.get = refus_sans_403
+    try:
+        rapport = lire_configuration(compte, 'uuid-1')
+    finally:
+        requests.get = ancien
+
+    assert rapport['success'] is False
+    assert 'Not authorized' in rapport['error']
+    assert 'Cloudflare Tunnel' in rapport['error']
+    # Le piege central doit etre nomme : ce n'est pas la permission du DNS.
+    assert 'DNS' in rapport['error']
+
+
+def test_le_code_seul_suffit_quand_le_message_est_anodin(compte, reseau):
+    """Le CODE est un signal a part entiere. Sans ce test, le premier cas
+    passait par le libelle (« Not authorized ») et rien ne prouvait que le
+    code 9109 soit regarde -- la mutation l'a montre en survivant."""
+    import requests
+
+    def refus_code_seul(url, **kwargs):
+        return ReponseFactice(
+            {'success': False,
+             'errors': [{'code': 9109, 'message': 'Requête refusée'}]},
+            status_code=200)
+
+    ancien = requests.get
+    requests.get = refus_code_seul
+    try:
+        rapport = lire_configuration(compte, 'uuid-1')
+    finally:
+        requests.get = ancien
+
+    assert 'Cloudflare Tunnel' in rapport['error']
+
+
+def test_un_refus_sans_code_ni_403_est_reconnu_au_message(compte, reseau):
+    """Cloudflare ne renvoie pas toujours un code exploitable. Le message,
+    lui, dit la meme chose -- et sans ce troisieme signal, un refus de
+    droit passerait pour une panne quelconque."""
+    import requests
+
+    def refus_muet(url, **kwargs):
+        return ReponseFactice(
+            {'success': False, 'errors': [{'message': 'Not authorized'}]},
+            status_code=200)
+
+    ancien = requests.get
+    requests.get = refus_muet
+    try:
+        rapport = lire_configuration(compte, 'uuid-1')
+    finally:
+        requests.get = ancien
+
+    assert 'Cloudflare Tunnel' in rapport['error']
+
+
+def test_une_vraie_panne_ne_parle_pas_de_permission(compte, reseau):
+    """LA NON-REGRESSION. Coller l'aide sur toute erreur enverrait
+    l'exploitant modifier un jeton deja correct pendant qu'un tunnel
+    supprime ou un identifiant errone reste la vraie cause."""
+    import requests
+
+    def panne(url, **kwargs):
+        return ReponseFactice(
+            {'success': False,
+             'errors': [{'code': 1003, 'message': 'Tunnel not found'}]},
+            status_code=404)
+
+    ancien = requests.get
+    requests.get = panne
+    try:
+        rapport = lire_configuration(compte, 'uuid-1')
+    finally:
+        requests.get = ancien
+
+    assert 'Tunnel not found' in rapport['error']
+    assert 'Cloudflare Tunnel > Edit' not in rapport['error']
+
+
 # ── 5. L'écriture ───────────────────────────────────────────────────────────
 
 def test_l_ecriture_envoie_la_configuration_fusionnee(compte, reseau):

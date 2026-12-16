@@ -92,12 +92,32 @@ def service_par_defaut(tunnel):
     DNS correct est beaucoup plus difficile à diagnostiquer qu'un nom qui
     ne résout pas.
 
-    Le plus FRÉQUENT, et non le premier : une installation a souvent une
-    règle particulière (un service annexe, un port de test) à côté de
-    plusieurs règles qui pointent toutes vers l'ERP. Prendre le premier
-    venu tomberait sur l'exception une fois sur deux.
+    L'ERP D'ABORD, et c'est le point important. Un site géré par Orion —
+    qu'il soit rendu depuis la base ou servi depuis son dossier — est servi
+    PAR ORION : son nom d'hôte doit donc arriver là où Django écoute, et
+    nulle part ailleurs. La configuration réelle de l'exploitant montrait
+    « siecle.shop » dirigé vers le port 5173, celui du serveur de
+    développement de Vite : la requête n'atteignait jamais Django, et le
+    site livré ne pouvait pas être servi — un nom qui résout, un tunnel qui
+    répond, et aucune page.
+
+    À défaut de règle pour l'ERP, le plus FRÉQUENT, et non le premier : une
+    installation a souvent une règle particulière (un service annexe, un
+    port de test) à côté de plusieurs règles qui pointent vers l'ERP.
+    Prendre le premier venu tomberait sur l'exception une fois sur deux —
+    et quand tous les services diffèrent, comme ici, « le plus fréquent »
+    ne départage rien du tout.
     """
-    services = [regle.service for regle in tunnel.ingress_rules.all()
+    from .hote_de_l_erp import est_l_hote_de_l_erp
+
+    regles = list(tunnel.ingress_rules.all())
+
+    for regle in regles:
+        if (est_l_hote_de_l_erp(regle.hostname or '')
+                and (regle.service or '').strip()):
+            return regle.service.strip(), ''
+
+    services = [regle.service for regle in regles
                 if (regle.service or '').strip()]
     if not services:
         return None, (

@@ -206,6 +206,13 @@
                 <td class="py-2">
                   {% if rule.is_active %}<span class="orion-badge orion-badge-success" style="font-size:.7rem">{% trans "Actif" %}</span>
                   {% else %}<span class="orion-badge orion-badge-secondary" style="font-size:.7rem">{% trans "Inactif" %}</span>{% endif %}
+                  {% comment %}
+                    LA SÉPARATION SE VOIT, sans quoi elle ne sert à rien :
+                    l'exploitant doit pouvoir distinguer d'un coup d'œil la
+                    règle qui porte l'accès à l'ERP de celles des sites web,
+                    AVANT de lancer une publication qui remplace tout.
+                  {% endcomment %}
+                  {% if rule.protegee %}<br><span class="orion-badge orion-badge-info" style="font-size:.7rem" title="{% trans 'Une publication ne peut ni supprimer cette règle ni en changer le service.' %}"><i class="bi bi-shield-lock me-1"></i>{% trans "Protégée" %}</span>{% endif %}
                 </td>
                 <td class="pe-3 py-2">
                   <div class="d-flex gap-1">
