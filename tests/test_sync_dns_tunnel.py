@@ -1414,3 +1414,105 @@ def test_une_ecriture_equivalente_ne_fait_pas_conseiller_un_changement(
 
     assert 'modifiez cette règle' not in etape['action'].lower()
     assert 'Lancez le service attendu' in etape['action']
+
+
+# ═══ 8. UNE ROUTE PUBLIÉE QUE LE CONNECTEUR NE LIT PAS ══════════════════════
+#
+# Un connecteur lance avec un `config.yml` local IGNORE entierement la
+# configuration distante : Orion peut y publier vingt noms, le connecteur ne
+# servira que ceux de son fichier.
+#
+# LE CAS MESURE, de bout en bout, sur les cinq noms du tunnel :
+#   login.elysiums.fr  -> 302 (repond)
+#   orion.elysiums.fr  -> 530
+#   siecle.elysiums.fr -> 530
+#   lunea.elysiums.fr  -> 530
+#   siecle.shop        -> 530   (= erreur 1033)
+# La configuration DISTANTE les contenait tous les cinq, et l'etape
+# « Route distante » etait VERTE. Le diagnostic validait le maillon qui ne
+# compte pas, et renvoyait chercher ailleurs.
+
+def _tunnel_sain(monkeypatch, regle, source):
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'source': source,
+                                      'ingress': [
+                                          {'hostname': regle.hostname,
+                                           'service': regle.service}]})
+
+
+@pytest.mark.django_db
+def test_une_configuration_locale_degrade_la_route_publiee(regle, monkeypatch):
+    """LE DEFAUT MESURE. La route EXISTE chez Cloudflare -- et n'est pas
+    appliquee. Un vert ici fait chercher la panne partout ailleurs."""
+    _tunnel_sain(monkeypatch, regle, 'local')
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['etat'] == 'attention'
+    assert 'LOCALE' in route['detail']
+    assert 'config.yml' in route['detail']
+    assert "n'est pas appliquée" in route['detail']
+    assert 'token-file' in route['action']
+
+
+@pytest.mark.django_db
+def test_une_configuration_distante_reste_au_vert(regle, monkeypatch):
+    """LA NON-REGRESSION : quand le connecteur suit bien la configuration
+    distante, une route publiee est une route appliquee."""
+    _tunnel_sain(monkeypatch, regle, 'cloudflare')
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['etat'] == 'ok'
+    assert 'LOCALE' not in route['detail']
+
+
+@pytest.mark.django_db
+def test_une_source_inconnue_ne_fait_pas_crier_au_loup(regle, monkeypatch):
+    """Cloudflare peut ne rien dire de la source. Supposer « local » ferait
+    avertir a tort sur toutes les installations saines."""
+    _tunnel_sain(monkeypatch, regle, '')
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['etat'] == 'ok'
+
+
+def test_la_source_est_transmise_et_non_jetee(monkeypatch):
+    """LE CHAMP VENAIT DEJA DANS LA REPONSE. `fetch_tunnel_ingress` lisait
+    la meme charge que `lire_configuration` et jetait `source` : la
+    condition du diagnostic aurait ete muette pour toujours."""
+    import requests
+
+    from apps.websites.cloudflare_service import fetch_tunnel_ingress
+
+    class Rep:
+        status_code = 200
+
+        def json(self):
+            return {'success': True, 'result': {
+                'source': 'local',
+                'config': {'ingress': [
+                    {'hostname': 'siecle.shop',
+                     'service': 'http://127.0.0.1:9000'},
+                    {'service': 'http_status:404'}]}}}
+
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: Rep())
+
+    class Compte:
+        account_id = 'abc'
+        api_token = 'jeton'
+
+    lecture = fetch_tunnel_ingress(Compte(), 'uuid')
+
+    assert lecture['source'] == 'local'
+    assert len(lecture['ingress']) == 1, 'le catch-all reste ignore'
