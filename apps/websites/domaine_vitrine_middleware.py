@@ -127,6 +127,11 @@ def _cache_ecriture(cle, valeur, duree):
 # Les préfixes qui ne doivent JAMAIS être réécrits. L'ERP doit rester
 # joignable même depuis un domaine de site mal configuré — sans quoi une
 # erreur de réglage se répare... depuis l'écran devenu inaccessible.
+#: Le type de Website rendu par `apps.orion_website` et non par des pages
+#: en base. Écrit ici plutôt qu'importé : `apps.websites` ne doit pas
+#: dépendre de `apps.orion_website`, qui dépend déjà de lui.
+TYPE_SITE_ORION = 'orion'
+
 CHEMINS_RESERVES = (
     '/static/', '/media/', '/api/', '/admin/', '/orion-admin/',
     '/accounts/', '/sites/', '/i18n/', '/__debug__/', '/health',
@@ -218,6 +223,19 @@ class VitrineParDomaineMiddleware(MiddlewareMixin):
         # deux fois le cout pour le meme resultat.
         site = getattr(request, 'website', None)
         if site is None:
+            return None
+
+        # LE SITE DE PRÉSENTATION D'ORION N'EST PAS RENDU DEPUIS LA BASE.
+        # Ses pages sont des vues Django montées sous « /orion/ », et
+        # `SiteOrionParDomaineMiddleware` — qui tourne juste avant — a déjà
+        # réécrit le chemin vers ce préfixe. Réécrire par-dessus donnerait
+        # « /sites/<slug>/orion/ », une adresse sans route : TOUTES ses
+        # pages rendaient 404 sur leur propre domaine, y compris celles
+        # qu'on n'avait pas touchées.
+        #
+        # L'ORDRE DES MIDDLEWARES NE SUFFISAIT PAS, et c'est la leçon : être
+        # placé avant ne protège pas d'être défait après.
+        if getattr(site, 'site_type', '') == TYPE_SITE_ORION:
             return None
 
         prefixe = _prefixe_public(site)

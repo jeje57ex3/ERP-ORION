@@ -63,6 +63,20 @@ class Website(models.Model):
     """Site web d'une entreprise."""
     SITE_TYPES = [
         ('showcase', 'Site vitrine'),
+        # ─── LE SITE DE PRÉSENTATION D'ORION ────────────────────────────
+        #
+        # Ce type ne décrit pas un site à rédiger : il DÉCLARE qu'un domaine
+        # ouvre le site de présentation d'Orion, rendu par l'application
+        # `apps.orion_website` et non par des pages en base. Un tel site ne
+        # porte ni WebsitePage, ni dossier de fichiers.
+        #
+        # POURQUOI PASSER PAR UN Website PLUTÔT QUE PAR UN RÉGLAGE. Le nom
+        # d'hôte doit être accepté par `HotesDesSitesMiddleware`, qui
+        # n'autorise que les noms portant un WebsiteDomain actif ou vérifié.
+        # Un réglage dans le `.env` aurait exigé un terminal et un
+        # redémarrage de gunicorn pour brancher un domaine — précisément ce
+        # que ce middleware a été écrit pour éviter.
+        ('orion', 'Site de présentation Orion'),
         ('ecommerce', 'Boutique en ligne'),
         ('catalog', 'Catalogue sans paiement'),
         ('landing', 'Landing page'),
