@@ -80,7 +80,16 @@
       </div>
 
       {# ── Boutique React (e-commerce) ── #}
-      {% if website.site_type == 'ecommerce' %}
+      {% comment %}
+        PAS POUR UN SITE LIVRÉ EN FICHIERS. Ce bloc et ses « pages
+        rapides » pointent tous vers « http://localhost:5173/ », le serveur
+        de développement de Vite : depuis le navigateur de l'exploitant,
+        cette adresse désigne SA PROPRE machine, où rien n'écoute. Un site
+        servi depuis son dossier n'a rien à voir avec ce serveur, et son
+        adresse réelle figure déjà dans le bloc « Domaine personnalisé »
+        plus bas.
+      {% endcomment %}
+      {% if website.site_type == 'ecommerce' and not livre_en_fichiers %}
       <div class="col-12 col-md-6">
         <div class="d-flex align-items-center gap-2 rounded p-2 border border-primary-subtle" style="background:#eff6ff">
           <div class="flex-shrink-0">
