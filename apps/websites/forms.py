@@ -78,6 +78,10 @@ class WebsiteAdminForm(forms.ModelForm):
             'meta_title', 'meta_description', 'google_analytics_id',
             'facebook_url', 'instagram_url', 'twitter_url', 'linkedin_url',
             'youtube_url', 'tiktok_url', 'is_active',
+            # Un site livre en fichiers se designe ici, et non en base : son
+            # dossier doit pouvoir etre change, corrige ou vide depuis
+            # l'ecran, sans terminal.
+            'dossier_statique',
         ]
         widgets = {
             'address': forms.Textarea(attrs={'rows': 2}),

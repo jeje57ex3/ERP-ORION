@@ -39,6 +39,17 @@
               <label class="form-label form-label-sm">{% trans "Domaine" %}</label>
               {{ form.domain }}
             </div>
+            {% comment %}
+              Ce gabarit nomme ses champs UN PAR UN : un champ ajoute au
+              formulaire sans etre ajoute ici reste invisible, donc sans
+              effet, et rien ne le signale.
+            {% endcomment %}
+            <div class="col-12">
+              <label class="form-label form-label-sm">{{ form.dossier_statique.label }}</label>
+              {{ form.dossier_statique }}
+              <div class="form-text small">{{ form.dossier_statique.help_text }}</div>
+              {{ form.dossier_statique.errors }}
+            </div>
             <div class="col-md-6">
               <label class="form-label form-label-sm">{% trans "Email contact" %}</label>
               {{ form.contact_email }}

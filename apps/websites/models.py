@@ -145,6 +145,23 @@ class Website(models.Model):
     legal_director = models.CharField('Directeur de publication', max_length=100, blank=True)
     hosting_provider = models.CharField('Hébergeur', max_length=100, blank=True)
 
+    # ─── UN SITE LIVRÉ EN FICHIERS ──────────────────────────────────────
+    #
+    # Certains sites ne se construisent pas en base : ils arrivent en HTML,
+    # CSS, JavaScript et images, prêts à servir. Rempli, ce champ nomme leur
+    # dossier sous « sites_statiques/ » et le site est servi depuis ce
+    # dossier plutôt que rendu par Django — voir `site_statique.py`.
+    #
+    # SlugField ET NON CharField, délibérément : la valeur devient un
+    # morceau de chemin de fichier. Un champ libre accepterait « ../.. » et
+    # servirait le dépôt entier, secrets compris. Un slug ne peut porter ni
+    # séparateur ni point.
+    dossier_statique = models.SlugField(
+        'Dossier du site livré en fichiers', max_length=100, blank=True,
+        default='',
+        help_text='Nom du dossier sous « sites_statiques/ », pour un site '
+                  'fourni en HTML/CSS/JS plutôt que construit dans Orion. '
+                  'Vide : le site est rendu par Orion normalement.')
     slug = models.SlugField('Slug', max_length=100, blank=True)
     is_published = models.BooleanField('Publié', default=False)
     published_at = models.DateTimeField('Publié le', null=True, blank=True)
