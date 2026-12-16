@@ -522,7 +522,25 @@ def parse_config_yml(path: str) -> dict:
 # ─── Sync DNS Cloudflare API ─────────────────────────────────────────────────
 
 def _cf_headers(api_token: str) -> dict:
-    return {'Authorization': f'Bearer {api_token}', 'Content-Type': 'application/json'}
+    """Les en-têtes d'authentification Cloudflare, jeton NETTOYÉ.
+
+    TROIS COPIES DE CET EN-TÊTE EXISTAIENT, ET UNE SEULE NETTOYAIT.
+    `cloudflare_service._headers` applique `.strip()` depuis longtemps,
+    avec une raison écrite noir sur blanc : un jeton copié depuis le
+    tableau de bord arrive souvent avec une espace ou un retour à la
+    ligne, ce qui rend l'en-tête Authorization invalide. Celle-ci et celle
+    de `CloudflareAccount.get_zones` ne le faisaient pas.
+
+    Le même jeton pouvait donc être accepté par un écran d'Orion et refusé
+    par un autre, sans que rien ne relie les deux — on conclut alors que
+    le jeton « a tout » puisque le premier écran le dit.
+
+    On délègue désormais à l'unique implémentation, plutôt que d'en
+    maintenir une quatrième : deux écritures de la même règle finissent
+    toujours par diverger, et c'est précisément ce qui s'est produit ici.
+    """
+    from .cloudflare_service import _headers
+    return _headers(api_token)
 
 
 def _get_zone_id(api_token: str, zone_name: str) -> str | None:

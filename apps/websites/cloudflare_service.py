@@ -714,6 +714,40 @@ def droits_du_jeton(account: "CloudflareAccount") -> list[dict]:
         constats.append({'nom': nom, 'ok': ok, 'detail': detail,
                          'action': action})
 
+    # La FORME du jeton avant ses droits : un jeton mal formé est refusé
+    # avec le MÊME message qu'un jeton sans permission (« Authentication
+    # error »). Tant qu'on ne distingue pas les deux, on règle des
+    # permissions déjà correctes.
+    brut = account.api_token or ''
+    propre = brut.strip()
+    hors_alphabet = sorted({c for c in propre
+                            if not (c.isalnum() or c in '_-')})
+    if not propre:
+        constat('Forme du jeton', False, 'Aucun jeton enregistré.',
+                "Collez le jeton dans la fiche du compte.")
+    elif brut != propre:
+        # On nomme le défaut SANS JAMAIS montrer la valeur.
+        constat('Forme du jeton', False,
+                "Le jeton enregistré porte des espaces ou un retour à la "
+                "ligne en bordure.",
+                "Rouvrez la fiche du compte et réenregistrez-la : "
+                "l'enregistrement nettoie désormais ces caractères. Le "
+                "champ étant masqué, ce défaut est invisible à l'écran et "
+                "provoque « Authentication error » comme un manque de "
+                "droits.")
+    elif hors_alphabet:
+        constat('Forme du jeton', False,
+                "Le jeton contient %d caractère(s) qu'un jeton Cloudflare "
+                "ne comporte jamais : %s." % (len(hors_alphabet),
+                                              ' '.join(hors_alphabet)),
+                "Recopiez le jeton depuis Cloudflare sans le reformater.")
+    else:
+        constat('Forme du jeton', True,
+                "%d caractères, tous admissibles." % len(propre),
+                '' if len(propre) == 40 else
+                "Un jeton Cloudflare en compte 40 : vérifiez qu'il n'a pas "
+                "été tronqué au collage.")
+
     zones = get_zones(account.api_token)
     liste = zones.get('zones') or []
     if not zones.get('success'):
@@ -804,5 +838,129 @@ def droits_du_jeton(account: "CloudflareAccount") -> list[dict]:
             "Vérifiez dans le jeton que les permissions portent « Edit » "
             "et non « Read » : « Zone > DNS > Edit » pour le DNS, "
             "« Account > Cloudflare Tunnel > Edit » pour l'ingress.")
+
+    return constats
+
+
+# ─── La preuve par l'ecriture ───────────────────────────────────────────────
+
+#: Le nom sur lequel on ecrit pour prouver le droit. Le souligne initial le
+#: place hors de l'espace des noms d'hote servis par le web : aucun
+#: navigateur, aucun certificat, aucun tunnel ne s'y refere. Un TXT y est
+#: donc sans effet observable, meme s'il survivait a l'operation.
+NOM_DE_VERIFICATION = '_orion-verification-ecriture'
+
+
+def tester_ecriture_dns(account: "CloudflareAccount") -> list[dict]:
+    """Prouve, zone par zone, si ce jeton peut VRAIMENT écrire.
+
+    POURQUOI CETTE FONCTION EXISTE, ALORS QU'ON REFUSAIT DE LA FAIRE
+
+    `droits_du_jeton` n'exerce que des lectures et annonce honnêtement que
+    les droits d'écriture ne sont pas vérifiés. C'est exact, mais cela
+    laisse sans réponse la seule question qui compte quand l'exploitant
+    affirme « le jeton possède tout » : qui se trompe, de l'interface de
+    Cloudflare ou d'Orion ? Aucune lecture ne peut trancher.
+
+    Il n'y a qu'une façon de savoir si l'on peut écrire : écrire. On le
+    fait donc, mais SUR UN NOM QUI N'EXISTE QUE POUR CELA, et on le
+    retire aussitôt.
+
+    CE QUI EST ÉCRIT, ET POURQUOI C'EST SANS DANGER
+
+    Un enregistrement TXT sur « _orion-verification-ecriture.<zone> ». Le
+    souligné initial le place hors de l'espace des noms servis par le web :
+    aucun navigateur, aucun certificat, aucun tunnel ne s'y réfère. On ne
+    touche à AUCUN enregistrement existant — ni lecture destructive, ni
+    modification, ni suppression de ce qui était là.
+
+    CHAQUE ZONE EST TESTÉE SÉPARÉMENT, et c'est le point : un jeton porte
+    souvent « Edit » sur une zone et rien sur une autre. Un verdict global
+    masquerait précisément la zone qui refuse.
+
+    SI LA SUPPRESSION ÉCHOUE APRÈS UNE CRÉATION RÉUSSIE, on le dit et l'on
+    nomme le nom à retirer. Taire un reste qu'on a soi-même créé serait la
+    pire façon de finir un test.
+    """
+    import requests
+    from django.utils import timezone
+
+    constats = []
+    zones = get_zones(account.api_token)
+    liste = zones.get('zones') or []
+    if not liste:
+        return [{'nom': 'Écriture DNS', 'ok': False,
+                 'detail': "Aucune zone visible avec ce jeton : il n'y a "
+                           "nulle part où essayer d'écrire.",
+                 'action': "Incluez la zone dans « Zone Resources » du "
+                           "jeton."}]
+
+    marque = timezone.now().strftime('%Y%m%d%H%M%S')
+    entetes = _headers(account.api_token)
+
+    for zone in liste:
+        nom_zone = zone.get('name', '')
+        url = f"{CF_BASE}/zones/{zone.get('id')}/dns_records"
+        charge = {
+            'type': 'TXT',
+            'name': f'{NOM_DE_VERIFICATION}.{nom_zone}',
+            'content': f'orion-test-{marque}',
+            'ttl': 60,
+        }
+
+        try:
+            r = requests.post(url, json=charge, headers=entetes, timeout=10)
+            donnees = r.json()
+        except Exception as exc:
+            constats.append({
+                'nom': f'Écriture sur {nom_zone}', 'ok': False,
+                'detail': f'Cloudflare injoignable : {exc}', 'action': ''})
+            continue
+
+        if not donnees.get('success'):
+            erreurs = donnees.get('errors') or []
+            detail = (erreurs[0].get('message') if erreurs
+                      else 'erreur inconnue')
+            action = ''
+            if est_un_refus_de_droit(r, donnees):
+                action = (
+                    f"C'est un refus de DROIT, et il est maintenant prouvé : "
+                    f"sur « {nom_zone} », ce jeton lit mais n'écrit pas. "
+                    "Dans Cloudflare ▸ API Tokens ▸ ce jeton, la ligne "
+                    "« Zone > DNS » doit dire « Edit », et « Zone "
+                    f"Resources » doit inclure « {nom_zone} » — inclure la "
+                    "zone n'est pas la même chose que lui donner le droit.")
+            constats.append({
+                'nom': f'Écriture sur {nom_zone}', 'ok': False,
+                'detail': f'Refusée : {detail}', 'action': action})
+            continue
+
+        # Créé : on retire tout de suite ce qu'on vient de poser.
+        identifiant = (donnees.get('result') or {}).get('id')
+        retire = False
+        if identifiant:
+            try:
+                rep = requests.delete(f'{url}/{identifiant}', headers=entetes,
+                                      timeout=10)
+                retire = bool(rep.json().get('success'))
+            except Exception:
+                retire = False
+
+        if retire:
+            constats.append({
+                'nom': f'Écriture sur {nom_zone}', 'ok': True,
+                'detail': "Confirmée : un enregistrement de test a été créé "
+                          "puis retiré. Ce jeton peut écrire dans cette "
+                          "zone.",
+                'action': ''})
+        else:
+            constats.append({
+                'nom': f'Écriture sur {nom_zone}', 'ok': False,
+                'detail': "L'écriture a RÉUSSI mais le retrait a échoué : "
+                          f"« {charge['name']} » (TXT) est resté dans la "
+                          "zone.",
+                'action': "Supprimez-le depuis le tableau de bord "
+                          "Cloudflare. Le droit d'écriture, lui, est "
+                          "confirmé."})
 
     return constats

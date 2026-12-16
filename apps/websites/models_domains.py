@@ -225,11 +225,43 @@ class CloudflareAccount(models.Model):
     def __str__(self):
         return f'Cloudflare — {self.company.name} ({self.label})'
 
+    def save(self, *args, **kwargs):
+        """Nettoie le jeton À L'ENREGISTREMENT, pas seulement à l'usage.
+
+        POURQUOI ICI ET PAS SEULEMENT DANS LES EN-TÊTES
+
+        Chaque constructeur d'en-têtes applique déjà `.strip()`, mais il y
+        en avait TROIS, et une seule le faisait. Nettoyer à la source est la
+        seule place qui ne peut pas diverger : ce qui est en base est propre,
+        quel que soit le chemin qui le relira ensuite.
+
+        CE QUE CELA CORRIGE CONCRÈTEMENT : un jeton collé depuis le tableau
+        de bord de Cloudflare emporte souvent une espace ou un retour à la
+        ligne. Le champ est de type mot de passe, donc la valeur est masquée
+        — on ne peut pas voir le caractère de trop. Cloudflare répond alors
+        « Authentication error », exactement comme pour un jeton sans
+        droits, et l'on cherche la panne du côté des permissions.
+        """
+        if self.api_token:
+            self.api_token = self.api_token.strip()
+        if self.account_id:
+            # L'identifiant de compte entre dans l'URL : une espace y serait
+            # encodée en %20 et désignerait un compte qui n'existe pas.
+            self.account_id = self.account_id.strip()
+        return super().save(*args, **kwargs)
+
     def get_zones(self) -> list:
         """Liste les zones Cloudflare (nécessite l'API token)."""
         try:
             import requests
-            headers = {'Authorization': f'Bearer {self.api_token}', 'Content-Type': 'application/json'}
+
+            # TROISIEME COPIE DU MEME EN-TETE, et elle ne nettoyait pas le
+            # jeton. Un jeton colle depuis le tableau de bord porte souvent
+            # une espace ou un retour a la ligne : il etait alors accepte
+            # par un ecran d'Orion et refuse par un autre. On delegue a
+            # l'unique implementation.
+            from .cloudflare_service import _headers
+            headers = _headers(self.api_token)
             r = requests.get('https://api.cloudflare.com/client/v4/zones', headers=headers, timeout=10)
             data = r.json()
             if data.get('success'):

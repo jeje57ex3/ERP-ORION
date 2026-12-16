@@ -357,7 +357,18 @@
           </form>
           {% endif %}
           <form method="post" action="{% url 'websites:cloudflare_test' account.pk %}">{% csrf_token %}
-            <button type="submit" class="orion-btn orion-btn-outline sm" title="{% trans 'Tester' %}"><i class="bi bi-wifi" style="font-size:.75rem"></i></button>
+            <button type="submit" class="orion-btn orion-btn-outline sm" title="{% trans 'Tester la connexion (lectures seulement)' %}"><i class="bi bi-wifi" style="font-size:.75rem"></i></button>
+          </form>
+          {% comment %}
+            SÉPARÉ DU PRÉCÉDENT, ET CONFIRMÉ. Celui-ci ÉCRIT vraiment chez
+            Cloudflare — un TXT sur « _orion-verification-ecriture », retiré
+            aussitôt. Le confondre avec le test de connexion ferait partir
+            une écriture au moment où l'on croit seulement vérifier un
+            réglage.
+          {% endcomment %}
+          <form method="post" action="{% url 'websites:cloudflare_test_ecriture' account.pk %}"
+                onsubmit="return confirm('{% trans "Orion va créer un enregistrement TXT de test dans chaque zone visible, puis le retirer aussitôt. Aucun enregistrement existant n’est touché. Continuer ?" %}');">{% csrf_token %}
+            <button type="submit" class="orion-btn orion-btn-outline sm" title="{% trans 'Prouver le droit d’écriture (écrit puis retire un TXT de test)' %}"><i class="bi bi-pencil-square" style="font-size:.75rem"></i></button>
           </form>
           <a href="{% url 'websites:cloudflare_edit' account.pk %}" class="orion-btn orion-btn-outline sm"><i class="bi bi-pencil" style="font-size:.75rem"></i></a>
         </div>

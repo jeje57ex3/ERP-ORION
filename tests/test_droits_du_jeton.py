@@ -124,9 +124,12 @@ def test_un_jeton_sans_aucune_zone_est_arrete_net(compte, monkeypatch):
 
     constats = droits_du_jeton(compte)
 
-    assert len(constats) == 1
-    assert constats[0]['ok'] is False
-    assert 'Zone Resources' in constats[0]['action']
+    # Le constat de FORME precede celui des zones : on mesure donc le
+    # dernier, et surtout qu'aucun constat de DROIT ne suit.
+    assert [c['nom'] for c in constats] == ['Forme du jeton',
+                                            'Lecture des zones']
+    assert constats[-1]['ok'] is False
+    assert 'Zone Resources' in constats[-1]['action']
 
 
 def test_une_lecture_de_zones_refusee_est_nommee(compte, monkeypatch):
@@ -139,8 +142,9 @@ def test_une_lecture_de_zones_refusee_est_nommee(compte, monkeypatch):
 
     constats = droits_du_jeton(compte)
 
-    assert len(constats) == 1
-    assert 'Invalid API Token' in constats[0]['detail']
+    assert [c['nom'] for c in constats] == ['Forme du jeton',
+                                            'Lecture des zones']
+    assert 'Invalid API Token' in constats[-1]['detail']
 
 
 def test_lire_une_zone_n_implique_pas_de_lire_son_dns(compte, monkeypatch):
@@ -383,3 +387,409 @@ def test_un_refus_d_ecriture_nomme_la_zone_et_le_compte(db, monkeypatch):
     assert 'SECRET-QUI-NE-DOIT-JAMAIS-SORTIR' not in message
     assert '9f3a' not in message, (
         'le secret ne doit jamais apparaitre, meme tronque')
+
+
+# ═══ 5. LA PREUVE PAR L'ECRITURE ════════════════════════════════════════════
+#
+# `droits_du_jeton` n'exerce que des lectures et l'annonce honnetement. Exact,
+# mais cela laisse sans reponse la seule question qui compte quand
+# l'exploitant affirme « le jeton possede tout » : qui se trompe, de
+# l'interface de Cloudflare ou d'Orion ? Aucune lecture ne peut trancher.
+#
+# Il n'y a qu'une facon de savoir si l'on peut ecrire : ecrire. On le fait
+# donc, sur « _orion-verification-ecriture.<zone> » -- le souligne initial le
+# place hors de l'espace des noms servis par le web -- et on le retire
+# aussitot. AUCUN enregistrement existant n'est touche.
+
+
+def _ecriture(monkeypatch, succes_post=True, succes_delete=True,
+              refus_sur=()):
+    """Deux zones. « refus_sur » nomme celles ou l'ecriture est refusee."""
+    import requests
+
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'get_zones',
+                        lambda t, page=1: {
+                            'success': True, 'total': 2, 'zones': [
+                                {'id': 'z-ely', 'name': 'elysiums.fr'},
+                                {'id': 'z-scl', 'name': 'siecle.shop'}]})
+
+    envoyes, supprimes = [], []
+
+    def post(url, json=None, **k):
+        envoyes.append((url, json))
+        if any(f'/zones/{i}/' in url for i in refus_sur) or not succes_post:
+            return FausseReponse({'success': False, 'errors': [
+                {'code': 10000, 'message': 'Authentication error'}]})
+        return FausseReponse({'success': True, 'result': {'id': 'tmp-1'}})
+
+    def delete(url, **k):
+        supprimes.append(url)
+        return FausseReponse({'success': bool(succes_delete)})
+
+    monkeypatch.setattr(requests, 'post', post)
+    monkeypatch.setattr(requests, 'delete', delete)
+    return envoyes, supprimes
+
+
+def test_l_ecriture_est_prouvee_puis_retiree(compte, monkeypatch):
+    """LE CAS NOMINAL, et la garantie tient en deux points : on ecrit, et
+    on retire ce qu'on a ecrit."""
+    from apps.websites.cloudflare_service import (NOM_DE_VERIFICATION,
+                                                  tester_ecriture_dns)
+
+    envoyes, supprimes = _ecriture(monkeypatch)
+    constats = tester_ecriture_dns(compte)
+
+    assert all(c['ok'] for c in constats), [c['detail'] for c in constats]
+    assert len(envoyes) == 2, 'chaque zone doit etre testee separement'
+    assert len(supprimes) == 2, 'tout ce qui est cree doit etre retire'
+    for _url, charge in envoyes:
+        assert charge['type'] == 'TXT'
+        assert charge['name'].startswith(NOM_DE_VERIFICATION + '.')
+
+
+def test_aucun_enregistrement_existant_n_est_touche(compte, monkeypatch):
+    """LA GARANTIE LA PLUS IMPORTANTE. Un test qui modifie un
+    enregistrement de production n'est pas un test. On le mesure sur les
+    identifiants reellement supprimes : seuls ceux qu'on vient de creer."""
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    _envoyes, supprimes = _ecriture(monkeypatch)
+    tester_ecriture_dns(compte)
+
+    assert all(url.endswith('/tmp-1') for url in supprimes), supprimes
+
+
+def test_une_seule_zone_refusee_est_nommee(compte, monkeypatch):
+    """LE CAS QUI MOTIVE TOUT : « Edit » sur une zone, rien sur l'autre. Un
+    verdict global masquerait justement celle qui refuse."""
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    _ecriture(monkeypatch, refus_sur=('z-scl',))
+    constats = tester_ecriture_dns(compte)
+
+    par_nom = {c['nom']: c for c in constats}
+    assert par_nom['Écriture sur elysiums.fr']['ok'] is True
+    refuse = par_nom['Écriture sur siecle.shop']
+    assert refuse['ok'] is False
+    assert 'refus de DROIT' in refuse['action']
+    assert 'siecle.shop' in refuse['action']
+
+
+def test_une_zone_refusee_n_empeche_pas_de_tester_les_autres(compte,
+                                                             monkeypatch):
+    """S'arreter au premier refus demanderait autant d'allers-retours qu'il
+    y a de zones fautives."""
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    envoyes, _ = _ecriture(monkeypatch, refus_sur=('z-ely',))
+    constats = tester_ecriture_dns(compte)
+
+    assert len(constats) == 2
+    assert len(envoyes) == 2
+
+
+def test_un_reste_non_supprime_est_avoue(compte, monkeypatch):
+    """TAIRE UN RESTE QU'ON A SOI-MEME CREE serait la pire facon de finir un
+    test. Le droit est pourtant confirme : on le dit aussi."""
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    _ecriture(monkeypatch, succes_delete=False)
+    constat = tester_ecriture_dns(compte)[0]
+
+    assert constat['ok'] is False
+    assert '_orion-verification-ecriture' in constat['detail']
+    assert 'droit' in constat['action'].lower()
+
+
+def test_sans_zone_visible_on_ne_tente_rien(compte, monkeypatch):
+    import requests
+
+    from apps.websites import cloudflare_service
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    monkeypatch.setattr(cloudflare_service, 'get_zones',
+                        lambda t, page=1: {'success': True, 'zones': []})
+    envoyes = []
+    monkeypatch.setattr(requests, 'post',
+                        lambda *a, **k: envoyes.append(a))
+
+    constats = tester_ecriture_dns(compte)
+
+    assert len(constats) == 1
+    assert constats[0]['ok'] is False
+    assert envoyes == []
+
+
+def test_le_bouton_d_ecriture_est_un_POST(client, compte, monkeypatch,
+                                          django_user_model):
+    """UNE ADRESSE QUI ECRIT NE DOIT PAS ETRE JOIGNABLE EN GET : un prefetch
+    de navigateur la declencherait."""
+    from django.urls import reverse
+
+    personne = django_user_model.objects.create_user(
+        username='patron-ecriture', password='motdepasse-jetable')
+    personne.profile.companies.add(compte.company)
+    personne.profile.current_company = compte.company
+    personne.profile.save()
+    client.force_login(personne)
+
+    adresse = reverse('websites:cloudflare_test_ecriture', args=[compte.pk])
+    assert client.get(adresse).status_code == 405
+
+
+def test_le_bouton_d_ecriture_rend_ses_constats(client, compte, monkeypatch,
+                                                django_user_model):
+    from django.urls import reverse
+
+    _ecriture(monkeypatch, refus_sur=('z-scl',))
+
+    personne = django_user_model.objects.create_user(
+        username='patron-ecriture-2', password='motdepasse-jetable')
+    personne.profile.companies.add(compte.company)
+    personne.profile.current_company = compte.company
+    personne.profile.save()
+    client.force_login(personne)
+
+    reponse = client.post(
+        reverse('websites:cloudflare_test_ecriture', args=[compte.pk]),
+        follow=True)
+
+    joints = ' | '.join(m.message for m in reponse.context['messages'])
+    assert 'Écriture sur siecle.shop' in joints
+    assert 'refus de DROIT' in joints
+
+
+# ═══ 6. UN SEUL CONSTRUCTEUR D'EN-TETES ═════════════════════════════════════
+
+def test_les_en_tetes_nettoient_le_jeton_partout():
+    """TROIS COPIES EXISTAIENT, UNE SEULE NETTOYAIT.
+
+    `cloudflare_service._headers` applique `.strip()` depuis longtemps, avec
+    sa raison ecrite : un jeton colle depuis le tableau de bord arrive
+    souvent avec une espace ou un retour a la ligne, ce qui rend l'en-tete
+    Authorization invalide. `tunnel_service._cf_headers` et
+    `CloudflareAccount.get_zones` ne le faisaient pas.
+
+    Le MEME jeton pouvait donc etre accepte par un ecran d'Orion et refuse
+    par un autre, sans que rien ne relie les deux -- on conclut alors que le
+    jeton « possede tout », puisque le premier ecran le dit.
+    """
+    from apps.websites.cloudflare_service import _headers
+    from apps.websites.tunnel_service import _cf_headers
+
+    sale = '  mon-jeton-avec-espaces \n'
+    attendu = 'Bearer mon-jeton-avec-espaces'
+
+    assert _headers(sale)['Authorization'] == attendu
+    assert _cf_headers(sale)['Authorization'] == attendu, (
+        'tunnel_service doit nettoyer comme cloudflare_service')
+
+
+def test_le_modele_nettoie_aussi_son_jeton(db, monkeypatch):
+    """LA TROISIEME COPIE, dans le modele lui-meme."""
+    import requests
+
+    from apps.core.models import Company
+    from apps.websites.models_domains import CloudflareAccount
+
+    entreprise = Company.objects.create(name='E', slug='e-entetes')
+    compte = CloudflareAccount.objects.create(
+        company=entreprise, label='C', api_token=' jeton-sale \n',
+        is_active=True)
+
+    vus = {}
+    monkeypatch.setattr(requests, 'get',
+                        lambda url, headers=None, **k: vus.update(headers or {})
+                        or FausseReponse({'success': True, 'result': []}))
+
+    compte.get_zones()
+
+    assert vus.get('Authorization') == 'Bearer jeton-sale'
+
+
+def test_le_nom_de_verification_est_hors_de_l_espace_servi():
+    """LE SOULIGNE INITIAL N'EST PAS UN ORNEMENT.
+
+    Un nom comme « orion-verification-ecriture.siecle.shop » serait un
+    sous-domaine ordinaire : joignable, indexable, et visible de quiconque
+    enumere la zone. Prefixe d'un souligne, il entre dans l'espace reserve
+    aux enregistrements de service (RFC 8552) : aucun navigateur ne le
+    resout, aucun certificat ne le couvre.
+    """
+    from apps.websites.cloudflare_service import NOM_DE_VERIFICATION
+
+    assert NOM_DE_VERIFICATION.startswith('_'), (
+        'le nom de test doit vivre dans l’espace souligne, pas dans '
+        'l’espace des noms servis')
+    assert 'orion' in NOM_DE_VERIFICATION, (
+        'un reste doit se reconnaitre comme venant d’Orion')
+
+
+def test_l_ecriture_part_avec_un_jeton_nettoye(compte, monkeypatch):
+    """LE DEFAUT QUI A MOTIVE LA RELECTURE, mesure sur CE chemin-ci.
+
+    Verifier que `_headers` nettoie ne prouve rien si cette fonction-ci
+    reconstruit ses en-tetes de son cote -- c'est exactement ce que
+    faisaient les deux autres copies.
+    """
+    from apps.websites.cloudflare_service import tester_ecriture_dns
+
+    compte.api_token = f' {compte.api_token} \n'
+    compte.save()
+
+    envoyes, _ = _ecriture(monkeypatch)
+    import requests
+    vus = {}
+    vrai_post = requests.post
+    monkeypatch.setattr(
+        requests, 'post',
+        lambda url, json=None, headers=None, **k: (
+            vus.update(headers or {}),
+            vrai_post(url, json=json, headers=headers, **k))[1])
+
+    tester_ecriture_dns(compte)
+
+    assert vus['Authorization'] == 'Bearer jeton-de-test', (
+        'les espaces et le retour a la ligne du jeton colle doivent avoir '
+        'ete retires AVANT de partir dans l’en-tete Authorization')
+    assert '\n' not in vus['Authorization']
+
+
+# ═══ 7. LA FORME DU JETON, AVANT SES DROITS ═════════════════════════════════
+#
+# « Authentication error » est le message de Cloudflare pour DEUX causes sans
+# rapport : un jeton mal forme, et un jeton sans la permission demandee. Tant
+# que l'ecran ne les distingue pas, on regle des permissions deja correctes
+# -- ce qui s'est produit : l'exploitant a mis « Read » et « Edit », et
+# l'ecriture a continue d'etre refusee.
+
+def test_un_jeton_borde_d_espaces_est_denonce(compte, monkeypatch):
+    """LE DEFAUT INVISIBLE. Le champ est de type mot de passe : le caractere
+    de trop ne se voit nulle part a l'ecran."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    # On contourne `save()`, qui nettoie desormais : on reproduit l'etat
+    # d'un enregistrement fait AVANT ce correctif.
+    compte.api_token = ' jeton-de-test\n'
+
+    forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
+
+    assert forme['ok'] is False
+    assert 'espaces' in forme['detail'] or 'retour' in forme['detail']
+
+
+def test_le_jeton_n_apparait_jamais_dans_le_constat_de_forme(compte,
+                                                             monkeypatch):
+    """LA REGLE QUI NE SOUFFRE AUCUNE EXCEPTION : diagnostiquer un secret ne
+    doit jamais l'afficher. On nomme le DEFAUT, pas la valeur."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    secret = 'SECRET-QUI-NE-DOIT-JAMAIS-SORTIR-9f3a'
+    compte.api_token = f' {secret} '
+
+    joints = ' '.join(f"{c['detail']} {c['action']}"
+                      for c in droits_du_jeton(compte))
+
+    assert secret not in joints
+    assert secret[:12] not in joints
+
+
+def test_un_caractere_impossible_est_nomme(compte, monkeypatch):
+    """UN JETON RECOPIE A LA MAIN, ou passe par un traitement de texte, peut
+    emporter une apostrophe typographique ou un espace insecable. Cloudflare
+    repond « Authentication error », sans dire quoi."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    compte.api_token = 'jeton de’test'
+
+    forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
+
+    assert forme['ok'] is False
+    assert ' ' in forme['detail']
+    assert '’' in forme['detail']
+
+
+def test_un_jeton_de_la_bonne_longueur_ne_reclame_rien(compte, monkeypatch):
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    compte.api_token = 'a' * 40
+
+    forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
+
+    assert forme['ok'] is True
+    assert forme['action'] == '', (
+        'un jeton conforme ne doit pas porter de reserve inutile')
+
+
+def test_une_longueur_inattendue_est_signalee_sans_bloquer(compte,
+                                                           monkeypatch):
+    """LA TRONCATURE AU COLLAGE a deja ete constatee sur ce champ (le
+    maxlength de 200 coupait silencieusement). On le signale, mais sans
+    declarer le jeton fautif : Cloudflare pourrait changer de format."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    compte.api_token = 'a' * 37
+
+    forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
+
+    assert forme['ok'] is True, 'une longueur inhabituelle n’est pas un refus'
+    assert '40' in forme['action']
+
+
+def test_un_compte_sans_jeton_le_dit(compte, monkeypatch):
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    compte.api_token = ''
+
+    forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
+
+    assert forme['ok'] is False
+    assert 'Aucun jeton' in forme['detail']
+
+
+def test_l_enregistrement_nettoie_le_jeton(db):
+    """LA SOURCE, et non plus seulement l'usage.
+
+    Trois constructeurs d'en-tetes appliquaient `.strip()` -- enfin, un
+    seul le faisait. Nettoyer a l'enregistrement est la seule place qui ne
+    peut pas diverger : ce qui est en base est propre quel que soit le
+    chemin qui le relira.
+    """
+    from apps.core.models import Company
+    from apps.websites.models_domains import CloudflareAccount
+
+    entreprise = Company.objects.create(name='E', slug='e-nettoyage')
+    compte = CloudflareAccount.objects.create(
+        company=entreprise, label='C', api_token='  mon-jeton \n',
+        account_id=' compte-abc \t', is_active=True)
+
+    relu = CloudflareAccount.objects.get(pk=compte.pk)
+
+    assert relu.api_token == 'mon-jeton'
+    assert relu.account_id == 'compte-abc', (
+        'l’identifiant de compte entre dans une URL : une espace y serait '
+        'encodee en %20 et designerait un compte inexistant')
+
+
+def test_le_tiret_et_le_souligne_sont_admis(compte, monkeypatch):
+    """LES JETONS DE CLOUDFLARE EN CONTIENNENT. Un controle d'alphabet trop
+    strict denoncerait des jetons parfaitement valides -- et l'ecran
+    enverrait alors chercher une faute inexistante, ce qui est pire qu'un
+    ecran muet."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    compte.api_token = 'v1_A-bC_dEf-23' + 'x' * 26
+
+    forme = _nomme(droits_du_jeton(compte), 'Forme du jeton')
+
+    assert forme['ok'] is True, forme['detail']
