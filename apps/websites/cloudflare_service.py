@@ -302,13 +302,14 @@ def verifier_le_jeton(api_token: str) -> dict:
                          headers=_headers(api_token), timeout=10)
         donnees = r.json()
     except Exception as exc:
-        return {'valide': False, 'statut': '',
+        return {'valide': False, 'statut': '', 'identifiant': '',
                 'detail': f'Cloudflare injoignable : {exc}'}
 
     if not donnees.get('success'):
         erreurs = donnees.get('errors') or []
         msg = erreurs[0].get('message') if erreurs else 'refus sans message'
-        return {'valide': False, 'statut': 'refusé', 'detail': (
+        return {'valide': False, 'statut': 'refusé', 'identifiant': '',
+                'detail': (
             f"{msg} — ce point d'accès ne demande AUCUNE permission. Un "
             "refus ici ne vient donc pas des droits : le jeton est "
             "révoqué, expiré, mal recopié, ou sa date de début n'est pas "
@@ -316,11 +317,20 @@ def verifier_le_jeton(api_token: str) -> dict:
 
     resultat = donnees.get('result') or {}
     statut = resultat.get('status') or ''
+    # L'IDENTIFIANT DU JETON N'EST PAS UN SECRET : c'est la référence
+    # publique que Cloudflare affiche dans l'URL de la page du jeton. Le
+    # taire laissait sans réponse la seule question qui restait — « ai-je
+    # modifié LE jeton qu'Orion utilise ? » — alors que la réponse était
+    # déjà dans cette réponse-ci, non lue.
+    identifiant = resultat.get('id') or ''
     if statut != 'active':
-        return {'valide': False, 'statut': statut, 'detail': (
+        return {'valide': False, 'statut': statut, 'identifiant': identifiant,
+                'detail': (
             f"Cloudflare déclare ce jeton « {statut} » et non « active ».")}
-    return {'valide': True, 'statut': statut,
-            'detail': 'Jeton reconnu et actif.'}
+    return {'valide': True, 'statut': statut, 'identifiant': identifiant,
+            'detail': 'Jeton reconnu et actif.'
+                      + (f" Identifiant du jeton : {identifiant}."
+                         if identifiant else '')}
 
 
 def fetch_cf_tunnels(account: "CloudflareAccount") -> dict:
@@ -911,16 +921,54 @@ def droits_du_jeton(account: "CloudflareAccount") -> list[dict]:
                 "Un jeton Cloudflare en compte 40 : vérifiez qu'il n'a pas "
                 "été tronqué au collage.")
 
+    # PLUSIEURS FICHES, UNE SEULE UTILISÉE. La propagation DNS prend « le
+    # premier compte actif de l'entreprise » ; le bouton de test, lui, porte
+    # sur la fiche qu'on a ouverte. On peut donc régler les permissions du
+    # jeton d'une fiche et propager avec celui d'une autre, sans que rien ne
+    # le signale.
+    autres = list(type(account).objects
+                  .filter(company=account.company)
+                  .exclude(pk=account.pk)
+                  .values_list('label', 'is_active'))
+    if autres:
+        retenue = (type(account).objects
+                   .filter(company=account.company, is_active=True)
+                   .first()
+                   or type(account).objects
+                   .filter(company=account.company).first())
+        meme = retenue is not None and retenue.pk == account.pk
+        constat(
+            'Fiche Cloudflare utilisée', meme,
+            (f"Cette entreprise porte {len(autres) + 1} fiches Cloudflare. "
+             f"La propagation DNS utilise « {retenue.label} »."
+             if retenue else 'Aucune fiche retenue.'),
+            '' if meme else (
+                f"Vous testez « {account.label} », mais la propagation "
+                f"utilisera « {retenue.label} » : les droits constatés ici "
+                "ne sont pas ceux qui serviront. Activez la fiche à tester, "
+                "ou testez celle qui est active."))
+
     # LE SEUL POINT D'ACCÈS QUI NE DEMANDE AUCUNE PERMISSION. Un refus ici
     # ne peut donc pas venir des droits, et c'est ce qui le rend précieux :
     # il sépare « jeton invalide » de « jeton sans droit », deux causes que
     # Cloudflare annonce avec le MÊME « Authentication error ».
     jeton = verifier_le_jeton(account.api_token)
+    if jeton['valide'] and jeton.get('identifiant'):
+        suite = (
+            "VÉRIFIEZ QUE C'EST BIEN CE JETON QUE VOUS MODIFIEZ. Dans "
+            "Cloudflare ▸ My Profile ▸ API Tokens, ouvrez le jeton et "
+            "comparez l'identifiant de l'URL à celui-ci : "
+            f"{jeton['identifiant']}. Un compte peut en porter plusieurs, "
+            "aux noms voisins ; régler les permissions d'un homonyme ne "
+            f"change rien pour la fiche Orion « {account.label} ».")
+    elif jeton['valide']:
+        suite = ''
+    else:
+        suite = ("Tant que ce constat est rouge, aucun réglage de permission "
+                 "ne changera quoi que ce soit : c'est le jeton lui-même qui "
+                 "est en cause.")
     constat('Jeton reconnu par Cloudflare', jeton['valide'], jeton['detail'],
-            '' if jeton['valide'] else
-            "Tant que ce constat est rouge, aucun réglage de permission ne "
-            "changera quoi que ce soit : c'est le jeton lui-même qui est en "
-            "cause.")
+            suite)
     if not jeton['valide']:
         return constats
 

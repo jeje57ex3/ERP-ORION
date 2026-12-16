@@ -1027,7 +1027,12 @@ def test_un_jeton_non_reconnu_arrete_le_diagnostic(compte, monkeypatch):
     assert 'aucun réglage de permission' in constats[-1]['action']
 
 
-def test_un_jeton_reconnu_ne_reclame_rien(compte, monkeypatch):
+def test_un_jeton_reconnu_nomme_son_identifiant(compte, monkeypatch):
+    """LA QUESTION QUI RESTAIT SANS REPONSE : « ai-je modifie LE jeton
+    qu'Orion utilise ? » Un compte peut en porter plusieurs, aux noms
+    voisins. Regler les permissions d'un homonyme ne change rien, et rien a
+    l'ecran ne permettait de s'en apercevoir -- alors que l'identifiant
+    etait deja dans la reponse lue, simplement non affiche."""
     from apps.websites.cloudflare_service import droits_du_jeton
 
     _tout_va_bien(monkeypatch)
@@ -1035,4 +1040,102 @@ def test_un_jeton_reconnu_ne_reclame_rien(compte, monkeypatch):
     reconnu = _nomme(droits_du_jeton(compte), 'Jeton reconnu par Cloudflare')
 
     assert reconnu['ok'] is True
+    assert 'tok' in reconnu['detail'], "l'identifiant doit etre lisible"
+    assert 'tok' in reconnu['action']
+    assert compte.label in reconnu['action'], (
+        'la fiche Orion concernee doit etre nommee, sinon la comparaison '
+        'porte sur un jeton qu’on ne sait pas rattacher')
+
+
+def test_l_identifiant_n_est_pas_la_valeur_du_jeton(compte, monkeypatch):
+    """L'IDENTIFIANT EST PUBLIC, LE JETON NE L'EST PAS. Les confondre
+    afficherait le secret en croyant afficher une reference."""
+    import requests
+
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    secret = 'SECRET-QUI-NE-DOIT-JAMAIS-SORTIR-9f3a'
+    compte.api_token = secret
+    monkeypatch.setattr(requests, 'get', _aiguille(
+        lambda *a, **k: FausseReponse({'success': True, 'result': []})))
+
+    joints = ' '.join(f"{c['detail']} {c['action']}"
+                      for c in droits_du_jeton(compte))
+
+    assert secret not in joints
+    assert 'tok' in joints, "l'identifiant public, lui, doit apparaitre"
+
+
+def test_un_jeton_sans_identifiant_ne_reclame_rien(compte, monkeypatch):
+    """CLOUDFLARE PEUT REPONDRE SANS IDENTIFIANT. Inventer une consigne de
+    comparaison sans rien a comparer enverrait chercher dans le vide."""
+    import requests
+
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    monkeypatch.setattr(requests, 'get', lambda url, *a, **k: FausseReponse(
+        {'success': True, 'result': {'status': 'active'}}
+        if '/user/tokens/verify' in str(url)
+        else {'success': True, 'result': []}))
+
+    reconnu = _nomme(droits_du_jeton(compte), 'Jeton reconnu par Cloudflare')
+
+    assert reconnu['ok'] is True
     assert reconnu['action'] == ''
+
+
+# ═══ 10. QUELLE FICHE EST RÉELLEMENT UTILISÉE ═══════════════════════════════
+#
+# La propagation DNS prend « le premier compte actif de l'entreprise ». Le
+# bouton de test, lui, porte sur la fiche qu'on vient d'ouvrir. On peut donc
+# regler les permissions du jeton d'une fiche et propager avec celui d'une
+# autre -- et aucun ecran ne le disait.
+
+def _seconde_fiche(compte, active=True, label='Secondaire'):
+    from apps.websites.models_domains import CloudflareAccount
+
+    return CloudflareAccount.objects.create(
+        company=compte.company, label=label, api_token='autre-jeton',
+        account_id='compte-xyz', is_active=active)
+
+
+def test_une_fiche_unique_ne_produit_aucun_constat(compte, monkeypatch):
+    """LE SILENCE ATTENDU : rien a confondre, rien a dire."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _tout_va_bien(monkeypatch)
+    noms = [c['nom'] for c in droits_du_jeton(compte)]
+
+    assert 'Fiche Cloudflare utilisée' not in noms
+
+
+def test_tester_une_fiche_inactive_est_signale(compte, monkeypatch):
+    """LE CAS QUI FAIT PERDRE DES HEURES : les droits constates ne sont pas
+    ceux qui serviront."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    compte.is_active = False
+    compte.save()
+    _seconde_fiche(compte, active=True, label='Celle qui sert')
+    _tout_va_bien(monkeypatch)
+
+    fiche = _nomme(droits_du_jeton(compte), 'Fiche Cloudflare utilisée')
+
+    assert fiche['ok'] is False
+    assert 'Celle qui sert' in fiche['action']
+    assert compte.label in fiche['action']
+
+
+def test_tester_la_fiche_active_est_confirme(compte, monkeypatch):
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _seconde_fiche(compte, active=False)
+    _tout_va_bien(monkeypatch)
+
+    fiche = _nomme(droits_du_jeton(compte), 'Fiche Cloudflare utilisée')
+
+    assert fiche['ok'] is True
+    assert fiche['action'] == ''
+    assert '2 fiches' in fiche['detail']
