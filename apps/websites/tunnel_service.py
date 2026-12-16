@@ -619,6 +619,100 @@ def _trouver_la_zone(api_token: str, hostname: str):
 
 
 
+# ─── L'erreur 1000 : un nom qui pointe vers Cloudflare elle-même ─────────────
+
+PLAGES_DE_CLOUDFLARE = (
+    # IPv4 — https://www.cloudflare.com/ips-v4
+    '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22',
+    '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+    '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22',
+    '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+    '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+    # IPv6 — https://www.cloudflare.com/ips-v6
+    '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32',
+    '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29',
+    '2c0f:f248::/32',
+)
+"""Les plages publiques de Cloudflare, écrites ici et non demandées en ligne.
+
+POURQUOI PAS L'API : ce verdict ne sert qu'à ENRICHIR un message d'erreur.
+Lui faire dépendre d'un appel réseau le rendrait muet exactement quand
+Cloudflare va mal — c'est-à-dire au moment où on le lit.
+
+CES PLAGES BOUGENT, rarement mais elles bougent. Le message reste donc
+utile sans ce verdict : il nomme l'enregistrement, son contenu et le geste
+qui le remplace. Un faux négatif retire une phrase d'explication, jamais
+l'action à faire.
+"""
+
+
+def _enregistrements_du_nom(account, hostname: str):
+    """Les enregistrements DNS de ce nom chez Cloudflare, ou None.
+
+    None ET NON UNE LISTE VIDE, et la distinction porte tout le sens : une
+    liste vide signifie « ce nom n'a aucun enregistrement », un verdict
+    exploitable ; None signifie « on n'a pas pu savoir ». Les confondre
+    ferait annoncer « le nom ne résout nulle part » à un jeton sans droit
+    sur la zone — et l'on irait créer un enregistrement qui existe.
+
+    MÊME LECTURE QUE `sync_tunnel_dns`, delibérément : si les deux
+    divergeaient, le diagnostic décrirait un DNS que la synchronisation ne
+    verrait pas.
+    """
+    try:
+        import requests
+    except ImportError:
+        return None
+
+    zone, _erreur = _trouver_la_zone(account.api_token, hostname)
+    if zone is None:
+        return None
+
+    try:
+        reponse = requests.get(
+            f"https://api.cloudflare.com/client/v4/zones/{zone['id']}"
+            "/dns_records",
+            params={'name': hostname}, headers=_cf_headers(account.api_token),
+            timeout=10)
+        donnees = reponse.json()
+    except Exception:
+        return None
+
+    if not donnees.get('success'):
+        return None
+    return donnees.get('result') or []
+
+
+def est_une_ip_de_cloudflare(valeur: str) -> bool:
+    """Cette adresse appartient-elle au réseau de Cloudflare ?
+
+    C'EST LA CAUSE EXACTE DE L'ERREUR 1000 (« DNS points to prohibited
+    IP »). Un nom proxifié dont l'enregistrement A pointe vers une IP de
+    Cloudflare se renvoie à lui-même : Cloudflare refuse la boucle et
+    n'atteint jamais l'origine. Le site est alors totalement mort, ce qui
+    n'a rien d'un simple « conflit d'enregistrement » — or c'est ainsi
+    qu'on le lisait, et on cherchait un serveur d'origine en panne.
+
+    Le cas vécu : « siecle.shop » portait un A vers 104.21.24.160, dans
+    104.16.0.0/13. L'erreur 1000 ne se lève qu'au moment de la visite, bien
+    après le refus d'Orion, et rien ne reliait les deux.
+    """
+    import ipaddress
+
+    texte = (valeur or '').strip()
+    if not texte:
+        return False
+    try:
+        adresse = ipaddress.ip_address(texte)
+    except ValueError:
+        return False
+    for plage in PLAGES_DE_CLOUDFLARE:
+        reseau = ipaddress.ip_network(plage)
+        if adresse.version == reseau.version and adresse in reseau:
+            return True
+    return False
+
+
 # ─── Le nom du geste de remplacement, écran par écran ────────────────────────
 #
 # UN MESSAGE NE PEUT PAS DEVINER DEPUIS QUEL ÉCRAN ON L'A DÉCLENCHÉ, et le
@@ -710,9 +804,25 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
         # oublie. L'effacer d'office reglerait ce symptome-ci en en creant
         # un autre, ailleurs, sans trace. On nomme donc ce qui bloque, et
         # on laisse decider.
+        # L'ERREUR 1000 EST UN CAS A PART, et la confondre avec un simple
+        # conflit coute cher : un A vers une IP de Cloudflare ne « bloque »
+        # pas seulement la creation du CNAME, il rend le nom TOTALEMENT
+        # mort cote visiteur (« DNS points to prohibited IP »). Sans le
+        # dire, on lit « conflit d'enregistrement » et l'on va chercher un
+        # serveur d'origine en panne, alors que le remede est ici.
+        contenu = bloquant.get('content') or ''
+        if est_une_ip_de_cloudflare(contenu):
+            precision = (
+                f" Cette adresse appartient au reseau de Cloudflare : le nom "
+                "se renvoie a lui-meme, et le visiteur recoit « Error 1000 — "
+                "DNS points to prohibited IP ». Le site est mort tant que cet "
+                "enregistrement est la.")
+        else:
+            precision = ''
+
         return False, (
             f"Un enregistrement {bloquant.get('type')} existe déjà pour "
-            f"« {hostname} » (il pointe vers {bloquant.get('content')}). "
+            f"« {hostname} » (il pointe vers {contenu}).{precision} "
             "Un tunnel exige un CNAME, et Cloudflare interdit les deux sur "
             f"le même nom. Employez « {libelle_remplacement} », sur cet "
             "écran, pour le supprimer et poser le CNAME à sa place.")
@@ -953,6 +1063,64 @@ def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
               "Indiquez par exemple « http://localhost:9000 ».")
     else:
         etape('Service local', 'ok', f"La règle vise « {service} ».")
+
+    # ── 4 bis. L'enregistrement DNS mene-t-il au tunnel ? ────────────────
+    #
+    # LE PREMIER MAILLON MANQUAIT A CE DIAGNOSTIC. Il interrogeait le
+    # connecteur, la route, le service et le domaine — tout sauf le DNS,
+    # c'est-a-dire le seul maillon que le VISITEUR rencontre en premier. Un
+    # nom peut donc avoir un tunnel sain, une route publiee et un service
+    # correct, et ne jamais y arriver.
+    #
+    # Le cas vecu : « siecle.shop » portait un A vers 104.21.24.160, une IP
+    # de Cloudflare. Le visiteur recevait « Error 1000 — DNS points to
+    # prohibited IP », un ecran qui ne ressemble a aucune des deux causes de
+    # l'erreur 1033 et qu'aucune etape ne savait expliquer.
+    cible = f'{tunnel.tunnel_id}.cfargotunnel.com'
+    enregistrements = _enregistrements_du_nom(account, hostname)
+    if enregistrements is None:
+        etape('Enregistrement DNS', 'inconnu',
+              "Cloudflare n'a pas répondu sur la zone de ce nom.",
+              "Le jeton doit pouvoir lire « Zone > DNS ».")
+    else:
+        cname = next((e for e in enregistrements
+                      if e.get('type') == 'CNAME'), None)
+        bloquant = next((e for e in enregistrements
+                         if e.get('type') in ('A', 'AAAA')), None)
+        if bloquant is not None:
+            contenu = bloquant.get('content') or ''
+            if est_une_ip_de_cloudflare(contenu):
+                detail = (
+                    f"« {hostname} » porte un enregistrement "
+                    f"{bloquant.get('type')} vers {contenu}, une adresse du "
+                    "réseau de Cloudflare : le nom se renvoie à lui-même et "
+                    "le visiteur reçoit « Error 1000 — DNS points to "
+                    "prohibited IP ». Le site est mort, quel que soit l'état "
+                    "du tunnel.")
+            else:
+                detail = (
+                    f"« {hostname} » porte un enregistrement "
+                    f"{bloquant.get('type')} vers {contenu} au lieu du CNAME "
+                    "du tunnel. Cloudflare interdit les deux sur un même "
+                    "nom, et la requête ne passera jamais par le tunnel.")
+            etape('Enregistrement DNS', 'erreur', detail,
+                  "Employez le bouton de remplacement : il supprime cet "
+                  "enregistrement et pose le CNAME à sa place.")
+        elif cname is None:
+            etape('Enregistrement DNS', 'erreur',
+                  f"Aucun enregistrement DNS pour « {hostname} » : le nom ne "
+                  "résout nulle part.",
+                  "Employez « Sync DNS » pour poser le CNAME du tunnel.")
+        elif (cname.get('content') or '').strip().rstrip('.').lower() != cible:
+            etape('Enregistrement DNS', 'erreur',
+                  f"Le CNAME de « {hostname} » vise "
+                  f"{cname.get('content')} et non {cible} : il mène à un "
+                  "autre tunnel, ou ailleurs.",
+                  "Employez « Sync DNS » pour le faire pointer vers ce "
+                  "tunnel-ci.")
+        else:
+            etape('Enregistrement DNS', 'ok',
+                  f"CNAME correct : {hostname} → {cible}.")
 
     # ── 5. Le domaine est-il declare dans l'ERP ? ────────────────────────
     #

@@ -765,3 +765,255 @@ def test_un_hote_ecrit_autrement_reste_le_meme_hote(regle, monkeypatch):
     assert route['action'].startswith('Cliquez'), (
         'une regle active et pourvue partira : le conseil doit rester '
         f'« Publier », or il dit : {route["action"]}')
+
+
+# -- 8. L'erreur 1000 : un nom qui pointe vers Cloudflare elle-meme ---------
+"""LE CAS VECU, ET IL N'EST PAS UN SIMPLE CONFLIT
+
+    Error 1000 Ray ID: ... — DNS points to prohibited IP
+    siecle.shop ... is resolving to an IP address that is creating a
+    conflict within Cloudflare's system.
+
+« siecle.shop » portait un enregistrement A vers 104.21.24.160, dans
+104.16.0.0/13 : une adresse du reseau de Cloudflare. Le nom se renvoie alors
+a lui-meme, Cloudflare refuse la boucle, et le site est TOTALEMENT mort --
+pas seulement « en conflit ». Or c'est ainsi qu'on le lisait, et l'on allait
+chercher un serveur d'origine en panne.
+
+L'erreur 1000 ne se leve qu'a la VISITE, bien apres le refus d'Orion : rien
+ne reliait les deux.
+"""
+
+
+@pytest.mark.parametrize('adresse', [
+    '104.21.24.160',      # le cas reel, dans 104.16.0.0/13
+    '172.64.1.1',         # 172.64.0.0/13
+    '131.0.72.5',         # 131.0.72.0/22
+    '2606:4700::1111',    # IPv6
+])
+def test_une_ip_de_cloudflare_est_reconnue(adresse):
+    assert tunnel_service.est_une_ip_de_cloudflare(adresse)
+
+
+@pytest.mark.parametrize('adresse', [
+    '203.0.113.7',        # documentation, hors Cloudflare
+    '192.168.1.10',       # prive
+    '2001:db8::1',        # documentation IPv6
+    '104.15.255.255',     # JUSTE sous 104.16.0.0/13 -- la borne compte
+    '104.28.0.1',         # JUSTE au-dessus de 104.24.0.0/14, qui s'arrete
+                          # a 104.27.255.255. Ecrit d'abord comme etant du
+                          # Cloudflare, et le test a eu raison contre moi :
+                          # les deux plages du /104 ne se touchent pas.
+])
+def test_une_adresse_hors_cloudflare_est_refusee(adresse):
+    assert tunnel_service.est_une_ip_de_cloudflare(adresse) is False
+
+
+@pytest.mark.parametrize('adresse', ['104.16.0.0', '104.23.255.255',
+                                     '104.24.0.0', '104.27.255.255'])
+def test_les_bornes_des_plages_sont_incluses(adresse):
+    """LES EXTREMITES SONT DANS LA PLAGE. Un decalage d'une adresse ferait
+    manquer le cas reel sans que rien ne le montre -- les IP anycast de
+    Cloudflare se concentrent justement en bas de 104.16.0.0/13."""
+    assert tunnel_service.est_une_ip_de_cloudflare(adresse)
+
+
+@pytest.mark.parametrize('valeur', ['', None, 'pas-une-ip',
+                                    'exemple.fr', '999.999.999.999'])
+def test_ce_qui_n_est_pas_une_ip_ne_leve_rien(valeur):
+    """UN MESSAGE D'ERREUR NE DOIT JAMAIS TOMBER. Le contenu d'un
+    enregistrement peut etre un nom (CNAME), un texte (TXT) ou vide : lever
+    ici remplacerait un diagnostic par une page 500."""
+    assert tunnel_service.est_une_ip_de_cloudflare(valeur) is False
+
+
+def _get_avec_ip_cloudflare(url, **k):
+    if url.endswith('/zones'):
+        return FausseReponse(_zones('exemple.fr'))
+    return FausseReponse({'success': True, 'result': [
+        {'id': 'r1', 'type': 'A', 'content': '104.21.24.160'}]})
+
+
+@pytest.mark.django_db
+def test_le_refus_nomme_l_erreur_1000(regle, monkeypatch):
+    """LE MESSAGE DOIT RELIER LE REFUS A L'ECRAN QUE VOIT LE VISITEUR."""
+    monkeypatch.setattr(requests, 'get', _get_avec_ip_cloudflare)
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle)
+
+    assert ok is False
+    assert '1000' in message
+    assert '104.21.24.160' in message
+
+
+@pytest.mark.django_db
+def test_un_conflit_ordinaire_ne_parle_pas_de_l_erreur_1000(regle, monkeypatch):
+    """LA NON-REGRESSION, et elle compte : annoncer l'erreur 1000 pour un A
+    vers un vrai serveur enverrait chercher une boucle qui n'existe pas."""
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle)
+
+    assert ok is False
+    assert '1000' not in message
+    assert '203.0.113.7' in message
+
+
+# -- 9. Le diagnostic regarde enfin le DNS ---------------------------------
+"""LE PREMIER MAILLON MANQUAIT A CE DIAGNOSTIC.
+
+Il interrogeait le connecteur, la route, le service et le domaine -- tout
+sauf le DNS, c'est-a-dire le seul maillon que le VISITEUR rencontre en
+premier. Un nom pouvait donc avoir un tunnel sain, une route publiee et un
+service correct, et ne jamais y arriver.
+"""
+
+
+def _diagnostic_avec_dns(monkeypatch, regle, enregistrements):
+    """Le tunnel et la route sont sains : seul le DNS varie."""
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': regle.hostname,
+                             'service': regle.service}]})
+    monkeypatch.setattr(tunnel_service, '_enregistrements_du_nom',
+                        lambda a, h: enregistrements)
+    return tunnel_service.diagnostiquer_hote(regle)
+
+
+@pytest.mark.django_db
+def test_le_diagnostic_nomme_l_erreur_1000(regle, monkeypatch):
+    """LE CAS VECU, VU PAR LE DIAGNOSTIC. Tunnel sain, route publiee, et le
+    site mort quand meme : aucune etape ne savait le dire."""
+    etapes = _diagnostic_avec_dns(monkeypatch, regle, [
+        {'type': 'A', 'content': '104.21.24.160'}])
+
+    dns = _verdict(etapes, 'Enregistrement DNS')
+    assert dns['etat'] == 'erreur'
+    assert 'Error 1000' in dns['detail']
+    assert 'remplacement' in dns['action']
+    # Les autres maillons restent au vert : c'est ce qui rend le defaut
+    # introuvable sans cette etape.
+    assert _verdict(etapes, 'Connecteur')['etat'] == 'ok'
+    assert _verdict(etapes, 'Route distante')['etat'] == 'ok'
+
+
+@pytest.mark.django_db
+def test_un_cname_correct_est_au_vert(regle, monkeypatch):
+    cible = f'{regle.tunnel.tunnel_id}.cfargotunnel.com'
+    etapes = _diagnostic_avec_dns(monkeypatch, regle, [
+        {'type': 'CNAME', 'content': cible}])
+
+    assert _verdict(etapes, 'Enregistrement DNS')['etat'] == 'ok'
+
+
+@pytest.mark.django_db
+def test_un_cname_vers_un_autre_tunnel_est_signale(regle, monkeypatch):
+    """LE DEFAUT QUI RESSEMBLE LE PLUS A UN DNS CORRECT : le nom resout, le
+    CNAME existe, et il mene au mauvais tunnel. Sans comparer la CIBLE, on
+    verrait « CNAME present » et l'on chercherait ailleurs."""
+    etapes = _diagnostic_avec_dns(monkeypatch, regle, [
+        {'type': 'CNAME', 'content': 'un-autre-uuid.cfargotunnel.com'}])
+
+    dns = _verdict(etapes, 'Enregistrement DNS')
+    assert dns['etat'] == 'erreur'
+    assert 'un-autre-uuid' in dns['detail']
+
+
+@pytest.mark.django_db
+def test_aucun_enregistrement_est_distingue_d_une_lecture_impossible(
+        regle, monkeypatch):
+    """LA DISTINCTION QUI PORTE TOUT LE SENS. Une liste vide signifie « ce
+    nom n'a aucun enregistrement » ; None signifie « on n'a pas pu savoir ».
+    Les confondre ferait annoncer « le nom ne resout nulle part » a un jeton
+    sans droit sur la zone, et l'on irait creer ce qui existe deja."""
+    vide = _verdict(_diagnostic_avec_dns(monkeypatch, regle, []),
+                    'Enregistrement DNS')
+    inconnu = _verdict(_diagnostic_avec_dns(monkeypatch, regle, None),
+                       'Enregistrement DNS')
+
+    assert vide['etat'] == 'erreur'
+    assert 'ne résout nulle part' in vide['detail']
+    assert inconnu['etat'] == 'inconnu'
+    assert 'Zone > DNS' in inconnu['action']
+
+
+# -- 10. La lecture DNS elle-meme ------------------------------------------
+"""LA MUTATION A MONTRE QUE CETTE FONCTION N'ETAIT TESTEE PAR RIEN.
+
+Les tests du diagnostic remplacent `_enregistrements_du_nom` pour faire
+varier le DNS : c'est la bonne facon de tester les VERDICTS, mais elle
+laisse la lecture elle-meme hors de portee. Retirer son controle de
+`success` ne faisait tomber aucun test -- une lecture refusee par Cloudflare
+serait alors devenue « aucun enregistrement », et le diagnostic aurait
+annonce « le nom ne resout nulle part » a un jeton sans droit sur la zone.
+"""
+
+
+@pytest.mark.django_db
+def test_la_lecture_dns_rend_les_enregistrements(regle, monkeypatch):
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+
+    trouves = tunnel_service._enregistrements_du_nom(
+        regle.tunnel.cloudflare_account, 'orion.exemple.fr')
+
+    assert [e['type'] for e in trouves] == ['A', 'AAAA']
+
+
+@pytest.mark.django_db
+def test_une_lecture_refusee_rend_None_et_non_une_liste_vide(regle,
+                                                             monkeypatch):
+    """LA DISTINCTION DECISIVE : « on n'a pas pu savoir » n'est pas « il n'y
+    a rien ». Les confondre enverrait creer un enregistrement qui existe."""
+    def refuse(url, **k):
+        if url.endswith('/zones'):
+            return FausseReponse(_zones('exemple.fr'))
+        return FausseReponse({'success': False, 'errors': [
+            {'code': 9109, 'message': 'Not authorized'}]}, status_code=403)
+
+    monkeypatch.setattr(requests, 'get', refuse)
+
+    assert tunnel_service._enregistrements_du_nom(
+        regle.tunnel.cloudflare_account, 'orion.exemple.fr') is None
+
+
+@pytest.mark.django_db
+def test_un_nom_sans_enregistrement_rend_une_liste_vide(regle, monkeypatch):
+    def aucun(url, **k):
+        if url.endswith('/zones'):
+            return FausseReponse(_zones('exemple.fr'))
+        return FausseReponse({'success': True, 'result': []})
+
+    monkeypatch.setattr(requests, 'get', aucun)
+
+    assert tunnel_service._enregistrements_du_nom(
+        regle.tunnel.cloudflare_account, 'orion.exemple.fr') == []
+
+
+@pytest.mark.django_db
+def test_une_zone_introuvable_rend_None(regle, monkeypatch):
+    """Sans zone, on n'a rien pu lire : c'est « inconnu », pas « vide »."""
+    monkeypatch.setattr(requests, 'get',
+                        lambda u, **k: FausseReponse(_zones('autre.fr')))
+
+    assert tunnel_service._enregistrements_du_nom(
+        regle.tunnel.cloudflare_account, 'orion.exemple.fr') is None
+
+
+@pytest.mark.django_db
+def test_un_reseau_coupe_pendant_la_lecture_rend_None(regle, monkeypatch):
+    """UN DIAGNOSTIC NE DOIT JAMAIS TOMBER : il est lu quand tout va mal."""
+    def tombe(url, **k):
+        if url.endswith('/zones'):
+            return FausseReponse(_zones('exemple.fr'))
+        raise requests.ConnectionError('coupe')
+
+    monkeypatch.setattr(requests, 'get', tombe)
+
+    assert tunnel_service._enregistrements_du_nom(
+        regle.tunnel.cloudflare_account, 'orion.exemple.fr') is None
