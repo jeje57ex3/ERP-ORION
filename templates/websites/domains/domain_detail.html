@@ -225,6 +225,51 @@
       </div>
       <div class="orion-orion-card-body d-flex flex-column gap-2">
 
+        {% comment %}
+          PROPAGER AVANT VÉRIFIER, et c'est l'ordre du travail réel : on
+          pose l'enregistrement, puis on constate qu'il est là. L'écran ne
+          proposait jusqu'ici que de constater — d'où l'impression qu'Orion
+          ne propageait pas, alors qu'il ne lui manquait que ce bouton.
+        {% endcomment %}
+        <form method="post" action="{% url 'websites:domain_propagate_dns' domain.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-cloud-arrow-up me-1"></i> {% trans "Propager le DNS chez Cloudflare" %}
+          </button>
+          <div class="form-text small">
+            {% trans "Pose la route dans le tunnel, puis écrit le CNAME. Nécessite un compte Cloudflare relié au tunnel." %}
+          </div>
+        </form>
+
+        {% comment %}
+          Le remplacement d'un A/AAAA est un SECOND geste, jamais le
+          premier : effacer un enregistrement peut couper un service qui
+          n'a rien à voir avec ce domaine — un serveur de courriel, un hôte
+          historique. Même règle que le bouton de l'écran du tunnel.
+        {% endcomment %}
+        {% comment %}
+          L'APOSTROPHE D'UNE TRADUCTION NE CASSE PAS CE confirm(), et ce
+          n'est pas un hasard : {% trans %} passe par
+          render_value_in_context, qui applique l'autoescape au moment du
+          tag — une apostrophe sort en « &#x27; » et la chaîne JavaScript
+          reste fermée.
+
+          MESURÉ, ET NON SUPPOSÉ : un « |safe » posé APRÈS ne défait rien,
+          l'échappement ayant déjà eu lieu. Le seul geste qui casse
+          vraiment le bouton est un {% autoescape off %} autour de cette
+          ligne ; il le rend inerte dès la première traduction apostrophée,
+          sans message et sans trace au journal. Un test rend cet écran
+          avec une traduction apostrophée et le prouve par mutation.
+        {% endcomment %}
+        <form method="post" action="{% url 'websites:domain_propagate_dns' domain.pk %}"
+              onsubmit="return confirm('{% trans "Supprimer les enregistrements A / AAAA de ce nom, puis poser le CNAME du tunnel ?" %}');">
+          {% csrf_token %}
+          <input type="hidden" name="remplacer" value="1">
+          <button type="submit" class="btn btn-outline-warning w-100 orion-btn sm">
+            <i class="bi bi-exclamation-triangle me-1"></i> {% trans "Propager en remplaçant l'enregistrement A existant" %}
+          </button>
+        </form>
+
         {# Vérifier DNS #}
         <form method="post" action="{% url 'websites:domain_verify' domain.pk %}">
           {% csrf_token %}

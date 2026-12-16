@@ -108,6 +108,7 @@ class DomainConnectionLog(models.Model):
         ('dns_checked',      'DNS vérifié (tentative)'),
         ('dns_verified',     'DNS validé'),
         ('dns_failed',       'DNS invalide'),
+        ('dns_propagated',   'DNS propagé chez Cloudflare'),
         ('ssl_requested',    'SSL demandé'),
         ('ssl_active',       'SSL actif'),
         ('ssl_expired',      'SSL expiré'),

@@ -143,6 +143,9 @@ def website_detail(request, pk):
     store_orders_count = StoreOrder.objects.filter(website=website).count()
     return render(request, 'websites/website_detail.html', {
         'website': website,
+        # Voir `page_list` : un site livre en fichiers n'a pas de
+        # WebsitePage, et un « 0 » sans explication se lit comme une panne.
+        'livre_en_fichiers': bool((website.dossier_statique or '').strip()),
         'pages_count': pages,
         'posts_count': posts,
         'new_messages': new_messages,
@@ -348,7 +351,21 @@ def page_list(request):
     if site_id:
         qs = qs.filter(website_id=site_id)
     sites = Website.objects.filter(company=company)
-    return render(request, 'websites/page_list.html', {'pages': qs, 'sites': sites, 'site_id': site_id})
+    # LE SITE FILTRE, POUR POUVOIR DIRE POURQUOI IL EST VIDE.
+    #
+    # Un site livre en fichiers n'a AUCUNE WebsitePage, et c'est normal :
+    # ses pages sont dans son dossier. L'ecran affichait pourtant
+    # « Aucune page -- Creez votre premiere page web », ce qui laisse
+    # croire que la livraison a echoue. Pire : une page creee ici n'aurait
+    # aucun effet sur le site, puisque le middleware sert les fichiers.
+    site_en_fichiers = None
+    if site_id:
+        site_en_fichiers = sites.filter(
+            pk=site_id).exclude(dossier_statique='').first()
+    return render(request, 'websites/page_list.html', {
+        'pages': qs, 'sites': sites, 'site_id': site_id,
+        'site_en_fichiers': site_en_fichiers,
+    })
 
 
 @login_required

@@ -13,6 +13,7 @@ urlpatterns = [
     # ─── Détail + actions sur un domaine ─────────────────────────────────────
     path('<int:pk>/',             v.domain_detail,           name='domain_detail'),
     path('<int:pk>/verifier/',    v.domain_verify,           name='domain_verify'),
+    path('<int:pk>/propager-dns/', v.domain_propagate_dns,   name='domain_propagate_dns'),
     path('<int:pk>/ssl/',         v.domain_request_ssl,      name='domain_request_ssl'),
     path('<int:pk>/ssl/actif/',   v.domain_mark_ssl_active,  name='domain_mark_ssl_active'),
     path('<int:pk>/principal/',   v.domain_set_primary,      name='domain_set_primary'),
