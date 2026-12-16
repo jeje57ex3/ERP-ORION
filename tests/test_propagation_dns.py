@@ -652,3 +652,233 @@ def test_un_site_ordinaire_garde_son_compte_de_pages(connecte, entreprise):
                                    args=[ordinaire.pk]))
 
     assert 'En fichiers' not in reponse.content.decode('utf-8')
+
+
+# =============================================================================
+# 7. LE REFUS NOMME UN BOUTON QUI EXISTE SUR L'ECRAN OU ON LE LIT
+# =============================================================================
+#
+# Le defaut mesure : le refus disait « Employez "Remplacer" » quel que soit
+# l'appelant. Ce libelle n'existe QUE sur l'ecran d'un tunnel. Depuis la
+# fiche d'un domaine, le bouton porte « Propager en remplacant
+# l'enregistrement A existant ». L'exploitant lisait donc une consigne
+# precise designant un bouton introuvable sur sa page.
+
+
+def test_le_refus_du_domaine_cite_le_bouton_de_son_ecran(domaine, tunnel,
+                                                         regle_existante):
+    """Vu depuis la fiche d'un domaine, bout en bout : le refus doit citer
+    le bouton de CET ecran, et surtout pas celui de l'ecran du tunnel."""
+    from apps.websites import tunnel_service
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    def refuse(regle, remplacer=False, libelle_remplacement='Remplacer'):
+        return False, f'Un A existe. Employez « {libelle_remplacement} ».'
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns', refuse):
+        succes, message = propager_le_domaine(domaine)
+
+    assert succes is False
+    assert tunnel_service.LIBELLE_REMPLACER_DOMAINE in message
+
+
+# =============================================================================
+# 8. LE DNS N'EST QUE LA MOITIE DU CHEMIN
+# =============================================================================
+#
+# LE DEFAUT MESURE, ET IL EXPLIQUE « AUCUNE PAGE »
+#
+# `propager_le_domaine` REUTILISE une regle deja posee pour ce nom d'hote --
+# a raison : deux regles pour un meme nom rendent l'ingress ambigu. Mais
+# elle ne regardait jamais VERS QUOI cette regle pointe.
+#
+# Le cas reel : « siecle.shop » existait deja, dirige vers
+# « http://localhost:5173 », le serveur de developpement de Vite. Le CNAME
+# pouvait donc etre ecrit parfaitement, le tunnel repondre, et la requete
+# n'atteindre jamais Django -- un domaine joignable, et aucune page.
+# L'exploitant lisait « Enregistrement DNS CNAME cree », croyait l'affaire
+# close, et n'avait aucun moyen de relier ce succes au site reste blanc.
+#
+# ON AVERTIT, ON NE CORRIGE PAS : changer le service d'une regle existante
+# est une decision, ce port desservant peut-etre autre chose.
+
+
+@pytest.fixture
+def regle_de_l_erp(tunnel):
+    """LA REGLE QUI DESIGNE L'ERP, et son nom d'hote compte.
+
+    « regle_existante » porte « erp.exemple.fr » : un nom qui RESSEMBLE a
+    celui de l'ERP sans en etre un. `service_de_l_erp` ne le reconnait donc
+    pas -- a raison -- et le decor le plus evident mesurait alors le
+    silence, non l'avertissement. Le nom est lu sur `hote_de_l_erp()` et
+    non ecrit en dur : le figer ici ferait tomber ce test sur une
+    installation qui a configure un autre hote.
+    """
+    from apps.websites.hote_de_l_erp import hote_de_l_erp
+
+    return tunnel.ingress_rules.create(
+        hostname=hote_de_l_erp(), service='http://localhost:9000',
+        order=1, is_active=True)
+
+
+@pytest.fixture
+def regle_vers_vite(tunnel, site):
+    """LA CONFIGURATION REELLE DE L'EXPLOITANT, a l'identique."""
+    return tunnel.ingress_rules.create(
+        hostname='siecle.shop', service='http://localhost:5173',
+        website=site, order=2, is_active=True)
+
+
+def test_une_route_vers_vite_est_signalee_malgre_un_dns_reussi(
+        domaine, tunnel, regle_de_l_erp, regle_vers_vite):
+    """LE TEST CENTRAL DE CETTE SECTION. Le DNS reussit, et c'est
+    precisement ce qui rend le silence dangereux : sans avertissement,
+    l'ecran dit « cree » et le site reste blanc."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (True, 'Enregistrement DNS CNAME cree.')):
+        succes, message = propager_le_domaine(domaine)
+
+    assert succes is True, "le DNS a reussi : l'avertissement n'est pas un echec"
+    assert 'localhost:5173' in message, 'le service fautif doit etre nomme'
+    assert 'http://localhost:9000' in message, (
+        'le service attendu doit etre nomme, sans quoi on sait qu il faut '
+        'corriger mais pas vers quoi')
+    assert 'aucune page' in message
+
+
+def test_une_route_vers_vite_est_signalee_aussi_quand_le_dns_echoue(
+        domaine, tunnel, regle_de_l_erp, regle_vers_vite):
+    """LES DEUX RUPTURES SONT INDEPENDANTES. Taire la seconde tant que la
+    premiere dure ferait reparer le DNS, croire l'affaire finie, puis
+    recommencer le diagnostic depuis zero."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (False, 'Un A existe deja.')):
+        succes, message = propager_le_domaine(domaine)
+
+    assert succes is False
+    assert 'localhost:5173' in message
+
+
+def test_une_route_correcte_ne_declenche_aucun_avertissement(
+        domaine, tunnel, regle_de_l_erp, site):
+    """LA NON-REGRESSION. Avertir a chaque propagation rendrait
+    l'avertissement invisible a force d'etre la."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    tunnel.ingress_rules.create(
+        hostname='siecle.shop', service='http://localhost:9000',
+        website=site, order=2, is_active=True)
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (True, 'CNAME cree.')):
+        succes, message = propager_le_domaine(domaine)
+
+    assert succes is True
+    assert 'Attention' not in message
+
+
+def test_un_service_ecrit_autrement_reste_le_meme_service(
+        domaine, tunnel, regle_de_l_erp, site):
+    """« http://Localhost:9000/ » EST le service de l'ERP. Comparer deux
+    chaines brutes ferait crier au loup sur une barre oblique finale ou une
+    majuscule -- et un avertissement faux use la confiance plus vite qu'un
+    avertissement absent."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    tunnel.ingress_rules.create(
+        hostname='siecle.shop', service='http://Localhost:9000/',
+        website=site, order=2, is_active=True)
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (True, 'CNAME cree.')):
+        _, message = propager_le_domaine(domaine)
+
+    assert 'Attention' not in message
+
+
+def test_un_site_qui_n_est_pas_livre_en_fichiers_ne_declenche_rien(
+        entreprise, tunnel, regle_de_l_erp):
+    """ON NE PARLE QUE DES SITES LIVRES EN FICHIERS, parce que la seulement
+    l'ecart est une CERTITUDE : un dossier sur le disque ne peut etre servi
+    que par le processus qui le lit. Pour un site rendu autrement, un
+    service different peut etre parfaitement voulu."""
+    from apps.websites.models import Website, WebsiteDomain
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    autre = Website.objects.create(
+        company=entreprise, name='Vitrine', slug='vitrine-base')
+    domaine_autre = WebsiteDomain.objects.create(
+        company=entreprise, website=autre, domain='vitrine.exemple.fr',
+        domain_type='root', target_type='website', status='pending')
+    tunnel.ingress_rules.create(
+        hostname='vitrine.exemple.fr', service='http://localhost:7000',
+        website=autre, order=2, is_active=True)
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (True, 'CNAME cree.')):
+        _, message = propager_le_domaine(domaine_autre)
+
+    assert 'Attention' not in message
+
+
+def test_sans_regle_pour_l_erp_on_ne_recommande_aucun_port(
+        entreprise, compte, site, domaine):
+    """LE SILENCE A UN SENS, et c'est pourquoi `service_de_l_erp` est
+    separee de `service_par_defaut`. Quand aucune regle ne designe l'ERP,
+    `service_par_defaut` rend le service le plus frequent : un pis-aller
+    acceptable pour CREER une regle, mais une reference sans valeur pour en
+    JUGER une. Comparer a un pis-aller ferait dire a Orion « corrigez ceci
+    vers cela » en designant une adresse tiree au sort."""
+    from apps.websites.models_domains import CloudflareTunnel
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    isole = CloudflareTunnel.objects.create(
+        company=entreprise, cloudflare_account=compte, name='sans-erp',
+        tunnel_id='ffffffff-0000-0000-0000-000000000000', is_active=True)
+    isole.ingress_rules.create(
+        hostname='siecle.shop', service='http://localhost:5173',
+        website=site, order=1, is_active=True)
+    # DEUX REGLES ANNEXES VERS UN MEME PORT, et c'est ce qui rend ce test
+    # significatif. La MUTATION l'a montre : avec une seule regle dans le
+    # tunnel, le pis-aller de `service_par_defaut` -- « le service le plus
+    # frequent » -- tombait sur celui de « siecle.shop » lui-meme. Les deux
+    # services coincidaient, aucun avertissement n'etait emis, et le test
+    # passait meme en remplacant `service_de_l_erp` par le pis-aller : il
+    # mesurait une egalite fortuite, pas le silence voulu. Avec deux regles
+    # vers 7777, le pis-aller vaut 7777, DIFFERE de 5173, et le mutant se
+    # met a recommander un port tire au sort -- ce que ce test refuse.
+    for n, nom in enumerate(('annexe-a.exemple.fr', 'annexe-b.exemple.fr'), 2):
+        isole.ingress_rules.create(
+            hostname=nom, service='http://localhost:7777',
+            order=n, is_active=True)
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (True, 'CNAME cree.')):
+        _, message = propager_le_domaine(domaine)
+
+    assert 'Attention' not in message
+    assert '7777' not in message, (
+        'un port tire au sort a ete recommande comme cible a corriger')
+
+
+def test_l_avertissement_est_consigne_au_journal(
+        domaine, tunnel, regle_de_l_erp, regle_vers_vite):
+    """Le bandeau disparait au rechargement suivant. Si l'avertissement ne
+    vit que la, il est perdu des qu'on quitte l'ecran -- et le journal du
+    domaine, qu'on consulte justement pour comprendre pourquoi un site ne
+    s'affiche pas, n'en garde aucune trace."""
+    from apps.websites.models_domains import DomainConnectionLog
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               lambda *a, **k: (True, 'CNAME cree.')):
+        propager_le_domaine(domaine)
+
+    trace = DomainConnectionLog.objects.filter(
+        domain=domaine, action='dns_propagated').first()
+    assert trace is not None
+    assert 'localhost:5173' in trace.message

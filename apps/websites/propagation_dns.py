@@ -36,7 +36,7 @@ dire ce qui manque.
 
 from collections import Counter
 
-from .tunnel_service import sync_tunnel_dns
+from .tunnel_service import LIBELLE_REMPLACER_DOMAINE, sync_tunnel_dns
 
 
 def tunnel_pour_propager(company):
@@ -83,6 +83,83 @@ def tunnel_pour_propager(company):
     return tunnels[0], ''
 
 
+def service_de_l_erp(tunnel):
+    """Le service local où Django écoute, lu sur les règles — ou '' si inconnu.
+
+    SÉPARÉE DE `service_par_defaut` PARCE QUE SON SILENCE A UN SENS. Ce que
+    `service_par_defaut` rend quand aucune règle ne désigne l'ERP — le
+    service le plus fréquent — est un pis-aller acceptable pour CRÉER une
+    règle : mieux vaut un port déjà utilisé qu'un port inventé. Mais c'est
+    une référence sans valeur pour JUGER une règle existante : comparer un
+    service à un pis-aller ferait dire à Orion « corrigez ceci vers cela »
+    en désignant une adresse qu'il a lui-même tirée au sort.
+
+    Rendre '' est donc la bonne réponse, et non un échec : on ne sait pas
+    où Django écoute, on se tait, plutôt que d'envoyer l'exploitant
+    corriger une règle qui marchait vers un port qui ne marchera pas.
+    """
+    from .hote_de_l_erp import est_l_hote_de_l_erp
+
+    for regle in tunnel.ingress_rules.all():
+        if (est_l_hote_de_l_erp(regle.hostname or '')
+                and (regle.service or '').strip()):
+            return regle.service.strip()
+    return ''
+
+
+def _normaliser_service(valeur):
+    """Un service comparable : « http://Localhost:9000/ » == « http://localhost:9000 »."""
+    return (valeur or '').strip().rstrip('/').lower()
+
+
+def avertissement_de_route(regle, website_domain, tunnel):
+    """Une règle existante envoie-t-elle ce domaine ailleurs que sur Orion ?
+
+    LE DNS N'EST QUE LA MOITIÉ DU CHEMIN, et c'est le défaut que ceci
+    corrige. `propager_le_domaine` RÉUTILISE une règle déjà posée pour ce
+    nom d'hôte — à raison, car deux règles pour un même nom rendent
+    l'ingress ambigu. Mais elle ne regardait jamais VERS QUOI cette règle
+    pointe. Le cas réel : « siecle.shop » existait déjà, dirigé vers
+    « http://localhost:5173 », le serveur de développement de Vite. Le
+    CNAME pouvait donc être écrit parfaitement, le tunnel répondre, et la
+    requête n'atteindre jamais Django — un domaine joignable, et aucune
+    page. L'exploitant voyait « Enregistrement DNS CNAME créé », croyait
+    l'affaire close, et n'avait aucun moyen de relier ce succès au site
+    resté blanc.
+
+    ON AVERTIT, ON NE CORRIGE PAS. Changer le service d'une règle existante
+    est une décision : ce port dessert peut-être autre chose, et l'écraser
+    sous couvert de « propager un DNS » déplacerait la panne ailleurs, sans
+    trace. On nomme donc l'écart et le geste qui le répare.
+
+    ON NE PARLE QUE DES SITES LIVRÉS EN FICHIERS, parce que là seulement
+    l'écart est une CERTITUDE et non un soupçon : un dossier sur le disque
+    ne peut être servi que par le processus qui le lit, donc par Orion. Pour
+    un site rendu autrement, un service différent peut être parfaitement
+    voulu, et avertir reviendrait à crier au loup à chaque propagation.
+    """
+    site = getattr(website_domain, 'website', None)
+    if site is None or not (getattr(site, 'dossier_statique', '') or '').strip():
+        return ''
+
+    attendu = service_de_l_erp(tunnel)
+    if not attendu:
+        return ''
+
+    actuel = (regle.service or '').strip()
+    if _normaliser_service(actuel) == _normaliser_service(attendu):
+        return ''
+
+    return (
+        f" Attention : la route de « {regle.hostname} » dans le tunnel pointe "
+        f"vers {actuel or '(vide)'}, alors que ce site est livré en fichiers "
+        f"(dossier « {site.dossier_statique} ») et ne peut être servi que par "
+        f"Orion, sur {attendu}. Tant que cette route n'est pas corrigée puis "
+        "publiée, le domaine répondra sans afficher aucune page. Corrigez le "
+        "service de la règle depuis l'écran du tunnel, puis publiez l'ingress "
+        "chez Cloudflare.")
+
+
 def service_par_defaut(tunnel):
     """Le service local à reprendre pour une nouvelle règle, ou (None, raison).
 
@@ -108,15 +185,11 @@ def service_par_defaut(tunnel):
     et quand tous les services diffèrent, comme ici, « le plus fréquent »
     ne départage rien du tout.
     """
-    from .hote_de_l_erp import est_l_hote_de_l_erp
+    service = service_de_l_erp(tunnel)
+    if service:
+        return service, ''
 
     regles = list(tunnel.ingress_rules.all())
-
-    for regle in regles:
-        if (est_l_hote_de_l_erp(regle.hostname or '')
-                and (regle.service or '').strip()):
-            return regle.service.strip(), ''
-
     services = [regle.service for regle in regles
                 if (regle.service or '').strip()]
     if not services:
@@ -138,6 +211,12 @@ def propager_le_domaine(website_domain, remplacer=False, user=None):
     non dupliquée : deux règles pour le même nom rendent l'ingress
     ambigu, et c'est la première dans l'ordre qui gagne — donc pas
     forcément celle qu'on vient de poser.
+
+    MAIS RÉUTILISER N'EST PAS APPROUVER, et c'est ce qui manquait. Une
+    règle déjà posée n'était jamais examinée : « siecle.shop » dirigé vers
+    le port de Vite recevait un CNAME parfait et n'affichait aucune page,
+    sous un message de succès. `avertissement_de_route` regarde désormais
+    où cette règle mène, et le dit — sans la corriger : voir sa docstring.
     """
     from .domain_services import log_domain_action
 
@@ -170,7 +249,19 @@ def propager_le_domaine(website_domain, remplacer=False, user=None):
             is_active=True,
         )
 
-    succes, message = sync_tunnel_dns(regle, remplacer=remplacer)
+    # Le libellé du bouton de remplacement de CET écran, et non celui de
+    # l'écran du tunnel : le refus le cite mot pour mot.
+    succes, message = sync_tunnel_dns(
+        regle, remplacer=remplacer,
+        libelle_remplacement=LIBELLE_REMPLACER_DOMAINE)
+
+    # L'avertissement est joint DANS LES DEUX CAS, succès comme échec, et
+    # c'est délibéré. En cas de succès il empêche de croire l'affaire close ;
+    # en cas d'échec il évite de réparer le DNS pour découvrir ensuite qu'il
+    # restait une seconde chose à faire. Les deux ruptures sont
+    # indépendantes : l'une n'attend pas que l'autre soit levée.
+    message = f"{message}{avertissement_de_route(regle, website_domain, tunnel)}"
+
     log_domain_action(website_domain, 'dns_propagated', message,
                       'success' if succes else 'error', user)
     return succes, message

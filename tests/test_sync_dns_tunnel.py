@@ -546,3 +546,77 @@ def test_les_actions_restent_visibles_une_fois_le_dns_synchronise():
     # Et ils doivent bien exister quelque part.
     assert 'ingress_diagnostic' in gabarit
     assert 'name="remplacer" value="1"' in gabarit
+
+
+# -- 6. Le refus nomme un bouton qui existe sur l'ecran ou on le lit ----------
+"""LE DEFAUT MESURE
+
+Le refus disait « Employez "Remplacer" » quel que soit l'appelant. Ce
+libelle n'existe QUE sur l'ecran d'un tunnel. Depuis la fiche d'un domaine,
+le bouton porte « Propager en remplacant l'enregistrement A existant » :
+l'exploitant lisait une consigne precise -- donc credible -- designant un
+bouton introuvable sur sa page, et cherchait un « Remplacer » qui n'y etait
+pas.
+
+Un message ne peut pas deviner d'ou on l'a declenche. Chaque appelant passe
+donc le libelle de SON ecran.
+"""
+
+
+@pytest.mark.django_db
+def test_le_refus_cite_le_libelle_de_l_ecran_appelant(regle, monkeypatch):
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+
+    ok, message = tunnel_service.sync_tunnel_dns(
+        regle, libelle_remplacement='Propager en remplacant le A')
+
+    assert ok is False
+    assert 'Propager en remplacant le A' in message
+
+
+@pytest.mark.django_db
+def test_sans_libelle_le_refus_garde_celui_du_tunnel(regle, monkeypatch):
+    """LA NON-REGRESSION. L'ecran du tunnel est l'appelant historique : son
+    bouton s'appelle « Remplacer », et il ne passe aucun libelle. Un defaut
+    mal choisi casserait l'ecran qui, lui, fonctionnait."""
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle)
+
+    assert ok is False
+    assert tunnel_service.LIBELLE_REMPLACER_TUNNEL in message
+
+
+def test_chaque_gabarit_porte_le_libelle_qu_il_annonce():
+    """LA GARDE QUI TIENT DANS LE TEMPS.
+
+    Les libelles vivent a DEUX endroits : la constante Python que le
+    message cite, et le bouton du gabarit. Rien en Python ne peut lire un
+    gabarit : sans ce test, renommer un bouton retablirait le defaut en
+    silence -- le message citerait toujours l'ancien nom, et l'ecran
+    afficherait le nouveau.
+
+    On lit le FICHIER SOURCE et non le rendu, a dessein : c'est le msgid qui
+    doit correspondre. Un rendu depend de la langue active, et le test
+    passerait ou tomberait selon la locale, ce qui n'a rien a voir avec le
+    defaut surveille.
+    """
+    from pathlib import Path
+
+    from django.conf import settings
+
+    racine = Path(settings.BASE_DIR)
+    couples = [
+        ('templates/websites/tunnel/tunnel_detail.html',
+         tunnel_service.LIBELLE_REMPLACER_TUNNEL),
+        ('templates/websites/domains/domain_detail.html',
+         tunnel_service.LIBELLE_REMPLACER_DOMAINE),
+    ]
+
+    for chemin, libelle in couples:
+        fichier = racine / chemin
+        assert fichier.exists(), f'gabarit introuvable : {chemin}'
+        source = fichier.read_text(encoding='utf-8')
+        assert libelle in source, (
+            f'{chemin} ne contient pas « {libelle} » : le refus cite un '
+            'bouton que cet ecran n affiche pas')
