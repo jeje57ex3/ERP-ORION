@@ -865,9 +865,18 @@ def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
                       f"Tunnel « {distant.get('name')} » : {statut or 'connecté'}"
                       f" ({len(connexions)} connexion(s)).")
             else:
+                # LE VERDICT EST RÉFUTABLE, et il doit le dire. Un connecteur
+                # arrêté coupe TOUS les noms du tunnel, pas seulement
+                # celui-ci : si un autre répond, ce statut est faux ou
+                # périmé, et chercher du côté du connecteur ferait perdre du
+                # temps. Cloudflare rend parfois « down » pour un tunnel qui
+                # transporte, le temps que ses connexions soient recomptées.
                 etape('Connecteur', 'erreur',
                       f"Aucun connecteur relié (statut : {statut or 'inconnu'}). "
-                      "C'est l'une des deux causes de l'erreur 1033.",
+                      "C'est l'une des deux causes de l'erreur 1033. "
+                      "VÉRIFIEZ-LE : un connecteur arrêté coupe TOUS les noms "
+                      "de ce tunnel. Si un autre de ses noms répond, ce "
+                      "statut est faux ou périmé et la cause est ailleurs.",
                       "Démarrez le service depuis la carte « Démarrage » "
                       "de cet écran.")
 
@@ -891,11 +900,42 @@ def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
                   f"« {hostname} » figure dans la configuration distante.")
         else:
             connus = ', '.join(sorted(h for h in hotes if h)) or 'aucun'
+
+            # CONSEILLER « PUBLIER » SANS VÉRIFIER QUE CETTE RÈGLE PARTIRA
+            # ÉTAIT LE DÉFAUT. `regles_pour_publication` n'envoie que les
+            # règles ACTIVES et pourvues d'un hostname ET d'un service : une
+            # règle inactive, ou sans service, est écartée EN SILENCE. On
+            # lisait donc « ABSENT de la configuration distante » suivi de
+            # « Cliquez Publier » — un geste qui réussit, ne touche pas à
+            # cette route, et laisse l'exploitant republier indéfiniment une
+            # règle qui ne part jamais. C'est exactement ce que ce
+            # diagnostic existe pour éviter.
+            #
+            # LA QUESTION EST POSÉE À `regles_pour_publication` ELLE-MÊME,
+            # et non en recopiant sa condition : deux écritures de la même
+            # règle finissent toujours par diverger, et c'est la divergence
+            # qui ferait mentir le conseil.
+            partira = any(
+                _normaliser_hostname(r['hostname']) == hostname
+                for r in regles_pour_publication(tunnel))
+
+            if partira:
+                action = "Cliquez « Publier chez Cloudflare » sur cet écran."
+            elif not rule.is_active:
+                action = ("Activez d'abord cette règle : la publication "
+                          "n'envoie que les règles actives, donc « Publier » "
+                          "ne poserait pas cette route.")
+            else:
+                action = ("Renseignez d'abord le service local de cette "
+                          "règle : la publication écarte toute règle sans "
+                          "service, donc « Publier » ne poserait pas cette "
+                          "route.")
+
             etape('Route distante', 'erreur',
                   f"« {hostname} » est ABSENT de la configuration distante. "
                   f"C'est la cause la plus fréquente de l'erreur 1033. "
                   f"Noms actuellement publiés : {connus}.",
-                  "Cliquez « Publier chez Cloudflare » sur cet écran.")
+                  action)
 
     # ── 4. Le service local vise-t-il le bon port ? ──────────────────────
     #
