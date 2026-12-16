@@ -130,7 +130,10 @@ def _cache_ecriture(cle, valeur, duree):
 #: Le type de Website rendu par `apps.orion_website` et non par des pages
 #: en base. Écrit ici plutôt qu'importé : `apps.websites` ne doit pas
 #: dépendre de `apps.orion_website`, qui dépend déjà de lui.
-TYPE_SITE_ORION = 'orion'
+#: La cible de domaine qui ouvre le site de présentation d'Orion. Écrite
+#: ici plutôt qu'importée : `apps.websites` ne doit pas dépendre de
+#: `apps.orion_website`, qui dépend déjà de lui.
+CIBLE_SITE_ORION = 'orion_site'
 
 CHEMINS_RESERVES = (
     '/static/', '/media/', '/api/', '/admin/', '/orion-admin/',
@@ -235,7 +238,7 @@ class VitrineParDomaineMiddleware(MiddlewareMixin):
         #
         # L'ORDRE DES MIDDLEWARES NE SUFFISAIT PAS, et c'est la leçon : être
         # placé avant ne protège pas d'être défait après.
-        if getattr(site, 'site_type', '') == TYPE_SITE_ORION:
+        if getattr(request, 'cible_du_domaine', '') == CIBLE_SITE_ORION:
             return None
 
         prefixe = _prefixe_public(site)
@@ -298,7 +301,19 @@ class HotesDesSitesMiddleware(MiddlewareMixin):
         brut = request.META.get('HTTP_HOST') or request.META.get('SERVER_NAME') or ''
         hote = brut.split(':')[0].strip().rstrip('.').lower()
 
-        if not hote or hote in settings.ALLOWED_HOSTS:
+        # ON NE COURT-CIRCUITE PLUS SUR ALLOWED_HOSTS, et c'est délibéré.
+        # Tant que ce middleware ne servait qu'à AUTORISER un hôte, sortir
+        # tôt pour un hôte déjà autorisé était gratuit. Il détermine
+        # désormais aussi la CIBLE du domaine, dont les middlewares suivants
+        # ont besoin : sortir tôt laissait `cible_du_domaine` vide pour tout
+        # domaine inscrit en dur dans le `.env`, et le site de présentation
+        # d'Orion n'y aurait pas été servi — un comportement qui aurait
+        # dépendu de l'endroit où le domaine est déclaré, c'est-à-dire
+        # exactement le genre d'incohérence qui coûte des heures.
+        #
+        # Le coût est une lecture CACHÉE (5 min) par hôte, négligeable
+        # devant les dizaines de requêtes d'une page d'ERP.
+        if not hote:
             return None
 
         cle = f'hote-de-site:{hote}'
@@ -309,10 +324,26 @@ class HotesDesSitesMiddleware(MiddlewareMixin):
             from django.db.models import Q
 
             try:
-                connu = WebsiteDomain.objects.filter(
-                    Q(status='active') | Q(dns_verified=True),
-                    domain=hote, website__is_active=True,
-                ).exists()
+                # ON NE MET PLUS EN CACHE UN BOOLÉEN MAIS LA CIBLE, parce
+                # qu'un seul bit ne pouvait pas distinguer deux hôtes
+                # autorisés pour des raisons différentes. Le site de
+                # présentation d'Orion n'a PAS de Website — ses pages sont
+                # des vues Django — et la condition
+                # « website__is_active=True » le refusait donc toujours :
+                # Django répondait 400 DisallowedHost sur un domaine que
+                # l'écran affichait pourtant comme actif.
+                #
+                # '' = refusé. Toute autre valeur = autorisé, et dit
+                # POURQUOI, ce dont `SiteOrionParDomaineMiddleware` se sert
+                # ensuite sans refaire la requête.
+                trouve = (WebsiteDomain.objects
+                          .filter(Q(status='active') | Q(dns_verified=True),
+                                  Q(website__is_active=True)
+                                  | Q(target_type=CIBLE_SITE_ORION),
+                                  domain=hote)
+                          .values_list('target_type', flat=True)
+                          .first())
+                connu = (trouve or 'autre') if trouve is not None else ''
             except Exception:
                 # Base indisponible : on ne prend pas le risque d'autoriser
                 # un hôte sur une erreur. Le refus reste le défaut.
@@ -321,6 +352,10 @@ class HotesDesSitesMiddleware(MiddlewareMixin):
             _cache_ecriture(
                 cle, connu,
                 self.DUREE_CACHE if connu else self.DUREE_CACHE_REFUS)
+
+        # La cible voyage avec la requête : les middlewares suivants
+        # l'utilisent sans relire la base.
+        request.cible_du_domaine = connu or ''
 
         if connu and hote not in settings.ALLOWED_HOSTS:
             # La liste est propre au processus : chaque worker gunicorn

@@ -15,13 +15,11 @@ pages sont des vues Django, montées sous « /orion/ ».
 """
 from django.utils.deprecation import MiddlewareMixin
 
-from apps.websites.domaine_vitrine_middleware import CHEMINS_RESERVES
+from apps.websites.domaine_vitrine_middleware import (CHEMINS_RESERVES,
+                                                      CIBLE_SITE_ORION)
 
 #: Le préfixe sous lequel `apps.orion_website` monte ses routes.
 PREFIXE_ORION = '/orion/'
-
-#: Le type de Website qui déclare « ce domaine ouvre le site d'Orion ».
-TYPE_ORION = 'orion'
 
 
 class SiteOrionParDomaineMiddleware(MiddlewareMixin):
@@ -45,8 +43,11 @@ class SiteOrionParDomaineMiddleware(MiddlewareMixin):
     """
 
     def process_request(self, request):
-        site = getattr(request, 'website', None)
-        if site is None or getattr(site, 'site_type', '') != TYPE_ORION:
+        # LA DÉCISION EST PORTÉE PAR LE DOMAINE, PAS PAR UN Website.
+        # `HotesDesSitesMiddleware` a déjà lu la cible et l'a mise en cache
+        # pour autoriser l'hôte : on la réutilise plutôt que de relire la
+        # base à chaque requête.
+        if getattr(request, 'cible_du_domaine', '') != CIBLE_SITE_ORION:
             return None
 
         chemin = request.path_info
@@ -79,8 +80,7 @@ def site_de_presentation_est_publie() -> bool:
     try:
         return WebsiteDomain.objects.filter(
             Q(status='active') | Q(dns_verified=True),
-            website__site_type=TYPE_ORION,
-            website__is_active=True,
+            target_type=CIBLE_SITE_ORION,
         ).exists()
     except Exception:
         # Base indisponible : on ne promet rien plutôt que de lever dans un
@@ -102,8 +102,7 @@ def hote_du_site_de_presentation() -> str:
     try:
         domaine = (WebsiteDomain.objects
                    .filter(Q(status='active') | Q(dns_verified=True),
-                           website__site_type=TYPE_ORION,
-                           website__is_active=True)
+                           target_type=CIBLE_SITE_ORION)
                    .order_by('-is_primary', 'pk')
                    .first())
     except Exception:
