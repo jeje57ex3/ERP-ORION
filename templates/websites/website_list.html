@@ -122,6 +122,28 @@
       <div class="px-3 pb-2">
         <div class="d-flex flex-column gap-1">
           <div class="small text-muted" style="font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin-bottom:2px">{% trans "Accès rapide" %}</div>
+          {% comment %}
+            DEUX ADRESSES FAUSSES POUR UN SITE LIVRÉ EN FICHIERS, et ce sont
+            les deux premières de la carte.
+
+            « /sites/<slug>/ » rend « websites/public/home.html », la
+            vitrine Django construite sur les WebsitePage — mesuré : 200, et
+            pas une ligne du dossier. Un site livré en fichiers n'a aucune
+            WebsitePage, donc cette page revient vide. C'est le lien le plus
+            visible de la carte : on l'ouvre, on voit une page qui n'est pas
+            le site, et on conclut que rien ne marche.
+
+            « localhost:5173 » est le serveur de développement de Vite :
+            depuis le navigateur de l'exploitant, sa propre machine.
+
+            Le dossier n'est servi que par SiteStatiqueMiddleware, sur un
+            nom d'hôte EXTERNE. Le domaine, juste en dessous, est donc le
+            SEUL accès réel — et il reste affiché.
+
+            Même correction que sur l'écran de détail ; les deux gabarits
+            portaient le même défaut, et seul le premier avait été corrigé.
+          {% endcomment %}
+          {% if not site.dossier_statique %}
           <a href="/sites/{{ site.public_slug }}/" target="_blank"
              class="d-flex align-items-center gap-2 text-decoration-none rounded px-2 py-1"
              style="background:#f8f9fa;font-size:.78rem;color:#374151;transition:background .15s"
@@ -129,7 +151,15 @@
             <i class="bi bi-box-arrow-up-right text-success" style="font-size:.8rem;flex-shrink:0"></i>
             <span class="text-truncate" style="font-family:monospace">/sites/{{ site.public_slug }}/</span>
           </a>
-          {% if site.site_type == 'ecommerce' %}
+          {% else %}
+          <div class="d-flex align-items-center gap-2 rounded px-2 py-1"
+               style="background:#f8f9fa;font-size:.78rem;color:#6b7280">
+            <i class="bi bi-folder2-open" style="font-size:.8rem;flex-shrink:0"></i>
+            <span class="text-truncate" style="font-family:monospace">{{ site.dossier_statique }}/</span>
+            <span class="ms-auto" style="font-size:.65rem;font-weight:600">{% trans "FICHIERS" %}</span>
+          </div>
+          {% endif %}
+          {% if site.site_type == 'ecommerce' and not site.dossier_statique %}
           <a href="http://localhost:5173/" target="_blank"
              class="d-flex align-items-center gap-2 text-decoration-none rounded px-2 py-1"
              style="background:#f0fdf4;font-size:.78rem;color:#374151;transition:background .15s"
