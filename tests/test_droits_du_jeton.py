@@ -248,3 +248,138 @@ def test_le_bouton_tester_montre_les_constats(client, compte, monkeypatch,
     assert 'Connexion Cloudflare OK' in joints
     assert 'NON VÉRIFIÉS' in joints, (
         'le constat des ecritures doit arriver a l ecran : ' + joints)
+
+
+# ═══ 4. TOUTES LES ZONES, ET LE COMPTE QUI SERT ═════════════════════════════
+#
+# DEUX MANQUES QUI RENDAIENT LE DIAGNOSTIC INAPPLICABLE.
+#
+# 1. Seule la PREMIERE zone etait sondee. Un jeton porte souvent des droits
+#    differents selon la zone : « elysiums.fr » en Edit et « siecle.shop »
+#    absente des ressources. Le constat disait alors « Lecture du DNS : OK »
+#    sur une zone qui n'est pas celle qui pose probleme. L'ordre de la liste
+#    vient de Cloudflare, pas de nous.
+#
+# 2. Ni le compte ni la zone n'etaient nommes. « Verifiez que la zone est
+#    bien incluse dans Zone Resources » ne dit pas LAQUELLE, et Orion peut
+#    detenir plusieurs comptes Cloudflare, donc plusieurs jetons : on corrige
+#    le mauvais, on reteste, et l'on conclut que le message ment.
+
+
+def _zones_multiples(monkeypatch, refusees=()):
+    """Deux zones, dont une eventuellement refusee en lecture DNS."""
+    import requests
+
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'get_zones',
+                        lambda t, page=1: {
+                            'success': True, 'total': 2, 'zones': [
+                                {'id': 'z-ely', 'name': 'elysiums.fr'},
+                                {'id': 'z-scl', 'name': 'siecle.shop'}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda a: {'success': True, 'tunnels': []})
+
+    def get(url, **k):
+        if any(f'/zones/{i}/' in url for i in refusees):
+            return FausseReponse({'success': False, 'errors': [
+                {'message': 'Authentication error'}]})
+        return FausseReponse({'success': True, 'result': []})
+
+    monkeypatch.setattr(requests, 'get', get)
+
+
+def test_une_seconde_zone_refusee_ne_passe_pas_inapercue(compte, monkeypatch):
+    """LE CAS QUI RENDAIT LE DIAGNOSTIC FAUX : la premiere zone se lit, la
+    seconde non. Ne sonder que la premiere donnait un feu vert sur la zone
+    qui n'etait pas en cause."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _zones_multiples(monkeypatch, refusees=('z-scl',))
+
+    dns = _nomme(droits_du_jeton(compte), 'Lecture du DNS')
+
+    assert dns['ok'] is False
+    assert 'siecle.shop' in dns['detail']
+    assert 'elysiums.fr' in dns['detail'], (
+        'les zones LUES doivent aussi etre nommees : sans elles on ne sait '
+        'pas si le jeton est muet ou seulement partiel')
+    assert 'CHAQUE zone' in dns['action']
+
+
+def test_toutes_les_zones_lues_restent_au_vert(compte, monkeypatch):
+    """LA NON-REGRESSION : deux zones lisibles ne doivent accuser personne,
+    et le constat doit les nommer toutes les deux."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _zones_multiples(monkeypatch)
+
+    dns = _nomme(droits_du_jeton(compte), 'Lecture du DNS')
+
+    assert dns['ok'] is True
+    assert 'elysiums.fr' in dns['detail']
+    assert 'siecle.shop' in dns['detail']
+
+
+def test_le_compte_orion_est_nomme(compte, monkeypatch):
+    """PLUSIEURS COMPTES, PLUSIEURS JETONS. Sans le libelle, on corrige le
+    jeton d'un autre compte et l'on conclut que le diagnostic ment."""
+    from apps.websites.cloudflare_service import droits_du_jeton
+
+    _zones_multiples(monkeypatch)
+
+    zones = _nomme(droits_du_jeton(compte), 'Lecture des zones')
+
+    assert compte.label in zones['detail']
+
+
+def test_un_refus_d_ecriture_nomme_la_zone_et_le_compte(db, monkeypatch):
+    """LE CONSEIL EST INAPPLICABLE SANS EUX : « verifiez que la zone est
+    incluse dans Zone Resources » ne dit pas laquelle."""
+    import requests
+
+    from apps.core.models import Company
+    from apps.websites import tunnel_service
+    from apps.websites.models_domains import (CloudflareAccount,
+                                              CloudflareTunnel,
+                                              TunnelIngressRule)
+
+    entreprise = Company.objects.create(name='E', slug='e-zone-nommee')
+    cf = CloudflareAccount.objects.create(
+        # UNE VALEUR RECONNAISSABLE, et non « jeton » : ce mot figure
+        # legitimement dans le texte d'aide (« votre jeton ▸ Edit »), donc
+        # le chercher dans le message ne prouvait rien. Le decor doit
+        # rendre le secret IDENTIFIABLE pour qu'on puisse affirmer son
+        # absence.
+        company=entreprise, label='Compte SIÈCLE',
+        api_token='SECRET-QUI-NE-DOIT-JAMAIS-SORTIR-9f3a',
+        account_id='acc', is_active=True)
+    tunnel = CloudflareTunnel.objects.create(
+        company=entreprise, cloudflare_account=cf, name='T',
+        tunnel_id='640137d9-fd65-4d2b-bda7-ba1de14c82a8')
+    regle = TunnelIngressRule.objects.create(
+        tunnel=tunnel, hostname='siecle.shop',
+        service='http://localhost:9000')
+
+    def get(url, **k):
+        if url.endswith('/zones'):
+            return FausseReponse({
+                'success': True, 'result': [{'id': 'z-scl',
+                                             'name': 'siecle.shop'}],
+                'result_info': {'total_pages': 1}})
+        return FausseReponse({'success': True, 'result': []})
+
+    monkeypatch.setattr(requests, 'get', get)
+    monkeypatch.setattr(requests, 'post', lambda *a, **k: FausseReponse(
+        {'success': False,
+         'errors': [{'code': 10000, 'message': 'Authentication error'}]}))
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle)
+
+    assert ok is False
+    assert 'siecle.shop' in message
+    assert 'z-scl' in message, "l'identifiant de zone permet de verifier"
+    assert 'Compte SIÈCLE' in message
+    assert 'SECRET-QUI-NE-DOIT-JAMAIS-SORTIR' not in message
+    assert '9f3a' not in message, (
+        'le secret ne doit jamais apparaitre, meme tronque')

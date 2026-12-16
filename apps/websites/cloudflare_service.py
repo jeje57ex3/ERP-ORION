@@ -729,35 +729,57 @@ def droits_du_jeton(account: "CloudflareAccount") -> list[dict]:
                 "les zones concernées.")
         return constats
 
+    # LE LIBELLÉ DU COMPTE EST DANS CHAQUE CONSTAT, et ce n'est pas du
+    # bavardage : Orion peut détenir plusieurs comptes Cloudflare, donc
+    # plusieurs jetons. Sans lui, on teste un compte, on corrige le jeton
+    # d'un autre, on reteste, et l'on conclut que le diagnostic ment.
     constat('Lecture des zones', True,
-            f"{len(liste)} zone(s) visible(s) : "
+            f"Compte Orion « {account.label} » : {len(liste)} zone(s) "
+            "visible(s) — "
             + ', '.join(sorted(z.get('name', '') for z in liste)[:8]))
 
-    # Les enregistrements d'une zone : c'est « Zone > DNS > Read ». Lire les
-    # zones ne l'implique pas — ce sont deux permissions differentes, et un
-    # jeton peut voir une zone sans voir son DNS.
-    premiere = liste[0]
-    try:
-        import requests
-        r = requests.get(
-            f"{CF_BASE}/zones/{premiere.get('id')}/dns_records",
-            params={'per_page': 1}, headers=_headers(account.api_token),
-            timeout=10)
-        donnees = r.json()
-    except Exception as exc:
-        donnees = {'success': False, 'errors': [{'message': str(exc)}]}
+    # Les enregistrements : c'est « Zone > DNS > Read ». Lire les zones ne
+    # l'implique pas — ce sont deux permissions differentes, et un jeton
+    # peut voir une zone sans voir son DNS.
+    #
+    # TOUTES LES ZONES, ET NON LA PREMIERE. Un jeton porte souvent des
+    # droits differents selon la zone : « elysiums.fr » en Edit et
+    # « siecle.shop » en Read, ou absente des ressources. Ne sonder que la
+    # premiere rendait un verdict sur une zone qui n'est pas celle qui
+    # pose probleme — « Lecture du DNS : OK » pendant que la seule zone qui
+    # compte etait refusee. L'ordre de la liste n'est pas le notre : il
+    # vient de Cloudflare.
+    import requests
 
-    if donnees.get('success'):
-        constat('Lecture du DNS', True,
-                f"Les enregistrements de « {premiere.get('name')} » se "
-                "lisent.")
-    else:
-        erreurs = donnees.get('errors') or []
-        detail = erreurs[0].get('message') if erreurs else 'erreur inconnue'
+    lues, refusees = [], []
+    for zone in liste:
+        try:
+            r = requests.get(
+                f"{CF_BASE}/zones/{zone.get('id')}/dns_records",
+                params={'per_page': 1}, headers=_headers(account.api_token),
+                timeout=10)
+            donnees = r.json()
+        except Exception as exc:
+            donnees = {'success': False, 'errors': [{'message': str(exc)}]}
+
+        if donnees.get('success'):
+            lues.append(zone.get('name', ''))
+        else:
+            erreurs = donnees.get('errors') or []
+            detail = (erreurs[0].get('message') if erreurs
+                      else 'erreur inconnue')
+            refusees.append(f"{zone.get('name', '')} ({detail})")
+
+    if refusees:
         constat('Lecture du DNS', False,
-                f"Refusée sur « {premiere.get('name')} » : {detail}",
-                "Le jeton doit porter « Zone > DNS > Read », et « Edit » "
-                "pour propager un domaine.")
+                "Refusée sur : " + ', '.join(refusees)
+                + (f". Lue sur : {', '.join(lues)}." if lues else ''),
+                "Le jeton doit porter « Zone > DNS > Read » sur CHAQUE zone "
+                "concernée, et « Edit » pour y propager un domaine.")
+    else:
+        constat('Lecture du DNS', True,
+                f"Les enregistrements se lisent sur {len(lues)} zone(s) : "
+                + ', '.join(lues))
 
     # Les tunnels : permission de COMPTE, pas de zone. Un jeton taille pour
     # le DNS echoue ici sans que rien ne le relie au DNS.

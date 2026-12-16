@@ -875,7 +875,22 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
         msg = errors[0].get('message', 'Erreur inconnue') if errors else 'Erreur inconnue'
         aide = ''
         if est_un_refus_de_droit(resp, data):
-            aide = f' — {AIDE_PERMISSION_DNS}'
+            # NOMMER LA ZONE ET LE COMPTE, car le conseil est inapplicable
+            # sans eux. « Vérifiez que la zone est bien incluse dans Zone
+            # Resources » ne dit pas LAQUELLE, et Orion peut détenir
+            # plusieurs comptes Cloudflare, donc plusieurs jetons : on
+            # corrige alors le mauvais, on reteste, et l'on conclut que le
+            # message ment. Le libellé du compte est celui de l'écran des
+            # comptes, pour qu'il se retrouve sans chercher.
+            #
+            # L'identifiant de zone est public — il figure sur la page
+            # d'accueil de la zone chez Cloudflare — et c'est lui qui permet
+            # de verifier qu'on regarde bien la meme. Le jeton, lui, n'est
+            # jamais montre, meme tronque.
+            ou = (f" Zone concernée : « {zone.get('name')} » "
+                  f"(identifiant {zone.get('id')}), atteinte avec le compte "
+                  f"Orion « {account.label} ».")
+            aide = f' — {AIDE_PERMISSION_DNS}{ou}'
         # RASSURER SUR L'ÉTAT EST PART DU MESSAGE : sans cette phrase, on ne
         # sait pas si l'échec a laissé le DNS à moitié défait, et l'on
         # n'ose plus rien retenter.
