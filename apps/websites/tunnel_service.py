@@ -1196,10 +1196,32 @@ def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
             etape('Service local', 'ok',
                   f"La règle vise « {service} ». {detail}")
         elif ecoute is False:
+            # ORION SAIT VERS QUOI CORRIGER, et ne le disait pas. Le service
+            # où Django écoute se lit sur la règle de l'hôte de l'ERP : la
+            # même information qui sert déjà à avertir d'une route
+            # détournée. Dire « corrigez » sans nommer la cible laisse
+            # chercher un numéro de port que l'écran a sous la main.
+            from .cloudflare_service import meme_point_d_arrivee
+            from .propagation_dns import service_de_l_erp
+            attendu = service_de_l_erp(tunnel)
+            # `meme_point_d_arrivee` et non une comparaison de texte :
+            # « localhost:9000 » et « 127.0.0.1:9000 » sont le même service,
+            # et conseiller de remplacer l'un par l'autre ferait chercher un
+            # défaut qui n'existe pas.
+            if attendu and not meme_point_d_arrivee(attendu, service):
+                remede = (
+                    f"L'ERP de ce tunnel écoute sur « {attendu} » — lu sur "
+                    "la règle de son propre nom d'hôte, ce n'est pas une "
+                    "supposition. Un site géré par Orion, qu'il soit rendu "
+                    "depuis la base ou servi depuis son dossier, est servi "
+                    "PAR Orion : modifiez cette règle pour viser "
+                    f"« {attendu} », puis republiez.")
+            else:
+                remede = (
+                    "Lancez le service attendu sur ce port, ou corrigez le "
+                    "service de cette règle pour viser celui qui écoute.")
             etape('Service local', 'erreur',
-                  f"La règle vise « {service} ». {detail}",
-                  "Lancez le service attendu sur ce port, ou corrigez le "
-                  "service de cette règle pour viser celui qui écoute.")
+                  f"La règle vise « {service} ». {detail}", remede)
         else:
             etape('Service local', 'ok',
                   f"La règle vise « {service} ». {detail}")

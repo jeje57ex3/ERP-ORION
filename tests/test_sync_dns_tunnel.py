@@ -1320,3 +1320,97 @@ def test_un_port_ouvert_laisse_l_etape_au_vert(regle, monkeypatch):
 
     assert service['etat'] == 'ok'
     assert 'écoute bien' in service['detail']
+
+
+@pytest.mark.django_db
+def test_le_port_ferme_nomme_le_service_de_l_erp(regle, monkeypatch):
+    """ORION SAIT VERS QUOI CORRIGER. Le service ou Django ecoute se lit sur
+    la regle de l'hote de l'ERP -- la meme information qui sert deja a
+    avertir d'une route detournee. Dire « corrigez » sans nommer la cible
+    laisse chercher un numero de port que l'ecran a sous la main.
+
+    LE CAS VECU : la regle de siecle.shop visait « http://localhost:8000 »,
+    ou rien n'ecoute, alors que l'ERP repond sur le 9000.
+    """
+    from apps.websites import cloudflare_service
+    from apps.websites.hote_de_l_erp import hote_de_l_erp
+
+    regle.service = 'http://localhost:8000'
+    regle.save()
+    regle.tunnel.ingress_rules.create(hostname=hote_de_l_erp(),
+                                      service='http://127.0.0.1:9000',
+                                      order=9, is_active=True)
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': regle.hostname,
+                             'service': regle.service}]})
+    monkeypatch.setattr(tunnel_service, 'sonder_le_service_local',
+                        lambda service: (False, 'Rien n’écoute.'))
+
+    etape = _verdict(tunnel_service.diagnostiquer_hote(regle), 'Service local')
+
+    assert etape['etat'] == 'erreur'
+    assert 'http://127.0.0.1:9000' in etape['action']
+    assert 'pas une supposition' in etape['action'] or \
+           "ce n'est pas une " in etape['action']
+
+
+@pytest.mark.django_db
+def test_sans_regle_pour_l_erp_aucune_cible_n_est_inventee(regle, monkeypatch):
+    """LE SILENCE QUI A UN SENS. Sans regle designant l'ERP, Orion ne sait
+    pas ou Django ecoute. Proposer un port au hasard enverrait corriger une
+    regle vers une adresse tiree au sort."""
+    from apps.websites import cloudflare_service
+
+    regle.service = 'http://localhost:8000'
+    regle.save()
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': regle.hostname,
+                             'service': regle.service}]})
+    monkeypatch.setattr(tunnel_service, 'sonder_le_service_local',
+                        lambda service: (False, 'Rien n’écoute.'))
+
+    etape = _verdict(tunnel_service.diagnostiquer_hote(regle), 'Service local')
+
+    assert '9000' not in etape['action'], 'aucun port ne doit etre invente'
+    assert 'Lancez le service attendu' in etape['action']
+
+
+@pytest.mark.django_db
+def test_une_ecriture_equivalente_ne_fait_pas_conseiller_un_changement(
+        regle, monkeypatch):
+    """« localhost:9000 » et « 127.0.0.1:9000 » sont le MEME service.
+    Conseiller de remplacer l'un par l'autre ferait chercher un defaut qui
+    n'existe pas -- le port est bon, c'est le service qui ne tourne pas."""
+    from apps.websites import cloudflare_service
+    from apps.websites.hote_de_l_erp import hote_de_l_erp
+
+    regle.service = 'http://localhost:9000'
+    regle.save()
+    regle.tunnel.ingress_rules.create(hostname=hote_de_l_erp(),
+                                      service='http://127.0.0.1:9000',
+                                      order=9, is_active=True)
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': regle.hostname,
+                             'service': regle.service}]})
+    monkeypatch.setattr(tunnel_service, 'sonder_le_service_local',
+                        lambda service: (False, 'Rien n’écoute.'))
+
+    etape = _verdict(tunnel_service.diagnostiquer_hote(regle), 'Service local')
+
+    assert 'modifiez cette règle' not in etape['action'].lower()
+    assert 'Lancez le service attendu' in etape['action']
