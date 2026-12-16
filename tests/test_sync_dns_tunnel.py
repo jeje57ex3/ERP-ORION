@@ -422,6 +422,24 @@ def _verdict(etapes, nom):
     return next(e for e in etapes if e['nom'] == nom)
 
 
+# La VRAIE sonde, capturee avant toute neutralisation : la section 7 la
+# mesure directement, alors que tous les autres tests doivent l'ignorer.
+VRAIE_SONDE = tunnel_service.sonder_le_service_local
+
+
+@pytest.fixture(autouse=True)
+def sonde_muette(monkeypatch):
+    """AUCUN TEST NE DOIT DEPENDRE DES PORTS DE LA MACHINE.
+
+    `diagnostiquer_hote` ouvre desormais une connexion TCP vers le service
+    de la regle. Sans ce decor, chaque test du diagnostic attendait le
+    delai de la sonde -- la suite est passee de 10 a 73 secondes -- et son
+    resultat dependait de ce qui ecoutait par hasard sur la machine.
+    """
+    monkeypatch.setattr(tunnel_service, 'sonder_le_service_local',
+                        lambda service: (None, 'sonde neutralisée'))
+
+
 @pytest.mark.django_db
 def test_une_route_absente_est_nommee_comme_cause(regle, monkeypatch):
     """LA CAUSE LA PLUS FRÉQUENTE : le tunnel tourne, la route manque."""
@@ -1179,3 +1197,126 @@ def test_un_cname_existant_est_toujours_mis_a_jour_et_non_duplique(regle,
 
     assert ok is True
     assert ecrases == ['c1'], 'c est le CNAME qui doit etre mis a jour'
+
+
+# ═══ 7. QUELQUE CHOSE ÉCOUTE-T-IL VRAIMENT AU BOUT ? ════════════════════════
+#
+# L'etape « Service local » jugeait le port par son NUMERO : elle signalait
+# 5173 comme un port de frontend et declarait « ok » tout le reste. Un « ok »
+# qui ne prouvait rien -- un port correct derriere lequel rien n'ecoute donne
+# la meme ligne verte, et le diagnostic renvoyait alors vers le DNS ou le
+# connecteur, qui n'y etaient pour rien.
+#
+# C'est pourtant la seule etape qu'Orion peut VERIFIER plutot que supposer :
+# le diagnostic tourne sur la machine meme ou le service est cense ecouter.
+
+def test_un_port_ferme_est_constate_et_non_suppose():
+    """LA MESURE. Le port 1 n'est jamais ouvert : la sonde doit le dire,
+    sans lever."""
+    ecoute, detail = VRAIE_SONDE('http://127.0.0.1:1')
+
+    assert ecoute is False
+    assert '127.0.0.1:1' in detail
+    assert 'Bad gateway' in detail or 'page vide' in detail
+
+
+def test_un_port_ouvert_est_reconnu():
+    """On ouvre un vrai socket d'ecoute : la sonde doit le trouver. Mesurer
+    sur un port reel evite de tester la sonde contre elle-meme."""
+    import socket
+
+    serveur = socket.socket()
+    serveur.bind(('127.0.0.1', 0))
+    serveur.listen(1)
+    port = serveur.getsockname()[1]
+    try:
+        ecoute, detail = VRAIE_SONDE(f'http://127.0.0.1:{port}')
+    finally:
+        serveur.close()
+
+    assert ecoute is True
+    assert str(port) in detail
+
+
+def test_un_service_servi_par_cloudflared_n_est_pas_sonde():
+    """« http_status:404 » et « hello_world » n'ont aucun port local : les
+    declarer en erreur ferait corriger une regle qui fonctionne."""
+    for service in ('http_status:404', 'hello_world'):
+        ecoute, detail = VRAIE_SONDE(service)
+        assert ecoute is None, service
+        assert 'cloudflared' in detail
+
+
+def test_un_service_vide_ne_fait_pas_lever():
+    # Le VERDICT ne suffit pas : un service vide et un service servi par
+    # cloudflared rendent tous deux None, mais pour des raisons opposees.
+    # Dire « servi par cloudflared lui-meme » d'une regle qui n'a aucun
+    # service serait faux, et ferait croire qu'elle fonctionne.
+    for vide in ('', None, '   '):
+        ecoute, detail = VRAIE_SONDE(vide)
+        assert ecoute is None, repr(vide)
+        assert 'Aucun service' in detail, repr(vide)
+        assert 'cloudflared' not in detail, repr(vide)
+
+
+def test_le_port_implicite_suit_le_schema():
+    """UNE REGLE PEUT S'ECRIRE SANS PORT. Sonder le port 0 echouerait
+    toujours et accuserait un service qui fonctionne."""
+    # 127.0.0.1:443 est ferme ici ; ce qui est mesure, c'est que le port
+    # DEDUIT est bien 443 et non 80 ni 0.
+    _ecoute, detail = VRAIE_SONDE('https://127.0.0.1')
+
+    assert '127.0.0.1:443' in detail
+    _ecoute, detail = VRAIE_SONDE('http://127.0.0.1')
+    assert '127.0.0.1:80' in detail
+
+
+@pytest.mark.django_db
+def test_le_diagnostic_rapporte_un_port_ferme(regle, monkeypatch):
+    """L'INTEGRATION, qui est le vrai sujet : une sonde juste dont le
+    verdict n'arrive pas a l'ecran ne sert a rien. C'est le defaut qu'on
+    repare -- l'etape disait « ok » en se contentant de repeter la regle.
+    """
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': regle.hostname,
+                             'service': regle.service}]})
+    monkeypatch.setattr(tunnel_service, 'sonder_le_service_local',
+                        lambda service: (False, 'Rien n’écoute sur X:5173.'))
+
+    service = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                       'Service local')
+
+    assert service['etat'] == 'erreur'
+    assert 'Rien n’écoute' in service['detail']
+    assert 'corrigez le service' in service['action']
+
+
+@pytest.mark.django_db
+def test_un_port_ouvert_laisse_l_etape_au_vert(regle, monkeypatch):
+    """LA NON-REGRESSION : une sonde qui repond oui ne doit pas inventer un
+    probleme."""
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': regle.hostname,
+                             'service': regle.service}]})
+    monkeypatch.setattr(tunnel_service, 'sonder_le_service_local',
+                        lambda service: (True, 'Quelque chose écoute bien.'))
+
+    service = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                       'Service local')
+
+    assert service['etat'] == 'ok'
+    assert 'écoute bien' in service['detail']

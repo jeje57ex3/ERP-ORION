@@ -974,6 +974,60 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
 
 # ─── Diagnostic de l'erreur 1033 ─────────────────────────────────────────────
 
+def sonder_le_service_local(service: str) -> tuple:
+    """Quelque chose écoute-t-il vraiment au bout de cette règle ?
+
+    POURQUOI CETTE SONDE EXISTE
+
+    L'étape « Service local » jugeait le port par son NUMÉRO : elle
+    signalait 5173 comme un port de frontend et déclarait « ok » tout le
+    reste. Un « ok » qui ne prouvait rien — un port correct derrière lequel
+    rien n'écoute donne exactement la même ligne verte, et le diagnostic
+    renvoyait alors l'exploitant vers le DNS ou le connecteur, qui n'y
+    étaient pour rien.
+
+    Or c'est la seule étape qu'Orion peut VÉRIFIER plutôt que supposer : le
+    diagnostic tourne sur la machine même où le service est censé écouter.
+
+    CE QUE LA SONDE FAIT, ET CE QU'ELLE NE FAIT PAS. Elle ouvre une
+    connexion TCP et la referme — elle n'envoie aucune requête HTTP, pour ne
+    pas occuper un worker ni laisser de trace dans les journaux. Elle dit
+    donc « quelque chose écoute », pas « l'application répond
+    correctement ».
+
+    Retourne (écoute, détail). `écoute` vaut None quand la question n'a pas
+    de sens : service vide, ou service sans hôte ni port (« http_status:404 »,
+    « hello_world »), qui sont servis par cloudflared lui-même.
+    """
+    import socket
+    from urllib.parse import urlsplit
+
+    brut = (service or '').strip()
+    if not brut:
+        return None, 'Aucun service à sonder.'
+
+    decoupe = urlsplit(brut)
+    hote = decoupe.hostname
+    if not hote:
+        return None, (
+            f"« {brut} » est servi par cloudflared lui-même : il n'y a "
+            "aucun port local à sonder.")
+
+    port = decoupe.port
+    if port is None:
+        port = 443 if decoupe.scheme in ('https', 'tcp+tls') else 80
+
+    try:
+        with socket.create_connection((hote, port), timeout=2):
+            return True, f'Quelque chose écoute bien sur {hote}:{port}.'
+    except (OSError, ValueError) as exc:
+        return False, (
+            f"Rien n'écoute sur {hote}:{port} depuis ce serveur ({exc}). "
+            "Le tunnel relaie la requête et ne reçoit pas de réponse : le "
+            "visiteur voit une page vide ou « Bad gateway », alors que le "
+            "DNS, le connecteur et la route sont tous corrects.")
+
+
 def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
     """Pourquoi ce nom d'hôte ne répond-il pas ? Étape par étape.
 
@@ -1134,7 +1188,21 @@ def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
         etape('Service local', 'erreur', "Aucun service local renseigné.",
               "Indiquez par exemple « http://localhost:9000 ».")
     else:
-        etape('Service local', 'ok', f"La règle vise « {service} ».")
+        # ON MESURE AU LIEU DE SUPPOSER. Le diagnostic tourne sur la machine
+        # où ce service est censé écouter : c'est la seule étape qui peut
+        # être vérifiée, et elle se contentait de répéter la règle.
+        ecoute, detail = sonder_le_service_local(service)
+        if ecoute is True:
+            etape('Service local', 'ok',
+                  f"La règle vise « {service} ». {detail}")
+        elif ecoute is False:
+            etape('Service local', 'erreur',
+                  f"La règle vise « {service} ». {detail}",
+                  "Lancez le service attendu sur ce port, ou corrigez le "
+                  "service de cette règle pour viser celui qui écoute.")
+        else:
+            etape('Service local', 'ok',
+                  f"La règle vise « {service} ». {detail}")
 
     # ── 4 bis. L'enregistrement DNS mene-t-il au tunnel ? ────────────────
     #
