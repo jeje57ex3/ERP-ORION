@@ -620,3 +620,148 @@ def test_chaque_gabarit_porte_le_libelle_qu_il_annonce():
         assert libelle in source, (
             f'{chemin} ne contient pas « {libelle} » : le refus cite un '
             'bouton que cet ecran n affiche pas')
+
+
+# -- 7. « Publier » n'est conseille que si la regle partira vraiment --------
+"""LE DEFAUT MESURE, ET C'EST CELUI QUE CE DIAGNOSTIC EXISTE POUR EVITER
+
+« siecle.shop est ABSENT de la configuration distante » etait suivi, sans
+condition, de « Cliquez Publier chez Cloudflare ». Or
+`regles_pour_publication` n'envoie que les regles ACTIVES pourvues d'un
+hostname ET d'un service : une regle inactive, ou sans service, est ecartee
+EN SILENCE. Le geste conseille reussit, ne touche pas a cette route, et
+l'exploitant republie indefiniment une regle qui ne part jamais -- le
+diagnostic lui-meme l'envoyant le faire.
+
+La question est posee a `regles_pour_publication` ELLE-MEME, et non en
+recopiant sa condition : deux ecritures de la meme regle finissent toujours
+par diverger, et c'est la divergence qui ferait mentir le conseil.
+"""
+
+
+def _cloudflare_sans_la_route(monkeypatch, regle):
+    """Le tunnel tourne, la route manque : le decor de la section."""
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'healthy', 'connections': [{}]}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': [
+                            {'hostname': 'autre.exemple.fr',
+                             'service': 'http://localhost:9000'}]})
+
+
+@pytest.mark.django_db
+def test_une_regle_inactive_ne_fait_pas_conseiller_publier(regle, monkeypatch):
+    """LE CAS CENTRAL. Publier ne poserait pas cette route : le dire est la
+    seule facon d'eviter la boucle."""
+    _cloudflare_sans_la_route(monkeypatch, regle)
+    regle.is_active = False
+    regle.save(update_fields=['is_active'])
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['etat'] == 'erreur'
+    assert 'Activez' in route['action'], route['action']
+    assert 'Publier' not in route['action'] or 'ne poserait pas' in route['action']
+
+
+@pytest.mark.django_db
+def test_une_regle_sans_service_ne_fait_pas_conseiller_publier(regle,
+                                                               monkeypatch):
+    """L'AUTRE MOTIF D'ECARTEMENT SILENCIEUX, et il n'a pas le meme remede :
+    conseiller d'activer une regle deja active enverrait chercher une case
+    a cocher qui l'est."""
+    _cloudflare_sans_la_route(monkeypatch, regle)
+    regle.service = ''
+    regle.save(update_fields=['service'])
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['etat'] == 'erreur'
+    assert 'service local' in route['action'], route['action']
+    assert 'Activez' not in route['action']
+
+
+@pytest.mark.django_db
+def test_une_regle_active_fait_bien_conseiller_publier(regle, monkeypatch):
+    """LA NON-REGRESSION. Le conseil reste « Publier » dans le cas nominal :
+    sans elle, on aurait soigne le symptome en retirant l'action utile."""
+    _cloudflare_sans_la_route(monkeypatch, regle)
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['etat'] == 'erreur'
+    assert route['action'] == "Cliquez « Publier chez Cloudflare » sur cet écran."
+
+
+@pytest.mark.django_db
+def test_le_conseil_suit_ce_que_la_publication_enverrait(regle, monkeypatch):
+    """LA GARDE CONTRE LA DIVERGENCE. On ne verifie pas une condition
+    recopiee, mais l'accord entre le conseil et le contenu reel de
+    `regles_pour_publication` -- la seule fonction qui decide."""
+    _cloudflare_sans_la_route(monkeypatch, regle)
+
+    for actif in (True, False):
+        regle.is_active = actif
+        regle.save(update_fields=['is_active'])
+
+        envoyees = {r['hostname'] for r
+                    in tunnel_service.regles_pour_publication(regle.tunnel)}
+        action = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                          'Route distante')['action']
+
+        conseille_publier = action.startswith('Cliquez')
+        assert conseille_publier == (regle.hostname in envoyees), (
+            f"actif={actif} : conseil et publication en desaccord")
+
+
+@pytest.mark.django_db
+def test_un_connecteur_down_dit_comment_le_refuter(regle, monkeypatch):
+    """UN VERDICT RÉFUTABLE. Un connecteur arrete coupe TOUS les noms du
+    tunnel : si un autre repond, le statut est faux ou perime et la cause
+    est ailleurs. Sans cette phrase, on redemarre un service qui tourne --
+    ce que ce diagnostic existe justement pour eviter."""
+    from apps.websites import cloudflare_service
+
+    monkeypatch.setattr(cloudflare_service, 'fetch_cf_tunnels',
+                        lambda c: {'success': True, 'tunnels': [
+                            {'id': regle.tunnel.tunnel_id, 'name': 'T',
+                             'status': 'down', 'connections': []}]})
+    monkeypatch.setattr(cloudflare_service, 'fetch_tunnel_ingress',
+                        lambda c, t: {'success': True, 'ingress': []})
+
+    connecteur = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                          'Connecteur')
+
+    assert connecteur['etat'] == 'erreur'
+    assert 'TOUS les noms' in connecteur['detail']
+
+
+@pytest.mark.django_db
+def test_un_hote_ecrit_autrement_reste_le_meme_hote(regle, monkeypatch):
+    """LA MUTATION L'A TROUVE. `regles_pour_publication` rend le hostname
+    BRUT, tel qu'il est en base, tandis que le diagnostic compare un
+    hostname normalise. Sans normaliser les deux cotes, « SIECLE.Shop. » ne
+    se reconnait pas lui-meme : le conseil devient « Activez d'abord cette
+    regle » pour une regle ACTIVE, qui partira -- on envoie cocher une case
+    deja cochee, et la vraie cause reste invisible.
+
+    Le formulaire protege la saisie, pas une ligne ecrite par une migration,
+    un import ou l'admin Django : meme raison que dans `dossier_du_site`.
+    """
+    _cloudflare_sans_la_route(monkeypatch, regle)
+    regle.hostname = 'ORION.Exemple.FR.'
+    regle.save(update_fields=['hostname'])
+
+    route = _verdict(tunnel_service.diagnostiquer_hote(regle),
+                     'Route distante')
+
+    assert route['action'].startswith('Cliquez'), (
+        'une regle active et pourvue partira : le conseil doit rester '
+        f'« Publier », or il dit : {route["action"]}')
