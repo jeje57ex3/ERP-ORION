@@ -403,7 +403,15 @@ def fetch_tunnel_token(account: "CloudflareAccount", tunnel_id: str) -> dict:
 def fetch_tunnel_ingress(account: "CloudflareAccount", tunnel_id: str) -> dict:
     """
     Récupère les règles d'ingress d'un Named Tunnel depuis l'API Cloudflare.
-    Retourne: {success, ingress: [{hostname, service}], error}
+    Retourne: {success, ingress: [{hostname, service}], source, error}
+
+    `source` VENAIT DÉJÀ DANS CETTE RÉPONSE ET ÉTAIT JETÉ. Cloudflare
+    indique si la configuration qu'il renvoie est celle que le connecteur
+    applique (« cloudflare ») ou si ce connecteur lit son propre config.yml
+    (« local »), auquel cas tout ce qu'Orion publie ici est ignoré. Sans ce
+    champ, le diagnostic d'un hôte déclarait « la route figure dans la
+    configuration distante » — vert — alors que le connecteur ne la lisait
+    pas : il validait le maillon qui ne compte pas.
     """
     try:
         import requests
@@ -414,14 +422,17 @@ def fetch_tunnel_ingress(account: "CloudflareAccount", tunnel_id: str) -> dict:
         )
         data = r.json()
         if data.get('success'):
-            config = data.get('result', {}).get('config', {})
+            resultat = data.get('result', {}) or {}
+            config = resultat.get('config', {}) or {}
             ingress = [
                 {'hostname': item.get('hostname', ''), 'service': item.get('service', '')}
                 for item in config.get('ingress', [])
                 if item.get('hostname')  # ignore le catch-all sans hostname
             ]
-            return {'success': True, 'ingress': ingress}
-        return {'success': False, 'ingress': [], 'error': 'Config ingress introuvable via API.'}
+            return {'success': True, 'ingress': ingress,
+                    'source': resultat.get('source', '') or ''}
+        return {'success': False, 'ingress': [], 'source': '',
+                'error': 'Config ingress introuvable via API.'}
     except Exception as exc:
         return {'success': False, 'ingress': [], 'error': str(exc)}
 

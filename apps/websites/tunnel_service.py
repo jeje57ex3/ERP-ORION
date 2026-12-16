@@ -1132,8 +1132,34 @@ def diagnostiquer_hote(rule: "TunnelIngressRule") -> list[dict]:
         hotes = {_normaliser_hostname(r.get('hostname') or '')
                  for r in regles if r.get('hostname')}
         if hostname in hotes:
-            etape('Route distante', 'ok',
-                  f"« {hostname} » figure dans la configuration distante.")
+            # UNE ROUTE PUBLIÉE NE PROUVE RIEN SI LE CONNECTEUR NE LA LIT
+            # PAS. Un connecteur lancé avec un `config.yml` local ignore
+            # entièrement la configuration distante : Orion peut y publier
+            # vingt noms, le connecteur n'en servira que ceux de son
+            # fichier. Cette étape était VERTE dans ce cas, et le
+            # diagnostic validait ainsi le maillon qui ne compte pas.
+            #
+            # Le cas mesuré : sur cinq noms du tunnel, un seul répondait
+            # (login.elysiums.fr, 302) ; les quatre autres — dont
+            # siecle.shop — rendaient 530, c'est-à-dire l'erreur 1033. La
+            # configuration distante les contenait tous.
+            if (ingress.get('source') or '') == 'local':
+                etape('Route distante', 'attention',
+                      f"« {hostname} » figure dans la configuration distante, "
+                      "MAIS ce tunnel est en configuration LOCALE : son "
+                      "connecteur lit son propre config.yml et ignore ce "
+                      "qu'Orion publie. La route existe chez Cloudflare et "
+                      "n'est pas appliquée.",
+                      "Relancez le connecteur par jeton "
+                      "(cloudflared tunnel run --token-file …) pour qu'il "
+                      "suive la configuration distante, ou ajoutez ce nom "
+                      "dans le config.yml du connecteur. Tant que les deux "
+                      "configurations coexistent, publier depuis Orion reste "
+                      "sans effet.")
+            else:
+                etape('Route distante', 'ok',
+                      f"« {hostname} » figure dans la configuration "
+                      "distante.")
         else:
             connus = ', '.join(sorted(h for h in hotes if h)) or 'aucun'
 
