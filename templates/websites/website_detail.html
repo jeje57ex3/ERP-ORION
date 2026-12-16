@@ -53,6 +53,33 @@
     <div class="row g-2">
 
       {# ── URL publique Django ── #}
+      {% comment %}
+        CETTE ADRESSE EST FAUSSE POUR UN SITE LIVRÉ EN FICHIERS, et c'est
+        mesuré : « /sites/<slug>/ » rend « websites/public/home.html », la
+        vitrine Django construite sur les WebsitePage. Un site livré en
+        fichiers n'en a aucune — la page revient donc en 200, vide, et ne
+        contient pas une ligne du dossier.
+
+        C'est le lien le plus visible de l'écran. L'exploitant l'ouvre,
+        voit une page qui n'est pas son site, et conclut que rien ne
+        fonctionne : le symptôme « aucune page » venait de là, pas du
+        dossier. Son dossier n'est servi que par SiteStatiqueMiddleware,
+        sur un nom d'hôte EXTERNE ; depuis l'adresse interne, c'est l'ERP
+        qui répond, et c'est voulu.
+      {% endcomment %}
+      {% if livre_en_fichiers %}
+      <div class="col-12 col-md-6">
+        <div class="d-flex align-items-center gap-2 rounded p-2 border bg-light">
+          <div class="flex-shrink-0"><i class="bi bi-folder2-open text-muted fs-5"></i></div>
+          <div class="flex-grow-1 overflow-hidden">
+            <div class="small text-muted fw-semibold mb-0" style="font-size:.68rem;letter-spacing:.08em;text-transform:uppercase">{% trans "Servi depuis son dossier" %}</div>
+            <div class="small text-muted" style="font-size:.78rem">
+              {% blocktrans with dossier=website.dossier_statique %}Ce site est servi depuis « {{ dossier }} », uniquement sur son domaine. Il n'a pas d'adresse de prévisualisation locale : depuis l'adresse interne, c'est l'ERP qui répond.{% endblocktrans %}
+            </div>
+          </div>
+        </div>
+      </div>
+      {% else %}
       <div class="col-12 col-md-6">
         <div class="d-flex align-items-center gap-2 rounded p-2 {% if website.status == 'published' %}border border-success-subtle bg-success-subtle{% else %}border bg-light{% endif %}">
           <div class="flex-shrink-0">
@@ -78,6 +105,7 @@
           {% endif %}
         </div>
       </div>
+      {% endif %}
 
       {# ── Boutique React (e-commerce) ── #}
       {% comment %}
@@ -163,7 +191,13 @@
       {% endif %}
 
       {# ── Site vitrine Django (non e-commerce) ── #}
-      {% if website.site_type != 'ecommerce' and website.status == 'published' %}
+      {% comment %}
+        « not livre_en_fichiers » pour la même raison que le bloc du haut :
+        ces quatre adresses passent par la vitrine Django, qui se construit
+        sur les WebsitePage. Un site livré en fichiers n'en a aucune et
+        obtiendrait quatre pages vides en 200.
+      {% endcomment %}
+      {% if website.site_type != 'ecommerce' and website.status == 'published' and not livre_en_fichiers %}
       <div class="col-12">
         <div class="d-flex flex-wrap gap-1 pt-1">
           <span class="small text-muted me-1" style="font-size:.72rem;line-height:28px">{% trans "Pages du site :" %}</span>

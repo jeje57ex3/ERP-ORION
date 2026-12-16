@@ -851,3 +851,166 @@ def test_le_calendrier_du_site_est_servi(client, domaine):
     assert reponse.status_code == 200
     assert _sert_le_site(reponse)
     assert reponse['Content-Type'].startswith('text/calendar')
+
+
+# =============================================================================
+# 8. LES ADRESSES QUE LES ECRANS PROMETTENT
+# =============================================================================
+#
+# LE SYMPTOME « AUCUNE PAGE » VENAIT DE LA, et non du dossier.
+#
+# La carte du site et l'ecran de detail proposaient tous deux
+# « /sites/<slug>/ » -- affiche « http://127.0.0.1:8000/sites/<slug>/ » sur
+# le detail -- comme adresse du site. MESURE : cette adresse rend
+# « websites/public/home.html », la vitrine Django construite sur les
+# WebsitePage. Un site livre en fichiers n'en a AUCUNE : la page revient en
+# 200, vide, sans une ligne du dossier.
+#
+# C'est le lien le plus visible des deux ecrans. On l'ouvre, on voit une
+# page qui n'est pas le site, et on conclut que rien ne fonctionne. Le
+# dossier n'est servi que par SiteStatiqueMiddleware, sur un nom d'hote
+# EXTERNE ; depuis l'adresse interne c'est l'ERP qui repond, et c'est voulu.
+
+
+@pytest.fixture
+def connecte(client, entreprise, django_user_model):
+    personne = django_user_model.objects.create_user(
+        username='patron-adresses', password='motdepasse-jetable')
+    personne.profile.companies.add(entreprise)
+    personne.profile.current_company = entreprise
+    personne.profile.save()
+    client.force_login(personne)
+    return client
+
+
+def test_l_adresse_locale_ne_rend_pas_le_site_livre(client, site):
+    """LA MESURE QUI FONDE TOUTE CETTE SECTION. Si cette adresse rendait le
+    site, il n'y aurait rien a corriger -- c'est donc elle qu'on verifie,
+    et non l'intention qu'on prete au gabarit."""
+    reponse = client.get(f'/sites/{site.public_slug}/', HTTP_HOST='localhost')
+
+    assert reponse.status_code == 200, 'elle ne tombe meme pas en 404'
+    assert 'TIME LEAVES' not in reponse.content.decode('utf-8', 'replace'), (
+        'si le site etait rendu ici, ce bloc de tests n aurait pas lieu')
+    assert any(g.name == 'websites/public/home.html'
+               for g in reponse.templates), [g.name for g in reponse.templates]
+
+
+def test_la_carte_du_site_ne_promet_pas_l_adresse_locale(connecte, site):
+    """L'ECRAN DE LA CAPTURE. Le premier lien de la carte menait a une page
+    vide ; il est remplace par le nom du dossier, sans lien."""
+    from django.urls import reverse
+
+    page = connecte.get(reverse('websites:website_list')).content.decode('utf-8')
+
+    assert f'/sites/{site.public_slug}/' not in page
+    assert 'siecle-shop/' in page, 'le dossier doit rester nomme'
+
+
+def test_la_carte_du_site_ne_promet_pas_la_boutique_vite(connecte, site):
+    """LE MEME DEFAUT QUE SUR L'ECRAN DE DETAIL, A UN AUTRE ENDROIT. Il y
+    avait ete corrige ; cette carte-ci ne l'avait pas ete, et c'est elle que
+    l'exploitant regardait."""
+    from django.urls import reverse
+
+    page = connecte.get(reverse('websites:website_list')).content.decode('utf-8')
+
+    assert 'localhost:5173' not in page
+    assert 'REACT' not in page
+
+
+def test_l_ecran_de_detail_ne_promet_pas_le_port_8000(connecte, site):
+    """« j'ai bien le site en port 8000 » : c'est CET ecran qui donnait
+    l'adresse, copier-coller compris."""
+    from django.urls import reverse
+
+    page = connecte.get(reverse('websites:website_detail',
+                                args=[site.pk])).content.decode('utf-8')
+
+    assert '127.0.0.1:8000/sites/' not in page
+    assert f'/sites/{site.public_slug}/' not in page
+    assert 'dossier' in page.lower()
+
+
+def test_un_site_ordinaire_garde_ses_adresses(connecte, entreprise):
+    """LA NON-REGRESSION, et elle compte : pour un site construit DANS
+    Orion, « /sites/<slug>/ » est la bonne adresse et la seule. La retirer
+    pour tout le monde aurait soigne le symptome en cassant le cas
+    nominal."""
+    from django.urls import reverse
+
+    from apps.websites.models import Website
+
+    vitrine = Website.objects.create(
+        company=entreprise, name='Vitrine', slug='vitrine-adresses',
+        is_active=True, is_published=True, status='published')
+
+    liste = connecte.get(reverse('websites:website_list')).content.decode('utf-8')
+    detail = connecte.get(reverse('websites:website_detail',
+                                  args=[vitrine.pk])).content.decode('utf-8')
+
+    assert f'/sites/{vitrine.public_slug}/' in liste
+    assert f'/sites/{vitrine.public_slug}/' in detail
+    assert '127.0.0.1:8000/sites/' in detail
+
+
+def test_une_boutique_react_garde_son_bloc_dans_la_liste(connecte, entreprise):
+    """L'AUTRE NON-REGRESSION : une vraie boutique React, servie par Vite,
+    doit garder son raccourci."""
+    from django.urls import reverse
+
+    from apps.websites.models import Website
+
+    Website.objects.create(
+        company=entreprise, name='Boutique', slug='boutique-liste',
+        site_type='ecommerce', is_active=True, is_published=True,
+        status='published')
+
+    page = connecte.get(reverse('websites:website_list')).content.decode('utf-8')
+
+    assert 'localhost:5173' in page
+
+
+def test_une_vitrine_en_fichiers_ne_promet_pas_ses_quatre_pages(connecte,
+                                                                entreprise):
+    """LA MUTATION L'A TROUVE. Le decor de cette section est une boutique
+    (site_type='ecommerce'), donc le bloc « Pages du site » -- reserve aux
+    NON-boutiques -- n'y apparaissait jamais : rien ne le surveillait.
+
+    Or `site_statique` n'est specifique a aucun site : une vitrine livree en
+    fichiers est le cas general. Elle affichait alors quatre liens vers
+    « /sites/<slug>/ », « /blog/ », « /contact/ » et « /devis/ » -- quatre
+    pages vides en 200, et quatre occasions de conclure que le site est
+    casse."""
+    from django.urls import reverse
+
+    from apps.websites.models import Website
+
+    vitrine = Website.objects.create(
+        company=entreprise, name='Vitrine livrée', slug='vitrine-fichiers',
+        dossier_statique='siecle-shop', is_active=True, is_published=True,
+        status='published')
+
+    page = connecte.get(reverse('websites:website_detail',
+                                args=[vitrine.pk])).content.decode('utf-8')
+
+    assert 'Pages du site' not in page
+    assert f'/sites/{vitrine.public_slug}/blog/' not in page
+
+
+def test_une_vitrine_ordinaire_garde_ses_quatre_pages(connecte, entreprise):
+    """LA NON-REGRESSION de la precedente : pour une vitrine construite dans
+    Orion, ces quatre adresses sont justes et utiles."""
+    from django.urls import reverse
+
+    from apps.websites.models import Website
+
+    vitrine = Website.objects.create(
+        company=entreprise, name='Vitrine Orion', slug='vitrine-orion',
+        is_active=True, is_published=True, status='published')
+
+    page = connecte.get(reverse('websites:website_detail',
+                                args=[vitrine.pk])).content.decode('utf-8')
+
+    assert 'Pages du site' in page
+    assert f'/sites/{vitrine.public_slug}/blog/' in page
