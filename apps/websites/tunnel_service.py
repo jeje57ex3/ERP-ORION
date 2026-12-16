@@ -827,39 +827,41 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
             f"le même nom. Employez « {libelle_remplacement} », sur cet "
             "écran, pour le supprimer et poser le CNAME à sa place.")
 
-    if remplacer:
-        # Tous les enregistrements A/AAAA du nom, pas seulement le premier :
-        # un nom peut en porter plusieurs, et en laisser un seul suffirait a
-        # faire echouer la creation du CNAME.
-        a_supprimer = [e for e in existants if e.get('type') in ('A', 'AAAA')]
-        for enregistrement in a_supprimer:
-            try:
-                reponse = requests.delete(
-                    f"{list_url}/{enregistrement['id']}",
-                    headers=headers, timeout=10)
-                resultat = reponse.json()
-            except Exception as exc:
-                return False, f"Suppression impossible : {exc}"
-            if not resultat.get('success'):
-                erreurs = resultat.get('errors') or []
-                detail = erreurs[0].get('message') if erreurs else 'erreur inconnue'
-                return False, (
-                    f"Suppression de l’enregistrement {enregistrement.get('type')} "
-                    f"refusee par Cloudflare : {detail}")
-        if a_supprimer:
-            supprimes = ', '.join(
-                f"{e.get('type')} → {e.get('content')}" for e in a_supprimer)
-        else:
-            supprimes = ''
+    from .cloudflare_service import AIDE_PERMISSION_DNS, est_un_refus_de_droit
 
     charge = {'type': 'CNAME', 'name': hostname,
               'content': cname_target, 'proxied': True}
 
+    # ÉCRIRE D'ABORD, SUPPRIMER ENSUITE. L'ORDRE N'EST PAS UN DÉTAIL.
+    #
+    # La version précédente supprimait les A/AAAA, PUIS créait le CNAME. Si
+    # la création échouait — un jeton qui lit sans pouvoir écrire suffit —
+    # le nom se retrouvait SANS AUCUN ENREGISTREMENT : il ne résolvait plus
+    # du tout, et le message ne disait rien de cet état. On partait d'un
+    # site en erreur 1000 pour arriver à un site qui n'existe plus, en
+    # croyant avoir tenté une réparation.
+    #
+    # Cloudflare permet d'ÉCRASER un enregistrement existant en changeant
+    # son type : un seul PUT transforme le A en CNAME. Aucun instant ne
+    # laisse alors le nom vide, et un refus de droit échoue sans rien
+    # avoir détruit. C'est le cas courant — un nom porte un A et un seul.
+    #
+    # Les A/AAAA SURNUMÉRAIRES sont retirés APRÈS, et leur échec n'est plus
+    # fatal : le CNAME est déjà en place, donc le nom résout. On le signale
+    # sans prétendre que rien ne s'est passé.
+    a_traiter = [e for e in existants if e.get('type') in ('A', 'AAAA')]
+    a_ecraser = None
+    if cname is not None:
+        a_ecraser = cname
+    elif remplacer and a_traiter:
+        a_ecraser = a_traiter[0]
+
     try:
-        if cname is not None:
-            resp = requests.put(f"{list_url}/{cname['id']}", json=charge,
+        if a_ecraser is not None:
+            resp = requests.put(f"{list_url}/{a_ecraser['id']}", json=charge,
                                 headers=headers, timeout=10)
-            action = 'mis à jour'
+            action = ('mis à jour' if a_ecraser is cname
+                      else 'posé à la place de l’enregistrement existant')
         else:
             resp = requests.post(list_url, json=charge, headers=headers,
                                  timeout=10)
@@ -871,7 +873,44 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
     if not data.get('success'):
         errors = data.get('errors') or []
         msg = errors[0].get('message', 'Erreur inconnue') if errors else 'Erreur inconnue'
-        return False, f"Cloudflare API : {msg}"
+        aide = ''
+        if est_un_refus_de_droit(resp, data):
+            aide = f' — {AIDE_PERMISSION_DNS}'
+        # RASSURER SUR L'ÉTAT EST PART DU MESSAGE : sans cette phrase, on ne
+        # sait pas si l'échec a laissé le DNS à moitié défait, et l'on
+        # n'ose plus rien retenter.
+        return False, (f"Écriture du CNAME refusée par Cloudflare : {msg}"
+                       f"{aide} Aucun enregistrement n'a été supprimé : le "
+                       "DNS est resté tel qu'il était.")
+
+    # Les A/AAAA en trop, une fois le CNAME en place. Leur retrait est
+    # desormais sans risque pour la resolution du nom.
+    restants = [e for e in a_traiter if e is not a_ecraser] if remplacer else []
+    retires, non_retires = [], []
+    for enregistrement in restants:
+        try:
+            reponse = requests.delete(f"{list_url}/{enregistrement['id']}",
+                                      headers=headers, timeout=10)
+            resultat = reponse.json()
+        except Exception:
+            resultat = {'success': False}
+        if resultat.get('success'):
+            retires.append(enregistrement)
+        else:
+            non_retires.append(enregistrement)
+
+    supprimes = ', '.join(f"{e.get('type')} → {e.get('content')}"
+                          for e in ([a_ecraser] if (remplacer and a_ecraser
+                                                    is not None
+                                                    and a_ecraser is not cname)
+                                    else []) + retires)
+    reste = ''
+    if non_retires:
+        reste = (" Attention : " + ', '.join(
+            f"{e.get('type')} → {e.get('content')}" for e in non_retires)
+            + " n'a pas pu être retiré. Le CNAME est en place, mais "
+              "Cloudflare refuse un nom qui porte les deux : retirez-le "
+              "depuis le tableau de bord Cloudflare.")
 
     rule.dns_synced = True
     rule.dns_synced_at = timezone.now()
@@ -893,11 +932,11 @@ def sync_tunnel_dns(rule: "TunnelIngressRule", remplacer: bool = False,
               "repondra « erreur 1033 » malgre un DNS correct.")
 
     prefixe = ''
-    if remplacer and locals().get('supprimes'):
-        prefixe = f"Enregistrement(s) supprime(s) : {supprimes}. "
+    if supprimes:
+        prefixe = f"Enregistrement(s) remplace(s) : {supprimes}. "
 
     return True, (f"{prefixe}Enregistrement DNS CNAME {action} : {hostname} → "
-                  f"{cname_target} (zone {zone.get('name')}).{rappel}")
+                  f"{cname_target} (zone {zone.get('name')}).{reste}{rappel}")
 
 
 # ─── Diagnostic de l'erreur 1033 ─────────────────────────────────────────────

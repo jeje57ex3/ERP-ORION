@@ -323,33 +323,48 @@ def test_sans_demande_explicite_rien_n_est_supprime(regle, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_remplacer_supprime_tous_les_enregistrements_bloquants(regle, monkeypatch):
+def test_remplacer_traite_tous_les_enregistrements_bloquants(regle, monkeypatch):
     """TOUS, pas seulement le premier : un nom peut porter un A ET un AAAA,
-    et en laisser un suffirait a faire echouer la creation du CNAME."""
-    supprimes = []
+    et en laisser un suffirait a faire echouer la creation du CNAME.
 
-    def delete(url, **k):
-        supprimes.append(url.rsplit('/', 1)[-1])
-        return FausseReponse({'success': True})
+    L'ORDRE A CHANGE, ET CE TEST AVEC LUI. Le premier bloquant est ECRASE
+    par un PUT qui le transforme en CNAME ; les surnumeraires sont
+    supprimes ensuite. Le nom n'est donc jamais sans enregistrement, et le
+    resultat observable est le meme : un CNAME, plus aucun A ni AAAA."""
+    ecrases, supprimes = [], []
 
     monkeypatch.setattr(requests, 'get', _get_avec_A)
-    monkeypatch.setattr(requests, 'delete', delete)
-    monkeypatch.setattr(requests, 'post',
-                        lambda *a, **k: FausseReponse({'success': True}))
+    monkeypatch.setattr(requests, 'delete',
+                        lambda url, **k: supprimes.append(url.rsplit('/', 1)[-1])
+                        or FausseReponse({'success': True}))
+    monkeypatch.setattr(requests, 'put',
+                        lambda url, **k: ecrases.append(url.rsplit('/', 1)[-1])
+                        or FausseReponse({'success': True}))
 
     ok, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
 
     assert ok is True, message
-    assert sorted(supprimes) == ['r1', 'r2']
-    assert '203.0.113.7' in message, 'le message doit dire ce qui a ete supprime'
+    assert ecrases == ['r1'], 'le premier bloquant doit etre transforme'
+    assert supprimes == ['r2'], 'le surnumeraire doit etre retire ensuite'
+    assert '203.0.113.7' in message, 'le message doit dire ce qui a ete remplace'
 
 
 @pytest.mark.django_db
-def test_un_refus_de_suppression_est_rapporte(regle, monkeypatch):
-    """Si Cloudflare refuse la suppression, on ne doit pas enchainer sur la
-    creation du CNAME : elle echouerait avec le meme message qu'avant, et
-    l'on tournerait en rond."""
+def test_un_surnumeraire_non_retire_est_signale_sans_faire_echouer(regle,
+                                                                   monkeypatch):
+    """CE TEST A CHANGE DE SENS, ET C'EST LA CORRECTION MEME.
+
+    Avant, un refus de suppression faisait echouer toute l'operation --
+    logique quand la suppression precedait la creation. Desormais le CNAME
+    est DEJA pose quand on retire les surnumeraires : echouer la rendrait
+    invisible alors que le nom resout. On signale donc, sans annuler.
+
+    Le signalement n'est pas facultatif : Cloudflare refuse un nom qui
+    porte un CNAME et un AAAA, et sans cette phrase on croirait l'affaire
+    reglee."""
     monkeypatch.setattr(requests, 'get', _get_avec_A)
+    monkeypatch.setattr(requests, 'put',
+                        lambda *a, **k: FausseReponse({'success': True}))
     monkeypatch.setattr(
         requests, 'delete',
         lambda *a, **k: FausseReponse(
@@ -358,8 +373,9 @@ def test_un_refus_de_suppression_est_rapporte(regle, monkeypatch):
 
     ok, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
 
-    assert ok is False
-    assert 'Record is locked' in message
+    assert ok is True, 'le CNAME est pose : le nom resout'
+    assert '2001:db8::1' in message, 'le surnumeraire restant doit etre nomme'
+    assert 'Attention' in message
 
 
 @pytest.mark.django_db
@@ -1017,3 +1033,149 @@ def test_un_reseau_coupe_pendant_la_lecture_rend_None(regle, monkeypatch):
 
     assert tunnel_service._enregistrements_du_nom(
         regle.tunnel.cloudflare_account, 'orion.exemple.fr') is None
+
+
+# -- 11. « Authentication error » : ecrire sans jamais detruire ------------
+"""LE CAS VECU, ET IL ETAIT DANGEREUX
+
+    Cloudflare API : Authentication error
+
+Ce message sortait d'UN SEUL endroit : l'ecriture du CNAME. Il ne disait ni
+quelle operation avait echoue, ni quelle permission manquait, ni -- surtout
+-- dans quel etat le nom etait reste.
+
+Car l'ordre etait : SUPPRIMER les A/AAAA, PUIS creer le CNAME. Un jeton qui
+lit sans pouvoir ecrire suffisait alors a laisser le nom SANS AUCUN
+ENREGISTREMENT : on partait d'un site en erreur 1000 pour arriver a un nom
+qui ne resout plus du tout, en croyant avoir tente une reparation.
+
+Desormais on ECRASE l'enregistrement existant (un seul PUT le transforme en
+CNAME) et l'on ne supprime qu'ENSUITE les surnumeraires. Un refus de droit
+echoue donc sans avoir rien detruit.
+"""
+
+
+def _refus_d_ecriture(url, **k):
+    return FausseReponse(
+        {'success': False,
+         'errors': [{'code': 10000, 'message': 'Authentication error'}]},
+        status_code=403)
+
+
+@pytest.mark.django_db
+def test_un_refus_d_ecriture_ne_detruit_rien(regle, monkeypatch):
+    """LA GARANTIE CENTRALE DE CETTE SECTION, et elle se mesure sur les
+    appels reellement emis : aucun DELETE ne doit partir."""
+    suppressions = []
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+    monkeypatch.setattr(requests, 'put', _refus_d_ecriture)
+    monkeypatch.setattr(requests, 'post', _refus_d_ecriture)
+    monkeypatch.setattr(requests, 'delete',
+                        lambda url, **k: suppressions.append(url)
+                        or FausseReponse({'success': True}))
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
+
+    assert ok is False
+    assert suppressions == [], (
+        'un enregistrement a ete supprime alors que le CNAME n a pas pu '
+        'etre ecrit : le nom ne resoudrait plus du tout')
+    assert "Aucun enregistrement n'a été supprimé" in message
+
+
+@pytest.mark.django_db
+def test_un_refus_d_ecriture_nomme_la_permission_dns(regle, monkeypatch):
+    """« Authentication error » tout court n'apprend rien. La permission
+    des ECRITURES DNS n'est ni celle des lectures, ni celle des tunnels."""
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+    monkeypatch.setattr(requests, 'put', _refus_d_ecriture)
+    monkeypatch.setattr(requests, 'post', _refus_d_ecriture)
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
+
+    assert ok is False
+    assert 'Zone > DNS > Edit' in message
+    assert 'Authentication error' in message, 'le message brut reste lisible'
+
+
+@pytest.mark.django_db
+def test_le_refus_distingue_lecture_et_ecriture(regle, monkeypatch):
+    """LE SYMPTOME QUI DESIGNE LE CAS : les lectures passent, les ecritures
+    non. C'est la signature d'un jeton « Read » sans « Edit », et le message
+    doit la nommer -- sans quoi on retourne verifier un jeton qui marche."""
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+    monkeypatch.setattr(requests, 'put', _refus_d_ecriture)
+    monkeypatch.setattr(requests, 'post', _refus_d_ecriture)
+
+    _, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
+
+    assert 'lectures' in message
+
+
+@pytest.mark.django_db
+def test_une_erreur_ordinaire_ne_parle_pas_de_permission(regle, monkeypatch):
+    """LA NON-REGRESSION : renvoyer vers les permissions pour une erreur de
+    validation enverrait corriger un jeton correct."""
+    monkeypatch.setattr(requests, 'get', _get_avec_A)
+    monkeypatch.setattr(requests, 'put', lambda *a, **k: FausseReponse(
+        {'success': False,
+         'errors': [{'code': 1004, 'message': 'DNS Validation Error'}]}))
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
+
+    assert ok is False
+    assert 'DNS Validation Error' in message
+    assert 'Zone > DNS > Edit' not in message
+
+
+@pytest.mark.django_db
+def test_sans_remplacer_un_refus_d_ecriture_ne_touche_a_rien(regle,
+                                                             monkeypatch):
+    """Le chemin sans remplacement ne doit pas non plus laisser de trace :
+    il n'y a aucune raison d'ecrire quand on ne peut pas ecrire."""
+    def aucun(url, **k):
+        if url.endswith('/zones'):
+            return FausseReponse(_zones('exemple.fr'))
+        return FausseReponse({'success': True, 'result': []})
+
+    suppressions = []
+    monkeypatch.setattr(requests, 'get', aucun)
+    monkeypatch.setattr(requests, 'post', _refus_d_ecriture)
+    monkeypatch.setattr(requests, 'delete',
+                        lambda url, **k: suppressions.append(url)
+                        or FausseReponse({'success': True}))
+
+    ok, message = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
+
+    assert ok is False
+    assert suppressions == []
+    assert 'Zone > DNS > Edit' in message
+
+
+@pytest.mark.django_db
+def test_un_cname_existant_est_toujours_mis_a_jour_et_non_duplique(regle,
+                                                                   monkeypatch):
+    """LA NON-REGRESSION DU CAS NOMINAL : quand un CNAME existe deja, c'est
+    LUI qu'on ecrase, et jamais un A -- sans quoi on creerait un second
+    CNAME et l'ingress deviendrait ambigu."""
+    ecrases = []
+
+    def get(url, **k):
+        if url.endswith('/zones'):
+            return FausseReponse(_zones('exemple.fr'))
+        return FausseReponse({'success': True, 'result': [
+            {'id': 'a1', 'type': 'A', 'content': '203.0.113.7'},
+            {'id': 'c1', 'type': 'CNAME', 'content': 'vieux.cfargotunnel.com'},
+        ]})
+
+    monkeypatch.setattr(requests, 'get', get)
+    monkeypatch.setattr(requests, 'put',
+                        lambda url, **k: ecrases.append(url.rsplit('/', 1)[-1])
+                        or FausseReponse({'success': True}))
+    monkeypatch.setattr(requests, 'delete',
+                        lambda *a, **k: FausseReponse({'success': True}))
+
+    ok, _ = tunnel_service.sync_tunnel_dns(regle, remplacer=True)
+
+    assert ok is True
+    assert ecrases == ['c1'], 'c est le CNAME qui doit etre mis a jour'
