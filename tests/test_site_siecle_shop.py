@@ -626,3 +626,228 @@ def test_le_middleware_est_declare_avant_la_vitrine():
 
     assert statique in liste
     assert liste.index(resolveur) < liste.index(statique) < liste.index(vitrine)
+
+
+# =============================================================================
+# 7. LE DIAGNOSTIC, PLUTOT QU'UN TERMINAL
+# =============================================================================
+#
+# CINQ CONDITIONS decident si Orion sert le dossier, et quand l'une manque le
+# visiteur voit l'ERP -- ou rien -- sans qu'aucun ecran ne dise laquelle. Le
+# cas vecu : dossier depose, domaine branche, route d'ingress posee, et
+# toujours aucune page. Trouver la cause demandait de lire la base et le
+# disque en ligne de commande, ce qui n'est pas administrer.
+#
+# Ce que ce diagnostic NE fait PAS : du reseau. Il repond a une seule
+# question -- Orion, lui, servirait-il ce dossier ?
+
+
+def _titres(constats):
+    return ' | '.join(c['titre'] for c in constats)
+
+
+def test_un_site_qui_n_est_pas_livre_en_fichiers_n_a_aucun_constat(entreprise):
+    """LA LISTE VIDE EST CE QUI MASQUE LE BLOC. Le gabarit ne decide de
+    rien : il boucle. Un constat rendu ici pour un site ordinaire
+    afficherait un diagnostic de fichiers sur un site qui n'en a pas."""
+    from apps.websites.models import Website
+    from apps.websites.site_statique import diagnostic_du_site
+
+    ordinaire = Website.objects.create(
+        company=entreprise, name='Vitrine', slug='vitrine-diag')
+
+    assert diagnostic_du_site(ordinaire) == []
+
+
+def test_le_site_siecle_passe_tous_les_constats(site, domaine):
+    """LE DECOR EST L'ETAT REEL VOULU : dossier present, page d'accueil,
+    site publie, domaine actif. Tous les constats doivent etre au vert --
+    sinon le diagnostic accuserait une installation correcte."""
+    from apps.websites.site_statique import diagnostic_du_site
+
+    constats = diagnostic_du_site(site)
+
+    assert constats, 'un site livre en fichiers doit produire des constats'
+    assert all(c['ok'] for c in constats), _titres(constats)
+
+
+def test_un_dossier_absent_du_serveur_est_nomme(entreprise):
+    """LE CAS LE PLUS TROMPEUR. Un dossier versionne dans le depot n'est pas
+    un dossier present sur l'appliance tant que la mise a jour n'a pas ete
+    tiree : le champ est juste, l'ecran affiche « En fichiers », et il n'y a
+    aucun fichier a servir."""
+    from apps.websites.models import Website
+    from apps.websites.site_statique import diagnostic_du_site
+
+    fantome = Website.objects.create(
+        company=entreprise, name='Fantome', slug='site-fantome',
+        dossier_statique='dossier-qui-n-existe-pas', is_active=True,
+        is_published=True, status='published')
+
+    constats = diagnostic_du_site(fantome)
+
+    assert len(constats) == 1, (
+        'on s arrete au premier constat : les suivants parleraient du '
+        'contenu d un dossier absent')
+    assert constats[0]['ok'] is False
+    assert 'dossier-qui-n-existe-pas' in constats[0]['detail']
+    assert 'mise à jour' in constats[0]['detail']
+
+
+def test_un_dossier_sans_page_d_accueil_est_nomme(entreprise, tmp_path,
+                                                  monkeypatch):
+    """LE PIEGE DU DOSSIER PARENT. L'archive livree contenait
+    « SIECLE-site-v24-.../siecle-site/index.html » : deposer le dossier
+    PARENT donne un dossier qui existe, sans index.html a sa racine."""
+    from django.conf import settings
+    from apps.websites.models import Website
+    from apps.websites import site_statique
+
+    racine = tmp_path / site_statique.RACINE_DES_SITES / 'sans-accueil'
+    (racine / 'siecle-site').mkdir(parents=True)
+    (racine / 'siecle-site' / 'index.html').write_text('<html></html>',
+                                                       encoding='utf-8')
+    monkeypatch.setattr(settings, 'BASE_DIR', str(tmp_path))
+
+    parent = Website.objects.create(
+        company=entreprise, name='Parent', slug='site-parent',
+        dossier_statique='sans-accueil', is_active=True, is_published=True,
+        status='published')
+
+    constats = site_statique.diagnostic_du_site(parent)
+
+    manques = [c for c in constats if not c['ok']]
+    assert any('accueil' in c['titre'] for c in manques), _titres(constats)
+    assert any('dossier parent' in c['detail'] for c in manques)
+
+
+def test_un_site_non_publie_est_nomme(site, domaine):
+    """SANS PUBLICATION, `WebsiteResolverMiddleware` NE POSE PAS
+    `request.website`, et le middleware des fichiers sort a sa premiere
+    ligne -- dossier ou pas. Le dossier serait parfait et le site muet."""
+    from apps.websites.site_statique import diagnostic_du_site
+
+    site.is_published = False
+    site.save(update_fields=['is_published'])
+
+    manques = [c for c in diagnostic_du_site(site) if not c['ok']]
+
+    assert any('publié' in c['titre'] for c in manques)
+
+
+def test_un_domaine_a_configurer_n_est_pas_resolvable(site, domaine):
+    """LE MAILLON QU'AUCUN ECRAN NE FORMULAIT AINSI. `get_website_by_host`
+    n'accepte qu'un domaine « actif » OU « DNS verifie ». On lit « A
+    configurer » sans savoir que cela signifie « ce nom ne menera nulle
+    part », meme avec un CNAME parfait chez Cloudflare."""
+    from apps.websites.site_statique import diagnostic_du_site
+
+    domaine.status = 'pending'
+    domaine.dns_verified = False
+    domaine.save(update_fields=['status', 'dns_verified'])
+
+    manques = [c for c in diagnostic_du_site(site) if not c['ok']]
+
+    assert any('résolvable' in c['titre'] for c in manques), _titres(
+        diagnostic_du_site(site))
+    detail = next(c['detail'] for c in manques if 'résolvable' in c['titre'])
+    assert 'siecle.shop' in detail
+    assert 'Cloudflare' in detail
+
+
+def test_un_domaine_verifie_sans_etre_actif_resout(site, domaine):
+    """LES DEUX VOIES COMPTENT, et c'est la condition exacte de
+    `get_website_by_host` : « actif » OU « DNS verifie ». N'en garder qu'une
+    accuserait un domaine qu'Orion sert pourtant."""
+    from apps.websites.site_statique import diagnostic_du_site
+
+    domaine.status = 'dns_verified'
+    domaine.dns_verified = True
+    domaine.save(update_fields=['status', 'dns_verified'])
+
+    constats = diagnostic_du_site(site)
+
+    assert all(c['ok'] for c in constats), _titres(constats)
+
+
+def test_un_site_sans_aucun_domaine_est_nomme(site):
+    """L'ADRESSE INTERNE NE SERT JAMAIS LE SITE, et c'est voulu : depuis
+    « localhost:8000 » c'est l'ERP qui repond. Sans domaine declare, le
+    dossier n'est atteignable par personne."""
+    from apps.websites.site_statique import diagnostic_du_site
+
+    manques = [c for c in diagnostic_du_site(site) if not c['ok']]
+
+    assert any('Aucun domaine déclaré' in c['titre'] for c in manques)
+    detail = next(c['detail'] for c in manques
+                  if 'Aucun domaine déclaré' in c['titre'])
+    assert 'adresse interne' in detail
+
+
+def test_l_ecran_du_site_affiche_le_diagnostic(client, entreprise, site,
+                                               domaine, django_user_model):
+    """LE DIAGNOSTIC NE SERT A RIEN S'IL N'EST PAS A L'ECRAN. La vue peut
+    le calculer parfaitement et le gabarit ne jamais le rendre -- c'est
+    arrive au bloc de la boutique Vite, dans l'autre sens."""
+    from django.urls import reverse
+
+    personne = django_user_model.objects.create_user(
+        username='patron-diag', password='motdepasse-jetable')
+    personne.profile.companies.add(entreprise)
+    personne.profile.current_company = entreprise
+    personne.profile.save()
+    client.force_login(personne)
+
+    reponse = client.get(reverse('websites:website_detail', args=[site.pk]))
+
+    page = reponse.content.decode('utf-8')
+    assert 'Site livré en fichiers' in page
+    assert 'Dossier trouvé' in page
+    assert 'siecle.shop' in page
+
+
+def test_un_site_ordinaire_n_affiche_pas_le_bloc(client, entreprise,
+                                                 django_user_model):
+    """LA NON-REGRESSION : un diagnostic de fichiers sur un site construit
+    dans Orion ferait chercher un dossier qui n'a pas lieu d'exister."""
+    from django.urls import reverse
+
+    from apps.websites.models import Website
+
+    ordinaire = Website.objects.create(
+        company=entreprise, name='Vitrine', slug='vitrine-sans-bloc')
+    personne = django_user_model.objects.create_user(
+        username='patron-sans-bloc', password='motdepasse-jetable')
+    personne.profile.companies.add(entreprise)
+    personne.profile.current_company = entreprise
+    personne.profile.save()
+    client.force_login(personne)
+
+    reponse = client.get(reverse('websites:website_detail',
+                                 args=[ordinaire.pk]))
+
+    assert 'Site livré en fichiers' not in reponse.content.decode('utf-8')
+
+
+def test_le_calendrier_du_site_est_livre():
+    """LE SEUL FICHIER UTILE QUI MANQUAIT. Le dossier source en contenait 71
+    hors notes ; 70 avaient ete copies. Le « .ics » figure dans les
+    extensions servies et fait partie du site livre -- l'omettre laissait un
+    dossier incomplet sans que rien ne le signale."""
+    chemin = os.path.join(_racine(), 'SIECLE_Calendrier_2027_Apple.ics')
+
+    assert os.path.isfile(chemin), 'le calendrier du site est absent'
+    with open(chemin, encoding='utf-8') as fichier:
+        assert fichier.readline().startswith('BEGIN:VCALENDAR')
+
+
+def test_le_calendrier_du_site_est_servi(client, domaine):
+    """LIVRE N'EST PAS SERVI, et la mutation l'a montre : retirer « .ics »
+    des extensions servies ne faisait tomber aucun test. Le fichier etait
+    sur le disque, le dossier complet, et Orion aurait rendu 404 -- un
+    dossier parfait et une ressource muette."""
+    reponse = client.get('/SIECLE_Calendrier_2027_Apple.ics', HTTP_HOST=HOTE)
+
+    assert reponse.status_code == 200
+    assert _sert_le_site(reponse)
+    assert reponse['Content-Type'].startswith('text/calendar')

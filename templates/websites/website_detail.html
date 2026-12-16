@@ -216,6 +216,45 @@
   {% endif %}
 </div>
 
+{% comment %}
+  LE DIAGNOSTIC D'UN SITE LIVRÉ EN FICHIERS
+
+  Cinq conditions décident si Orion sert le dossier, et quand l'une manque
+  le visiteur voit l'ERP — ou rien — sans qu'aucun écran ne dise laquelle.
+  Les lire demandait jusqu'ici d'interroger la base et le disque en ligne
+  de commande, ce qui n'est pas administrer.
+
+  CE BLOC NE S'AFFICHE QUE POUR UN SITE LIVRÉ EN FICHIERS : la vue rend une
+  liste VIDE pour les autres, donc la boucle ne produit rien. Les constats
+  sont nommés par la vue et non ici ; ce gabarit ne décide de rien.
+{% endcomment %}
+{% if diagnostic_fichiers %}
+<div class="erp-card mb-4">
+  <div class="orion-orion-card-header">
+    <h6 class="card-title mb-0">
+      <i class="bi bi-folder-check me-1 text-primary"></i>{% trans "Site livré en fichiers" %}
+    </h6>
+  </div>
+  <div class="p-3">
+    <ul class="list-unstyled mb-0">
+      {% for constat in diagnostic_fichiers %}
+      <li class="d-flex align-items-start gap-2 {% if not forloop.last %}mb-3{% endif %}">
+        {% if constat.ok %}
+        <i class="bi bi-check-circle-fill text-success mt-1"></i>
+        {% else %}
+        <i class="bi bi-exclamation-triangle-fill text-warning mt-1"></i>
+        {% endif %}
+        <div>
+          <div class="fw-semibold">{{ constat.titre }}</div>
+          <div class="text-muted small">{{ constat.detail }}</div>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
 <div class="row g-3">
   <div class="col-12 col-lg-6">
     <div class="erp-card">

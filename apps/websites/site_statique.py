@@ -256,3 +256,132 @@ class SiteStatiqueMiddleware(MiddlewareMixin):
                 return None
 
         return reponse_du_fichier(fichier)
+
+
+# ─── Le diagnostic d'un site livré en fichiers ───────────────────────────────
+
+def diagnostic_du_site(site):
+    """Pourquoi ce site livré en fichiers ne s'affiche-t-il pas ? Étape par étape.
+
+    POURQUOI CET ÉCRAN EXISTE
+
+    Un site livré en fichiers dépend de CINQ conditions, et quand l'une
+    manque, le visiteur voit l'ERP — ou rien — sans qu'aucun écran d'Orion
+    ne dise laquelle. Le cas vécu : le dossier déposé, le domaine branché,
+    la route d'ingress posée, et toujours aucune page. Chercher la cause
+    demandait alors de lire la base et le disque EN LIGNE DE COMMANDE,
+    c'est-à-dire d'administrer Orion par un terminal.
+
+    Les cinq conditions, dans l'ordre où le code les évalue :
+
+      1. le champ « dossier du site » est rempli ;
+      2. ce dossier existe réellement sous `sites_statiques/` SUR CE
+         SERVEUR — un dossier versionné dans le dépôt n'est pas un dossier
+         présent sur l'appliance tant que la mise à jour n'a pas été tirée ;
+      3. il contient une page d'accueil ;
+      4. le site est publié et actif — sinon `WebsiteResolverMiddleware` ne
+         pose pas `request.website`, et le middleware des fichiers sort ;
+      5. au moins un domaine le DÉSIGNE et est résolvable, c'est-à-dire
+         « actif » ou « DNS vérifié » : c'est la condition exacte de
+         `get_website_by_host`, et la seule que l'écran des domaines
+         n'exprime pas en ces termes.
+
+    CE QUE CE DIAGNOSTIC NE FAIT PAS : du réseau. Il ne dit pas si le
+    domaine résout chez Cloudflare ni si la route d'ingress mène au bon
+    port — l'écran du tunnel a son propre diagnostic pour cela. Ici, on
+    répond à une seule question : Orion, lui, servirait-il ce dossier ?
+    """
+    constats = []
+
+    nom = (getattr(site, 'dossier_statique', '') or '').strip()
+    if not nom:
+        return constats
+
+    dossier = dossier_du_site(site)
+    attendu = os.path.join(str(settings.BASE_DIR), RACINE_DES_SITES, nom)
+
+    if dossier is None:
+        constats.append({
+            'ok': False,
+            'titre': 'Dossier introuvable sur ce serveur',
+            'detail': (
+                f"Le champ indique « {nom} », mais {attendu} n'existe pas. "
+                "Un dossier présent dans le dépôt n'arrive sur l'appliance "
+                "qu'avec la mise à jour : tant qu'elle n'a pas été tirée, le "
+                "champ est juste et le site n'a aucun fichier à servir."),
+        })
+        return constats
+
+    constats.append({'ok': True, 'titre': 'Dossier trouvé',
+                     'detail': attendu})
+
+    accueil = os.path.join(dossier, PAGE_D_ACCUEIL)
+    if os.path.isfile(accueil):
+        nombre = sum(len(f) for _r, _d, f in os.walk(dossier))
+        constats.append({
+            'ok': True, 'titre': f'Page d’accueil présente ({nombre} fichiers)',
+            'detail': PAGE_D_ACCUEIL})
+    else:
+        constats.append({
+            'ok': False, 'titre': 'Aucune page d’accueil',
+            'detail': (
+                f"« {PAGE_D_ACCUEIL} » est absent à la racine du dossier. "
+                "C'est le fichier servi pour « / » : sans lui, le domaine "
+                "répond sans afficher de page. Vérifiez que le dossier "
+                "déposé est bien celui du site, et non son dossier parent."),
+        })
+
+    # Le site doit être publié ET actif : c'est la condition de
+    # `WebsiteResolverMiddleware`, qui pose `request.website`. Sans elle le
+    # middleware des fichiers sort à la première ligne, dossier ou pas.
+    publie = (getattr(site, 'is_published', False)
+              and getattr(site, 'status', '') == 'published'
+              and getattr(site, 'is_active', False))
+    if publie:
+        constats.append({'ok': True, 'titre': 'Site publié et actif',
+                         'detail': 'Orion accepte de le servir.'})
+    else:
+        constats.append({
+            'ok': False, 'titre': 'Site non publié ou inactif',
+            'detail': (
+                f"État : publié={getattr(site, 'is_published', False)}, "
+                f"statut={getattr(site, 'status', '') or '(vide)'}, "
+                f"actif={getattr(site, 'is_active', False)}. Les trois sont "
+                "nécessaires : sinon le visiteur retombe sur l'ERP."),
+        })
+
+    # LA CONDITION EXACTE DE `get_website_by_host`, recopiée pour être lue :
+    # un domaine « actif » OU « DNS vérifié ». Un domaine « à configurer »
+    # est invisible pour la résolution, et c'est le maillon qu'aucun écran
+    # ne formulait ainsi — on lit « À configurer » sans savoir que cela
+    # signifie « ce nom ne mènera nulle part ».
+    domaines = list(site.domains.all()) if hasattr(site, 'domains') else []
+    resolvables = [d for d in domaines
+                   if d.status == 'active' or getattr(d, 'dns_verified', False)]
+    if resolvables:
+        constats.append({
+            'ok': True,
+            'titre': 'Domaine résolvable : ' + ', '.join(
+                d.domain for d in resolvables),
+            'detail': 'Orion reconnaît ce nom d’hôte et servira le dossier.'})
+    elif domaines:
+        constats.append({
+            'ok': False, 'titre': 'Aucun domaine résolvable',
+            'detail': (
+                'Déclarés : ' + ', '.join(
+                    f'{d.domain} ({d.get_status_display()})'
+                    for d in domaines)
+                + ". Orion ne reconnaît un nom d'hôte que s'il est « Actif » "
+                  "ou si son DNS est vérifié. Un domaine « À configurer » ne "
+                  "mène nulle part, même avec un CNAME correct chez "
+                  "Cloudflare."),
+        })
+    else:
+        constats.append({
+            'ok': False, 'titre': 'Aucun domaine déclaré',
+            'detail': ("Le dossier ne peut être servi que sur un nom d'hôte "
+                       "externe : depuis l'adresse interne de l'ERP, c'est "
+                       "l'ERP qui répond, et c'est voulu."),
+        })
+
+    return constats

@@ -1,0 +1,850 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//OpenAI//SIECLE Calendrier 2027//FR
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:SIÈCLE — Calendrier prévisionnel 2027
+X-WR-TIMEZONE:Europe/Paris
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+X-LIC-LOCATION:Europe/Paris
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:20270328T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:20271031T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:0f986983-759b-4f8f-8f19-37d25d054486@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270102
+DTEND;VALUE=DATE:20270301
+SUMMARY:Muse — premiers contacts et présentation du projet
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Présenter le concept SIÈCLE Grand Show\, demander un pr
+ emier échange et connaître les conditions générales.
+CATEGORIES:Partenariat Muse
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:5d57daad-9a5d-4208-93b5-68c2099a5a1d@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270301
+DTEND;VALUE=DATE:20270401
+SUMMARY:Muse — visite technique et première étude de capacité
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Visite du lieu envisagé\, étude de l’espace\, de la c
+ irculation\, des accès et de la jauge potentielle.
+CATEGORIES:Partenariat Muse
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:4e19978f-ed64-44d5-9eab-7c33c49c8234@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270401
+DTEND;VALUE=DATE:20270601
+SUMMARY:Muse — négociation du partenariat
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Négocier la mise à disposition de l’espace\, les moye
+ ns techniques\, les horaires\, la sécurité\, les coûts et un éventue
+ l reversement sur la billetterie.
+CATEGORIES:Partenariat Muse
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:23ed20ac-cb43-4ba6-b939-a89510be21da@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270601
+DTEND;VALUE=DATE:20270701
+SUMMARY:Muse — validation écrite des conditions
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Objectif : obtenir une confirmation écrite du lieu\, de 
+ la jauge autorisée\, des conditions d’accès\, des coûts et des resp
+ onsabilités.
+CATEGORIES:Partenariat Muse
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:c7c5ce59-dbf9-4319-be28-c9533c3e9e2f@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270701
+DTEND;VALUE=DATE:20270901
+SUMMARY:Grand Show — prestataires\, sponsors\, équipe et budget
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Identifier les prestataires et partenaires\, établir les
+  devis\, construire l’équipe et consolider le budget.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:2dd206ee-b2c6-4434-9d30-de71b674d427@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270901
+DTEND;VALUE=DATE:20271001
+SUMMARY:Grand Show — préparation technique et communication
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Préparer le plan technique\, la communication officielle
+  et l’organisation opérationnelle.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:08828bbe-fac7-4109-bb94-b264aa39ab95@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271001
+DTEND;VALUE=DATE:20271101
+SUMMARY:Grand Show — campagne de communication et programme
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Déployer la communication et avancer le programme détai
+ llé sous réserve des validations nécessaires.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:574d1960-8ffd-42f4-95b4-7dcbfc0a3d46@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271101
+DTEND;VALUE=DATE:20271201
+SUMMARY:Grand Show — finalisation du programme et de la production
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Confirmer les intervenants\, les équipes\, les prestatai
+ res\, les besoins techniques et les déroulés.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:302511fb-e4b2-494a-9be4-04f685be6488@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270102
+DTEND;VALUE=DATE:20270103
+SUMMARY:Préparer les invitations artistes — Session 01
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Préparer la liste de créateurs\, designers\, stylistes 
+ et artistes à contacter.
+CATEGORIES:Invitations artistes
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f3177ed6-e222-4800-9c12-07db4eb66610@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270103
+DTEND;VALUE=DATE:20270108
+SUMMARY:Envoyer les invitations artistes — Session 01
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Première campagne d’invitations pour présenter SIÈCL
+ E Community Design. Une invitation ne garantit pas une sélection.
+CATEGORIES:Invitations artistes
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:7f89123f-429f-47f6-9130-6f6242a02a1d@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270108T200000
+DTEND;TZID=Europe/Paris:20270108T201500
+SUMMARY:Ouverture des candidatures — Community Design Session 01
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Ouverture proposée à 20h00\, heure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:ad0b7573-67ba-4ab1-ba86-83cd06a7b272@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270124T235900
+DTEND;TZID=Europe/Paris:20270125T000000
+SUMMARY:Clôture des candidatures — Session 01 (23h59min59s)
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Échéance exacte prévue : 24 janvier à 23h59min59s\, h
+ eure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:cf0d9328-601c-46f8-ba05-807e18227e62@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270125
+DTEND;VALUE=DATE:20270205
+SUMMARY:Étude et sélection — Session 01
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Évaluation des candidatures et sélection du créateur g
+ agnant.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f83762d7-a989-41a7-a072-c2b56008f758@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270205T200000
+DTEND;TZID=Europe/Paris:20270205T201500
+SUMMARY:Annonce du gagnant — Session 01
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Annonce proposée à 20h00\, heure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:5a7c0ac8-8aca-4b1d-a5ca-41e9e4faebd7@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270208
+DTEND;VALUE=DATE:20270308
+SUMMARY:Session 01 — direction créative et conception de la collection
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Travail avec le créateur gagnant sur le concept\, les si
+ lhouettes\, les matières et la cohérence commerciale.
+CATEGORIES:Drop 01
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f3a59520-e336-4fbb-b75b-6ab73d2ba9de@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270308
+DTEND;VALUE=DATE:20270329
+SUMMARY:Session 01 — faisabilité et prototypes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Vérifier la faisabilité\, ajuster les modèles et valid
+ er les prototypes.
+CATEGORIES:Drop 01
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:61408c59-5c74-4c50-b0c5-40549e3cc69d@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270329
+DTEND;VALUE=DATE:20270426
+SUMMARY:Session 01 — production de la collection
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Période prévisionnelle de production du Drop 01\, à co
+ nfirmer avec les fournisseurs.
+CATEGORIES:Drop 01
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f25ea2a8-de79-48ae-a949-75f004edc452@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270426
+DTEND;VALUE=DATE:20270507
+SUMMARY:Drop 01 — photos et campagne de lancement
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Préparer les visuels\, les fiches produits et la communi
+ cation de lancement.
+CATEGORIES:Drop 01
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f0c50a28-ae5f-4cd0-bb10-dc445b40fd16@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270507T200000
+DTEND;TZID=Europe/Paris:20270507T201500
+SUMMARY:Lancement commercial — DROP 01
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Lancement proposé à 20h00\, heure de Paris.
+CATEGORIES:Drop 01
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:407f9885-baf7-41b8-a33d-b6db35916bee@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270406
+DTEND;VALUE=DATE:20270416
+SUMMARY:Envoyer les invitations artistes — Session 02
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Deuxième campagne d’invitations au programme Community
+  Design.
+CATEGORIES:Invitations artistes
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:d015b312-7384-4b23-a2d8-f20858968052@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270416T200000
+DTEND;TZID=Europe/Paris:20270416T201500
+SUMMARY:Ouverture des candidatures — Community Design Session 02
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Ouverture proposée à 20h00\, heure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:ca21a52a-eb95-45d2-a7ef-623cd574fac0@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270502T235900
+DTEND;TZID=Europe/Paris:20270503T000000
+SUMMARY:Clôture des candidatures — Session 02 (23h59min59s)
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Échéance exacte prévue : 2 mai à 23h59min59s\, heure 
+ de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:ed76c6d1-90a0-4628-a3b0-31bc56c95754@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270503
+DTEND;VALUE=DATE:20270514
+SUMMARY:Étude et sélection — Session 02
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Évaluation des candidatures et sélection du créateur g
+ agnant.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:3d062a91-0b18-4b5d-9aa1-32e55d2de8d9@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270514T200000
+DTEND;TZID=Europe/Paris:20270514T201500
+SUMMARY:Annonce du gagnant — Session 02
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Annonce proposée à 20h00\, heure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:155ea40f-4ba8-44ca-b9d4-8a8bb1258805@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270517
+DTEND;VALUE=DATE:20270614
+SUMMARY:Session 02 — direction créative et conception de la collection
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Travail avec le créateur gagnant sur le concept\, les si
+ lhouettes et les choix de fabrication.
+CATEGORIES:Drop 02
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:edbbaa2e-3bdf-4c01-aaf5-fc914591d593@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270614
+DTEND;VALUE=DATE:20270705
+SUMMARY:Session 02 — faisabilité et prototypes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Validation de la faisabilité\, ajustements et validation
+  des prototypes.
+CATEGORIES:Drop 02
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:8059d505-2d9f-45cd-a49e-b59a412ab9fd@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270705
+DTEND;VALUE=DATE:20270802
+SUMMARY:Session 02 — production de la collection
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Période prévisionnelle de production du Drop 02\, à co
+ nfirmer avec les fournisseurs.
+CATEGORIES:Drop 02
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:07300364-d7a5-4746-b2c1-9acaab3824e9@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270802
+DTEND;VALUE=DATE:20270813
+SUMMARY:Drop 02 — photos et campagne de lancement
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Préparer les visuels\, les fiches produits et la communi
+ cation de lancement.
+CATEGORIES:Drop 02
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:0c2e0c2f-939d-4331-ae7a-c3dd74293887@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270813T200000
+DTEND;TZID=Europe/Paris:20270813T201500
+SUMMARY:Lancement commercial — DROP 02
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Lancement proposé à 20h00\, heure de Paris.
+CATEGORIES:Drop 02
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f5c9e539-ddd2-4a6c-ac2f-3db185f02281@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270629
+DTEND;VALUE=DATE:20270709
+SUMMARY:Envoyer les invitations artistes — Session 03
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Troisième campagne d’invitations au programme Communit
+ y Design.
+CATEGORIES:Invitations artistes
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:dfe34dc8-64d1-40b2-a848-a27e7c9f9db0@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270709T200000
+DTEND;TZID=Europe/Paris:20270709T201500
+SUMMARY:Ouverture des candidatures — Community Design Session 03
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Ouverture proposée à 20h00\, heure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:8cb4f056-4df6-48c0-be5b-5800999d988b@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270725T235900
+DTEND;TZID=Europe/Paris:20270726T000000
+SUMMARY:Clôture des candidatures — Session 03 (23h59min59s)
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Échéance exacte prévue : 25 juillet à 23h59min59s\, h
+ eure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:40a67962-c296-4a17-b696-8f84ce9a960f@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270726
+DTEND;VALUE=DATE:20270806
+SUMMARY:Étude et sélection — Session 03
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Évaluation des candidatures et sélection du créateur g
+ agnant.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:300767b2-ca9b-469f-a6bd-407295cf61b9@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20270806T200000
+DTEND;TZID=Europe/Paris:20270806T201500
+SUMMARY:Annonce du gagnant — Session 03
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Annonce proposée à 20h00\, heure de Paris.
+CATEGORIES:Community Design
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:50865bf9-405e-460d-8950-013784c9c609@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270809
+DTEND;VALUE=DATE:20270906
+SUMMARY:Session 03 — direction créative et conception de la collection
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Travail avec le créateur gagnant sur la collection desti
+ née à être présentée au Grand Show.
+CATEGORIES:Drop 03
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:460a2cf0-46fc-4868-afde-e2ec99cbbd8e@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270906
+DTEND;VALUE=DATE:20271004
+SUMMARY:Session 03 — faisabilité et prototypes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Vérifier la faisabilité\, réaliser les ajustements et 
+ valider les prototypes.
+CATEGORIES:Drop 03
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:779d8c92-810c-48dc-a562-6e699fadc5ef@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271004
+DTEND;VALUE=DATE:20271122
+SUMMARY:Session 03 — production de la collection
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Période prévisionnelle de production. Les pièces doive
+ nt être prêtes pour le Grand Show du 18 décembre. Délais à confirme
+ r avec les fournisseurs.
+CATEGORIES:Drop 03
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:bd842fbe-05b7-458b-a05e-7a8b86f04e94@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271122
+DTEND;VALUE=DATE:20271213
+SUMMARY:Drop 03 — photos\, communication et préparation commerciale
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Préparer les visuels et la campagne. La collection est p
+ résentée lors du Grand Show avant l’ouverture commerciale prévue le
+  19 décembre.
+CATEGORIES:Drop 03
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:cd8022ae-d655-44c6-a5d4-b1d14199b609@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271219T100000
+DTEND;TZID=Europe/Paris:20271219T101500
+SUMMARY:Lancement commercial — DROP 03
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Lancement proposé à 10h00\, heure de Paris\, au lendema
+ in du Grand Show.
+CATEGORIES:Drop 03
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:41c4e4fd-a954-4e34-94b1-e3dbe7ed48aa@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270716
+DTEND;VALUE=DATE:20270816
+SUMMARY:Golden Card — génération et sécurisation des 10 000 codes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Préparer les codes uniques\, les règles d’enregistrem
+ ent\, les contrôles anti-doublons et les tests. Mécanique à valider a
+ vant impression.
+CATEGORIES:Golden Card
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:8d98fd22-d7a4-4f14-bce1-4cefaff9b927@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270816
+DTEND;VALUE=DATE:20270901
+SUMMARY:Golden Card — impression des 10 000 cartes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Impression des cartes avec visuel identique et codes uniq
+ ues. Vérifier les épreuves et la qualité des données variables.
+CATEGORIES:Golden Card
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:a3d88559-e38d-4f4d-af1a-906c5ee372bc@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270901
+DTEND;VALUE=DATE:20271116
+SUMMARY:Golden Card — distribution des cartes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Début de distribution le 1er septembre et fin prévue le
+  15 novembre. Lieux et volumes de distribution à confirmer.
+CATEGORIES:Golden Card
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:8085bf57-6639-4877-a14f-c2e47211b4ea@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270901
+DTEND;VALUE=DATE:20271116
+SUMMARY:Golden Card — période d’enregistrement des codes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Période proposée d’enregistrement des codes sur le si
+ te. Les modalités définitives et les conditions du jeu doivent être v
+ alidées avant ouverture.
+CATEGORIES:Golden Card
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:775d21da-b5d7-4283-ad53-9d4b269fc010@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271116
+DTEND;VALUE=DATE:20271120
+SUMMARY:Golden Card — vérification des participations et invitations
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Vérifier les participations éligibles et préparer les 
+ invitations gratuites selon le règlement définitif. Objectif envisagé
+  : 250 invitations.
+CATEGORIES:Golden Card
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:74f0bbec-d2f1-4879-93ec-2ca7611c9653@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20270901
+DTEND;VALUE=DATE:20271001
+SUMMARY:Grand Show — premiers contacts avec personnalités et jury pote
+ ntiel
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Prise de contact avec personnalités du secteur et profil
+ s envisagés pour le jury. Participation non confirmée.
+CATEGORIES:Invitations Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:7001a25b-53b3-46e5-bf23-069d3a4cdfde@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271001
+DTEND;VALUE=DATE:20271101
+SUMMARY:Grand Show — invitations artistes\, créateurs et partenaires
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Envoi des invitations à assister à l’événement aux 
+ artistes\, créateurs et partenaires. À distinguer des invitations à c
+ andidater au Community Design.
+CATEGORIES:Invitations Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:fede0f62-aaa7-4197-8927-7a268465dd98@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271101
+DTEND;VALUE=DATE:20271201
+SUMMARY:Grand Show — invitations presse et professionnels
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Envoi des invitations à la presse\, aux professionnels d
+ e la mode et aux invités spéciaux.
+CATEGORIES:Invitations Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:c05924b9-fb07-4624-9a5d-0e6e9969ddd3@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271201
+DTEND;VALUE=DATE:20271211
+SUMMARY:Grand Show — confirmation des présences
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Collecter les réponses et confirmer les présences des i
+ nvités.
+CATEGORIES:Invitations Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:1eaa45bd-2415-42d2-ae33-20c4143c1497@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271211
+DTEND;VALUE=DATE:20271218
+SUMMARY:Grand Show — rappels et vérifications des invités
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Envoyer les rappels et vérifier les listes d’invités 
+ et les conditions d’accès.
+CATEGORIES:Invitations Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:dc673fd4-69e6-4b13-9b94-a01b9e433b9e@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271001
+DTEND;VALUE=DATE:20271218
+SUMMARY:Billetterie — tarif étudiant à 5 €
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Tarif étudiant envisagé à 5 € sur présentation d’
+ un justificatif valide\, dans la limite des places disponibles. Activati
+ on sous réserve de validation du lieu et de la jauge.
+CATEGORIES:Billetterie
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:cecddd14-d5f7-4f14-b92c-04fbf7daffe4@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271001T200000
+DTEND;TZID=Europe/Paris:20271001T201500
+SUMMARY:Ouverture de la billetterie — prévente à 8 €
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Ouverture proposée à 20h00\, heure de Paris. Tarif pré
+ vente envisagé à 8 €. Billetterie à activer après validation écri
+ te du lieu\, de la jauge et des conditions.
+CATEGORIES:Billetterie
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:9c73d0ac-c07f-407d-93c1-8b1bf76a1ae0@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271031T235900
+DTEND;TZID=Europe/Paris:20271101T000000
+SUMMARY:Fin de la prévente à 8 € (23h59min59s)
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Fin prévue de la prévente à 8 € le 31 octobre à 23h
+ 59min59s\, heure de Paris.
+CATEGORIES:Billetterie
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:b029815e-a7d9-4dc8-b573-9187a5b3c4a5@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271101T000000
+DTEND;TZID=Europe/Paris:20271101T001500
+SUMMARY:Passage au tarif normal — 10 €
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Tarif normal envisagé à 10 € à partir du 1er novembr
+ e. Sous réserve de validation des conditions de billetterie.
+CATEGORIES:Billetterie
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f63eb62a-26b8-4c6d-9be0-2e39d4a71792@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271217T180000
+DTEND;TZID=Europe/Paris:20271217T181500
+SUMMARY:Clôture prévisionnelle de la billetterie
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Clôture proposée à 18h00\, sauf fermeture anticipée s
+ i la jauge autorisée est atteinte.
+CATEGORIES:Billetterie
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:fb682931-4d06-4c85-a895-b7df91cb7903@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271122
+DTEND;VALUE=DATE:20271123
+SUMMARY:Présentation des trois collections et des trois finalistes
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Présentation officielle des trois collections Community 
+ Design et annonce des trois finalistes au Creator of the Year.
+CATEGORIES:Creator Awards
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:7b2e4446-7857-4d10-a652-6e32e4c5d3a9@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271201T200000
+DTEND;TZID=Europe/Paris:20271201T201500
+SUMMARY:Ouverture des votes — Creator of the Year
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Ouverture proposée à 20h00. Formule prévue : 60 % vote
+  communautaire et 40 % jury SIÈCLE. Aucun score intermédiaire public.
+CATEGORIES:Creator Awards
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:b43cb82c-fd9e-4506-8934-5b1afa612c5f@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271212T235900
+DTEND;TZID=Europe/Paris:20271213T000000
+SUMMARY:Clôture des votes — Creator of the Year (23h59min59s)
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Fin prévue des votes à 23h59min59s\, heure de Paris.
+CATEGORIES:Creator Awards
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:cd2f5409-4982-485e-95c0-2e95f7f4c1df@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271213
+DTEND;VALUE=DATE:20271217
+SUMMARY:Creator Awards — vérification et validation des résultats
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Vérification des votes\, contrôles et validation du ré
+ sultat final. Les scores restent confidentiels.
+CATEGORIES:Creator Awards
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:f13b50bb-3a3b-49fc-a504-e055bcd15a44@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271217
+DTEND;VALUE=DATE:20271218
+SUMMARY:Creator Awards — verrouillage du résultat et préparation du r
+ eveal
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Résultat définitif sécurisé et préparation de la sé
+ quence de révélation en sept étapes.
+CATEGORIES:Creator Awards
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:3aef7880-1802-4489-bacb-5cc077264221@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271213
+DTEND;VALUE=DATE:20271216
+SUMMARY:Grand Show — coordination finale
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Coordination avec les équipes\, prestataires\, artistes\
+ , mannequins et organisateurs.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:6817d0b2-0cc0-4008-b1f5-7095097c1779@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271216
+DTEND;VALUE=DATE:20271217
+SUMMARY:Grand Show — installation technique
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Installation sous réserve de l’autorisation du lieu et
+  du calendrier d’accès fixé par Muse ou le lieu retenu.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:3e49c7af-9d9c-44fb-96ed-6d7e81f9b18e@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;VALUE=DATE:20271217
+DTEND;VALUE=DATE:20271218
+SUMMARY:Grand Show — répétitions et tests
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Répétitions\, tests son et lumière\, tests du livestre
+ am\, vérification des parcours et briefing des équipes.
+CATEGORIES:Production Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+BEGIN:VEVENT
+UID:347f24b9-7ddf-4e7a-9ca5-a06ca5f293ed@siecle-calendar-2027
+DTSTAMP:20261211T130000Z
+DTSTART;TZID=Europe/Paris:20271218T200000
+DTEND;TZID=Europe/Paris:20271218T210000
+SUMMARY:SIÈCLE GRAND SHOW 2027
+DESCRIPTION:PLANNING PRÉVISIONNEL — date proposée\, à confirmer avan
+ t publication. Événement prévu à 20h00 à Metz. Lieu\, capacité\, h
+ oraires d’accès et autorisations restent à confirmer. Programme : d
+ éfilé SIÈCLE\, trois collections Community Design\, podium et reveal 
+ Creator of the Year.
+CATEGORIES:Grand Show
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+END:VEVENT
+END:VCALENDAR
