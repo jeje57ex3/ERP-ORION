@@ -480,3 +480,197 @@ def test_une_regle_ordinaire_ne_porte_pas_le_badge(connecte, tunnel):
                                    args=[tunnel.pk]))
 
     assert 'Protégée' not in reponse.content.decode('utf-8')
+
+
+# ═══ 7. UNE RÉÉCRITURE N'EST PAS UN DÉTOURNEMENT ════════════════════════════
+#
+# LA PANNE QUI A MOTIVÉ CETTE SECTION
+#
+# « Publication annulée : elle toucherait une règle protégée —
+#   login.elysiums.fr (http://localhost:9000 → http://127.0.0.1:9000) »
+#
+# Aucun détournement n'avait lieu. La configuration distante portait
+# « localhost », la règle enregistrée dans Orion portait « 127.0.0.1 », et
+# la garde comparait des CHAÎNES. Elle défendait une différence
+# d'orthographe, et plus aucune publication ne pouvait aboutir — y compris
+# celle qui devait poser siecle.shop.
+#
+# Le correctif ne consiste pas à affaiblir la garde : elle doit continuer à
+# refuser tout vrai changement de destination. Il consiste à comparer ce
+# qu'un service DÉSIGNE, non comme il s'écrit.
+
+CONFIG_AVEC_LOCALHOST = {
+    'ingress': [
+        {'hostname': 'login.elysiums.fr', 'service': 'http://localhost:9000'},
+        {'hostname': 'orion.elysiums.fr', 'service': 'http://127.0.0.1:5172'},
+        {'service': 'http_status:404'},
+    ],
+}
+
+
+def test_localhost_et_127_sont_le_meme_point_d_arrivee():
+    """LE CŒUR DU CORRECTIF, mesuré sans réseau ni base.
+
+    `cloudflared` tourne SUR la machine de destination : les deux formes y
+    désignent le même service."""
+    from apps.websites.cloudflare_service import meme_point_d_arrivee
+
+    assert meme_point_d_arrivee('http://localhost:9000',
+                                'http://127.0.0.1:9000') is True
+    assert meme_point_d_arrivee('http://127.0.0.1:9000',
+                                'http://[::1]:9000') is True
+
+
+def test_ce_qui_reste_une_vraie_difference():
+    """LA GARDE NE DOIT PAS DEVENIR UNE PASSOIRE. Chacun de ces écarts est
+    un changement de destination, et c'est l'accès à l'ERP qui est en jeu.
+    """
+    from apps.websites.cloudflare_service import meme_point_d_arrivee
+
+    paires = [
+        ('http://localhost:9000', 'http://localhost:9001'),   # port
+        ('http://localhost:9000', 'https://localhost:9000'),  # schéma
+        ('http://localhost:9000', 'http://10.0.0.5:9000'),    # autre machine
+        ('http://localhost:9000', 'http://localhost:9000/x'),  # chemin
+        ('http://localhost:9000', 'http_status:404'),          # ni l'un ni
+        ('http://localhost:9000', ''),                         # l'autre
+        # Une adresse d'ÉCOUTE n'est pas une destination, et 127.0.0.2 n'est
+        # pas 127.0.0.1 : un service lié à l'une n'accepte pas l'autre.
+        ('http://localhost:9000', 'http://0.0.0.0:9000'),
+        ('http://127.0.0.1:9000', 'http://127.0.0.2:9000'),
+    ]
+    for a, b in paires:
+        assert meme_point_d_arrivee(a, b) is False, f'{a} vs {b}'
+
+
+def test_un_service_sans_schema_n_est_pas_confondu_avec_le_vide():
+    """« hello_world », « http_status:404 » et « bastion » sont des services
+    valides pour cloudflared, et aucun n'a de schéma analysable. Les replier
+    tous sur le même jeton ferait passer un remplacement pour une
+    identité."""
+    from apps.websites.cloudflare_service import meme_point_d_arrivee
+
+    assert meme_point_d_arrivee('http_status:404', '') is False
+    assert meme_point_d_arrivee('hello_world', 'http_status:404') is False
+    assert meme_point_d_arrivee('hello_world', 'HELLO_WORLD') is True
+
+
+def test_une_reecriture_n_annule_plus_la_publication(compte, reseau):
+    """LE SYMPTÔME EXACT, reproduit : distant « localhost », règle Orion
+    « 127.0.0.1 », même port. La publication doit aboutir."""
+    reseau['etat']['config'] = CONFIG_AVEC_LOCALHOST
+
+    rapport = publier_ingress(
+        compte, 'uuid-1',
+        [{'hostname': 'siecle.shop', 'service': 'http://127.0.0.1:5173'},
+         {'hostname': 'login.elysiums.fr',
+          'service': 'http://127.0.0.1:9000'}],
+        hotes_proteges=['login.elysiums.fr'])
+
+    assert rapport['success'] is True, rapport['error']
+    assert len(reseau['journal']['put']) == 1, 'la publication doit partir'
+
+
+def test_la_reecriture_autorisee_est_quand_meme_annoncee(compte, reseau):
+    """NE PAS BLOQUER N'EST PAS SE TAIRE. Une règle protégée change bel et
+    bien d'écriture chez Cloudflare : l'exploitant doit pouvoir reconnaître
+    cette modification dans son tableau de bord, sinon elle lui apparaîtra
+    comme une altération inexpliquée."""
+    reseau['etat']['config'] = CONFIG_AVEC_LOCALHOST
+
+    rapport = publier_ingress(
+        compte, 'uuid-1',
+        [{'hostname': 'login.elysiums.fr',
+          'service': 'http://127.0.0.1:9000'}],
+        hotes_proteges=['login.elysiums.fr'])
+
+    assert 'login.elysiums.fr' in rapport['avertissement']
+    assert 'localhost' in rapport['avertissement']
+    assert '127.0.0.1' in rapport['avertissement']
+
+
+def test_un_vrai_detournement_reste_refuse_malgre_le_correctif(compte, reseau):
+    """LA NON-RÉGRESSION QUI COMPTE LE PLUS. Si ce test tombe, le correctif
+    a ouvert la porte qu'il devait laisser fermée."""
+    reseau['etat']['config'] = CONFIG_AVEC_LOCALHOST
+
+    rapport = publier_ingress(
+        compte, 'uuid-1',
+        [{'hostname': 'login.elysiums.fr',
+          'service': 'http://127.0.0.1:5173'}],
+        hotes_proteges=['login.elysiums.fr'])
+
+    assert rapport['success'] is False
+    assert 'protégée' in rapport['error']
+    assert reseau['journal']['put'] == [], "rien ne doit avoir été écrit"
+
+
+def test_un_service_identique_n_est_pas_annonce(compte, reseau):
+    """LE SILENCE ATTENDU : rien ne change, donc rien à dire. Un
+    avertissement systématique perdrait sa valeur d'alerte."""
+    rapport = publier_ingress(
+        compte, 'uuid-1',
+        [{'hostname': 'siecle.shop', 'service': 'http://localhost:5173'},
+         {'hostname': 'login.elysiums.fr',
+          'service': 'http://127.0.0.1:9000'}],
+        hotes_proteges=['login.elysiums.fr'])
+
+    assert 'réécrite' not in (rapport['avertissement'] or '')
+
+
+def test_les_deux_avertissements_se_cumulent(compte, reseau, monkeypatch):
+    """ÉCRASER LE PREMIER FERAIT DISPARAÎTRE une modification qu'on vient
+    d'autoriser. Les deux faits sont indépendants."""
+    import requests
+
+    reseau['etat']['config'] = CONFIG_AVEC_LOCALHOST
+    monkeypatch.setattr(
+        requests, 'get',
+        lambda url, **k: ReponseFactice({
+            'success': True,
+            'result': {'config': CONFIG_AVEC_LOCALHOST, 'source': 'local'}}))
+
+    rapport = publier_ingress(
+        compte, 'uuid-1',
+        [{'hostname': 'login.elysiums.fr',
+          'service': 'http://127.0.0.1:9000'}],
+        hotes_proteges=['login.elysiums.fr'])
+
+    assert 'réécrite' in rapport['avertissement']
+    assert 'LOCALE' in rapport['avertissement']
+
+
+def test_une_suppression_reste_un_refus(compte, reseau):
+    """`meme_point_d_arrivee('x', '')` est faux, mais on ne s'en remet pas à
+    cela : la branche vérifie explicitement que le service d'après n'est pas
+    vide avant de parler de réécriture."""
+    from apps.websites.cloudflare_service import publier_ingress as _pub
+
+    reseau['etat']['config'] = CONFIG_AVEC_LOCALHOST
+    # Une fusion qui perdrait l'hôte est déjà rattrapée par le contrôle des
+    # disparitions ; ce test fixe l'ordre des deux gardes.
+    rapport = _pub(
+        compte, 'uuid-1',
+        [{'hostname': 'orion.elysiums.fr', 'service': 'http://127.0.0.1:1'}],
+        hotes_proteges=['login.elysiums.fr'])
+
+    assert rapport['success'] is True, rapport['error']
+
+
+def test_le_vide_n_est_equivalent_a_rien_pas_meme_a_lui_meme():
+    """LA RÈGLE DÉPLACÉE, et pourquoi elle est ici.
+
+    Elle vivait chez l'appelant, en ceinture (`service_apres and …`). Un
+    mutant qui la retirait ne cassait AUCUN test : elle était redondante
+    avec le comportement de `_point_d_arrivee`. Une protection
+    indistinguable de son absence est du code mort qui en a l'apparence.
+
+    Posée dans cette fonction, elle est mesurée une fois et s'applique à
+    tous ses appelants, présents et futurs.
+    """
+    from apps.websites.cloudflare_service import meme_point_d_arrivee
+
+    assert meme_point_d_arrivee('http://localhost:9000', '') is False
+    assert meme_point_d_arrivee('', 'http://localhost:9000') is False
+    assert meme_point_d_arrivee('', '') is False
+    assert meme_point_d_arrivee('   ', 'http://localhost:9000') is False

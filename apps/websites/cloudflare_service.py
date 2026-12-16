@@ -415,6 +415,73 @@ def _normaliser_hostname(valeur: str) -> str:
     return hote.rstrip('/').rstrip('.')
 
 
+# ─── Deux écritures, un seul point d'arrivée ─────────────────────────────────
+#
+# Cloudflare accepte « http://localhost:9000 » et « http://127.0.0.1:9000 »
+# indifféremment : cloudflared tourne SUR la machine de destination, les deux
+# désignent donc le même service. Mais ce sont deux chaînes différentes, et la
+# garde des règles protégées comparait des chaînes.
+#
+# Conséquence mesurée : la configuration distante portait « localhost », la
+# règle enregistrée dans Orion portait « 127.0.0.1 », et toute publication
+# était annulée — « elle toucherait une règle protégée ». Aucun détournement
+# n'avait lieu ; la garde défendait une différence d'orthographe.
+#
+# CE QUI N'EST PAS DANS CETTE CLASSE D'ÉQUIVALENCE, ET POURQUOI
+#
+# `0.0.0.0` en est exclu : c'est une adresse d'ÉCOUTE, pas une destination.
+# Les autres 127.x.x.x aussi : un service lié à 127.0.0.1 n'accepte pas
+# forcément 127.0.0.2. Élargir au-delà du strict nécessaire transformerait un
+# garde-fou en passoire, et c'est l'accès à l'ERP qu'il garde.
+HOTES_EQUIVALENTS = {'localhost', '127.0.0.1', '::1', '[::1]'}
+
+
+def _point_d_arrivee(service: str) -> tuple:
+    """Réduit un service à ce qu'il DÉSIGNE, non à son écriture.
+
+    `localhost` et `127.0.0.1` se replient sur un même jeton ; tout le
+    reste — schéma, port, chemin — est conservé tel quel, car une
+    différence y est une vraie différence de destination.
+    """
+    from urllib.parse import urlsplit
+
+    brut = (service or '').strip()
+    if not brut:
+        return ('', '', '', '')
+
+    decoupe = urlsplit(brut)
+    if not decoupe.scheme:
+        # « tcp://… » mis à part, un service peut s'écrire sans schéma
+        # (« hello_world », « http_status:404 ») : on ne l'interprète pas.
+        return (brut.lower(), '', '', '')
+
+    hote = (decoupe.hostname or '').lower()
+    if hote in HOTES_EQUIVALENTS:
+        hote = 'loopback'
+    port = decoupe.port
+    chemin = (decoupe.path or '').rstrip('/')
+    return (decoupe.scheme.lower(), hote, str(port or ''), chemin)
+
+
+def meme_point_d_arrivee(a: str, b: str) -> bool:
+    """Deux services mènent-ils au même endroit ?
+
+    Sert à distinguer, sur une règle protégée, une réécriture inoffensive
+    d'un DÉTOURNEMENT. Le port, le schéma et le chemin comptent : seule
+    l'écriture de l'hôte local est tenue pour indifférente.
+
+    UN SERVICE VIDE N'EST ÉQUIVALENT À RIEN, et la règle est posée ICI
+    plutôt que chez l'appelant. Elle y était d'abord, en ceinture — mais
+    une ceinture qu'aucun test ne peut distinguer de son absence est du
+    code mort qui a l'air d'une protection. La supprimer d'un hôte protégé
+    doit toujours se lire comme une suppression, jamais comme une
+    réécriture.
+    """
+    if not (a or '').strip() or not (b or '').strip():
+        return False
+    return _point_d_arrivee(a) == _point_d_arrivee(b)
+
+
 def fusionner_ingress(config: dict, regles: list[dict]) -> dict:
     """Fusionne des regles dans une configuration existante. Sans reseau.
 
@@ -575,6 +642,7 @@ def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
     # est tout aussi grave et passe inapercu : l'hote reste present, son
     # service pointe ailleurs, et l'ERP repond 502 sur sa propre adresse.
     # On compare donc les services, pas seulement les noms.
+    reecritures = []
     proteges = {_normaliser_hostname(h) for h in (hotes_proteges or []) if h}
     if proteges:
         def _services(cfg):
@@ -592,10 +660,22 @@ def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
                 # Protege mais absent de la configuration distante : rien a
                 # defendre, et refuser ici empecherait de poser la regle.
                 continue
-            if services_avant[hote] != services_apres.get(hote, ''):
-                touches.append(
-                    f"{hote} ({services_avant[hote]} → "
-                    f"{services_apres.get(hote) or 'supprimé'})")
+            service_avant = services_avant[hote]
+            service_apres = services_apres.get(hote, '')
+            if service_avant == service_apres:
+                continue
+            if meme_point_d_arrivee(service_avant, service_apres):
+                # MEME DESTINATION, AUTRE ORTHOGRAPHE. Bloquer ici
+                # interdirait toute publication sans rien defendre : c'est
+                # ce qui s'est produit, « localhost » d'un cote et
+                # « 127.0.0.1 » de l'autre. On laisse passer -- mais on le
+                # DIT, car l'entree change bel et bien chez Cloudflare.
+                reecritures.append(
+                    f"{hote} ({service_avant} → {service_apres})")
+                continue
+            touches.append(
+                f"{hote} ({service_avant} → "
+                f"{service_apres or 'supprimé'})")
         if touches:
             return {**vide, 'success': False, 'error': (
                 'Publication annulée : elle toucherait une règle protégée — '
@@ -604,13 +684,26 @@ def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
                 "décochez « Règle protégée » sur la règle concernée.")}
 
     avertissement = ''
-    if lecture['source'] == 'local':
+    if reecritures:
+        # On ne bloque pas, mais on ne le tait pas : une regle protegee
+        # change d'ecriture chez Cloudflare, et l'exploitant doit pouvoir
+        # reconnaitre cette modification dans son tableau de bord.
         avertissement = (
+            "Règle(s) protégée(s) réécrite(s) sans changer de destination : "
+            + '; '.join(reecritures) + ". « localhost » et « 127.0.0.1 » "
+            "désignent le même service pour le connecteur, qui tourne sur "
+            "cette machine. La publication n'a donc pas été bloquée.")
+    if lecture['source'] == 'local':
+        # CUMUL, ET NON REMPLACEMENT : les deux avertissements portent sur
+        # des faits distincts. Écraser le premier ferait disparaître une
+        # modification que l'on vient d'autoriser.
+        local = (
             "Ce tunnel est en configuration LOCALE : son connecteur lit son "
             "propre config.yml. La configuration écrite ici est enregistrée "
             "chez Cloudflare mais ne sera pas appliquée tant que le "
             "connecteur n'est pas lancé par jeton "
             "(cloudflared tunnel run --token-file).")
+        avertissement = f'{avertissement} {local}'.strip()
 
     resultat = {
         'success': True, 'error': '', 'a_blanc': a_blanc,
