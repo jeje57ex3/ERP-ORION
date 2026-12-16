@@ -81,6 +81,29 @@ AIDE_PERMISSION_TUNNEL = (
 )
 
 
+#: La soeur de la precedente, pour les ECRITURES DNS. Elle existe separement
+#: parce que la permission n'est pas la meme et ne se trouve pas au meme
+#: endroit dans l'interface de Cloudflare : renvoyer l'exploitant vers
+#: « Account > Cloudflare Tunnel » alors que c'est son droit sur la ZONE qui
+#: manque lui ferait ajouter une permission sans effet, et conclure que le
+#: message ment.
+#:
+#: LE SYMPTOME QUI DESIGNE CE CAS : toutes les LECTURES passent -- les zones
+#: se listent, les enregistrements se lisent, la configuration du tunnel
+#: s'affiche -- et seules les ECRITURES echouent. C'est la signature d'un
+#: jeton qui porte « Zone > DNS > Read » sans « Edit ».
+AIDE_PERMISSION_DNS = (
+    "Le jeton d'API doit porter « Zone > DNS > Edit » sur cette zone. "
+    "Si vos lectures fonctionnent (les zones s'affichent, les "
+    "enregistrements se lisent) mais que l'écriture est refusée, le jeton "
+    "n'a que « Read » : ce sont deux permissions distinctes. Attention, ce "
+    "n'est pas non plus la même que celle des tunnels "
+    "(« Account > Cloudflare Tunnel > Edit »). Corrigez-la dans Cloudflare "
+    "▸ My Profile ▸ API Tokens ▸ votre jeton ▸ Edit, vérifiez que la zone "
+    "est bien incluse dans « Zone Resources », puis retestez."
+)
+
+
 def _diagnostic_forme_jeton(api_token: str) -> str:
     """Message d'erreur quand le jeton n'a visiblement pas la bonne forme.
 
