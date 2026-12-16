@@ -602,6 +602,43 @@ def test_la_fiche_du_site_ne_montre_pas_zero_page(connecte, site):
     assert 'siecle-shop' in page
 
 
+def test_un_site_en_fichiers_ne_montre_pas_la_boutique_vite(connecte, site):
+    """LE SITE EN FICHIERS N'EST PAS SERVI PAR VITE. Le bloc « Boutique
+    React (Vite) » pointe vers http://localhost:5173/, le serveur de
+    developpement : depuis le navigateur de l'exploitant, cette adresse
+    designe SA PROPRE machine, ou rien n'ecoute. L'afficher sur un site
+    livre en fichiers promet une boutique qui ne repondra jamais.
+
+    La migration du site SIECLE pose « site_type=ecommerce », donc la
+    condition de ce bloc etait vraie : c'est bien ce site-la qui le
+    montrait."""
+    site.site_type = 'ecommerce'
+    site.save(update_fields=['site_type'])
+
+    reponse = connecte.get(reverse('websites:website_detail',
+                                   args=[site.pk]))
+
+    page = reponse.content.decode('utf-8')
+    assert 'localhost:5173' not in page
+    assert 'Boutique React' not in page
+
+
+def test_une_boutique_react_garde_son_bloc(connecte, entreprise):
+    """La non-regression : une vraie boutique React, elle, doit toujours
+    afficher ses adresses -- sans quoi on aurait soigne le symptome en
+    retirant le bloc pour tout le monde."""
+    from apps.websites.models import Website
+
+    boutique = Website.objects.create(
+        company=entreprise, name='Boutique', slug='boutique-react',
+        site_type='ecommerce')
+
+    reponse = connecte.get(reverse('websites:website_detail',
+                                   args=[boutique.pk]))
+
+    assert 'localhost:5173' in reponse.content.decode('utf-8')
+
+
 def test_un_site_ordinaire_garde_son_compte_de_pages(connecte, entreprise):
     """La non-regression de l'autre cote : annoncer « En fichiers » sur un
     site construit dans Orion cacherait son vrai nombre de pages, et donc
