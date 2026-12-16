@@ -294,6 +294,10 @@ MIDDLEWARE = [
     # pour un site livre en fichiers. Le site rendrait alors 404 sur son
     # propre domaine.
     'apps.websites.site_statique.SiteStatiqueMiddleware',
+    # AVANT la reecriture des vitrines, qui enverrait vers « /sites/<slug>/ »
+    # une adresse sans route pour le site de presentation d'Orion. APRES
+    # `WebsiteResolverMiddleware`, dont il lit « request.website ».
+    'apps.orion_website.domaine_middleware.SiteOrionParDomaineMiddleware',
     'apps.websites.domaine_vitrine_middleware.VitrineParDomaineMiddleware',
     'apps.high_availability.middleware.HAActiveNodeWriteProtectionMiddleware',
     'apps.core.middleware.NoCacheMiddleware',
