@@ -284,6 +284,16 @@ MIDDLEWARE = [
     # pour reecrire « / » vers la vitrine du site attache au nom d'hote.
     # Sans lui, un domaine branche sur un site arrivait sur la racine de
     # l'ERP — l'ecran de connexion — et non sur le site.
+    # ENTRE LE RESOLVEUR ET LA VITRINE, et les deux cotes comptent.
+    #
+    # APRES le resolveur : il lit « request.website », et herite ainsi de
+    # ce que celui-ci decide deja -- maintenance, publication.
+    #
+    # AVANT la vitrine : celle-ci reecrirait le chemin vers
+    # « /sites/<slug>/... », une adresse qui ne correspond a aucune route
+    # pour un site livre en fichiers. Le site rendrait alors 404 sur son
+    # propre domaine.
+    'apps.websites.site_statique.SiteStatiqueMiddleware',
     'apps.websites.domaine_vitrine_middleware.VitrineParDomaineMiddleware',
     'apps.high_availability.middleware.HAActiveNodeWriteProtectionMiddleware',
     'apps.core.middleware.NoCacheMiddleware',

@@ -1,0 +1,258 @@
+# -*- coding: utf-8 -*-
+"""apps/websites/site_statique.py — Servir un site livré en fichiers.
+
+CE QUI MANQUAIT
+
+L'ERP savait rendre un site de deux façons, et deux seulement : des pages
+construites en base (`WebsitePage` + `WebsiteSection`), ou une SPA React
+dont on sert l'`index.html` pour toutes les routes
+(`store_spa_middleware`). Un site livré tel quel — du HTML, du CSS, du
+JavaScript et des images, sans compilation ni framework — n'entrait dans
+aucune des deux.
+
+Servir son `index.html` pour tout, comme la SPA, ne marche pas : ses
+ressources sont référencées en chemins RELATIFS (`styles/main.css`,
+`scripts/app.js`, `assets/logo.png`). Demander la feuille de style
+recevrait alors la page d'accueil, et le navigateur l'appliquerait comme
+du CSS — c'est-à-dire pas du tout. Il faut servir l'ARBRE de fichiers.
+
+CE MODULE N'EST PAS SPÉCIFIQUE À UN SITE
+
+Le dossier est lu sur `Website.dossier_statique`, en base. Livrer un
+second site ne demandera pas de toucher à ce fichier : déposer son
+dossier et remplir le champ depuis l'écran du site suffit.
+
+LA TRAVERSÉE DE CHEMIN EST LE SEUL VRAI DANGER ICI
+
+Un chemin d'URL devient un chemin de fichier. Sans garde,
+« /../../erp_btp/settings/base.py » servirait les secrets de
+l'installation. La vérification se fait sur le chemin RÉSOLU, et non sur
+la chaîne demandée : un test qui se contenterait de refuser « .. »
+laisserait passer son équivalent encodé, les séparateurs Windows et les
+liens symboliques.
+
+CE QU'ON NE SERT PAS, ET POURQUOI
+
+Les extensions sont une liste BLANCHE. Un dossier de site finit toujours
+par contenir autre chose que le site — des notes, un export, une
+sauvegarde d'éditeur — et une liste noire oublie toujours un cas. Ici ce
+qui n'est pas reconnu n'est pas servi, point.
+"""
+
+import os
+
+from django.conf import settings
+from django.http import FileResponse, Http404
+from django.utils.deprecation import MiddlewareMixin
+
+from .domaine_vitrine_middleware import CHEMINS_RESERVES
+
+#: Le dossier du dépôt où les sites livrés en fichiers sont déposés.
+RACINE_DES_SITES = 'sites_statiques'
+
+#: Le fichier servi quand l'URL ne désigne pas un fichier précis.
+PAGE_D_ACCUEIL = 'index.html'
+
+EXTENSIONS_SERVIES = {
+    # Les documents
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8',
+    '.xml': 'application/xml; charset=utf-8',
+    '.ics': 'text/calendar; charset=utf-8',
+    # Les images
+    '.webp': 'image/webp',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon',
+    '.avif': 'image/avif',
+    # Les polices
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.otf': 'font/otf',
+    # Les médias
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mp3': 'audio/mpeg',
+    '.pdf': 'application/pdf',
+}
+"""Les types servis, et leur type MIME.
+
+ÉCRIT ICI PLUTÔT QUE DEVINÉ. `mimetypes.guess_type` dépend de la base de
+types du système — sous Windows, elle est lue dans le registre, et renvoie
+régulièrement « text/plain » pour un fichier .js. Un script servi en
+text/plain n'est pas exécuté par le navigateur : le site s'afficherait
+sans aucun comportement, et rien dans la page ne dirait pourquoi.
+"""
+
+EN_TETES_DE_SECURITE = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+}
+"""Les en-têtes que le site déclare dans son fichier « _headers ».
+
+CE FICHIER EST POUR CLOUDFLARE, PAS POUR NOUS. Un site préparé pour
+Workers Static Assets décrit ses en-têtes dans « _headers » à sa racine ;
+servi par Orion, personne ne lit ce fichier et les en-têtes disparaissent
+sans que rien ne le signale — la protection annoncée dans le dépôt du site
+n'existerait plus en production.
+
+Un test vérifie que ce tableau et le « _headers » du site concordent : les
+recopier sans garde les ferait diverger au premier réglage changé d'un
+côté seulement.
+"""
+
+
+def dossier_du_site(site):
+    """Le dossier de fichiers de ce site, ou None.
+
+    None et non une chaîne vide : l'absence de dossier doit laisser le site
+    au rendu Django habituel, et non chercher un dossier à la racine du
+    dépôt — ce qui servirait le dépôt lui-même.
+    """
+    nom = (getattr(site, 'dossier_statique', '') or '').strip()
+    if not nom:
+        return None
+    # Le champ est un SlugField, donc sans séparateur ni point. On revérifie
+    # malgré tout : la validation du formulaire protège la saisie, pas une
+    # ligne écrite par une migration, un import ou l'admin Django.
+    if '/' in nom or '\\' in nom or nom.startswith('.'):
+        return None
+    chemin = os.path.join(str(settings.BASE_DIR), RACINE_DES_SITES, nom)
+    return chemin if os.path.isdir(chemin) else None
+
+
+def fichier_demande(dossier, chemin_url):
+    """Le fichier à servir pour ce chemin d'URL, ou None.
+
+    UNE SEULE GARDE, ET ELLE PORTE SUR LE CHEMIN RÉSOLU.
+    `os.path.realpath` défait « .. », les doubles séparateurs et les liens
+    symboliques ; on compare ensuite au dossier lui aussi résolu. Refuser
+    la chaîne « .. » à l'entrée laisserait passer « %2e%2e » (Django
+    décode avant nous), « ..\\ » sous Windows et un lien symbolique qui
+    sort du dossier sans contenir le moindre point.
+
+    UNE SECONDE GARDE A ÉTÉ RETIRÉE. La première version normalisait aussi
+    le chemin d'URL avant de le joindre. La campagne de mutation a montré
+    que sa présence ne changeait RIEN : aucun test ne la distinguait de
+    son absence, parce que `realpath` fait déjà ce travail. Deux gardes
+    pour le même danger, dont une que personne ne peut éprouver, valent
+    moins qu'une seule dont chaque test dit ce qu'elle fait.
+
+    LE DOSSIER EST RÉSOLU LUI AUSSI, et ce n'est pas une symétrie
+    d'écriture : comparer un chemin résolu à une racine qui ne l'est pas
+    refuserait TOUT dès que l'installation vit derrière un lien
+    symbolique. Le site ne serait alors plus servi du tout, et rien dans
+    la page ne dirait pourquoi.
+
+    Le préfixe est comparé avec le séparateur final : sans lui,
+    « sites_statiques/siecle-shop-prive » passerait le test de
+    « sites_statiques/siecle-shop ».
+    """
+    relatif = chemin_url.lstrip('/')
+    racine = os.path.realpath(dossier)
+    candidat = os.path.realpath(os.path.join(racine, *relatif.split('/')))
+
+    if candidat != racine and not candidat.startswith(racine + os.sep):
+        return None
+
+    if os.path.isdir(candidat):
+        candidat = os.path.join(candidat, PAGE_D_ACCUEIL)
+
+    if not os.path.isfile(candidat):
+        return None
+
+    # Un fichier caché n'est jamais une ressource du site : c'est une
+    # configuration, un reste d'outil ou un fichier de l'hébergeur. Le
+    # « _headers » que Cloudflare lit tombe dans la même catégorie et n'a
+    # pas à être public, ce qui est traité juste en dessous.
+    if os.path.basename(candidat).startswith('.'):
+        return None
+
+    extension = os.path.splitext(candidat)[1].lower()
+    if extension not in EXTENSIONS_SERVIES:
+        return None
+
+    return candidat
+
+
+def type_du_fichier(chemin):
+    """Le type MIME, lu dans le tableau et jamais deviné."""
+    extension = os.path.splitext(chemin)[1].lower()
+    return EXTENSIONS_SERVIES.get(extension) or 'application/octet-stream'
+
+
+def reponse_du_fichier(chemin):
+    """La réponse HTTP d'un fichier du site, en-têtes de sécurité compris."""
+    reponse = FileResponse(open(chemin, 'rb'),
+                           content_type=type_du_fichier(chemin))
+    for nom, valeur in EN_TETES_DE_SECURITE.items():
+        reponse[nom] = valeur
+    return reponse
+
+
+class SiteStatiqueMiddleware(MiddlewareMixin):
+    """Sert l'arbre de fichiers du site attaché à ce nom d'hôte.
+
+    PLACÉ APRÈS `WebsiteResolverMiddleware`, qui pose `request.website`, et
+    AVANT `VitrineParDomaineMiddleware`, qui réécrirait le chemin vers
+    « /sites/<slug>/… » — une adresse qui, pour un site livré en fichiers,
+    ne correspond à aucune route.
+
+    On hérite ainsi gratuitement de ce que le résolveur décide déjà : un
+    site en maintenance rend sa page de maintenance, un site non publié ne
+    pose pas `request.website` et le visiteur retombe sur l'ERP. Refaire
+    cette décision ici aurait fini par la contredire.
+    """
+
+    def process_request(self, request):
+        chemin = request.path_info
+
+        # L'ERP doit rester joignable depuis le domaine du site : sans ce
+        # garde, une erreur de réglage se répare depuis un écran devenu
+        # lui-même inaccessible. Même raison que dans
+        # `VitrineParDomaineMiddleware`, et la même liste.
+        if any(chemin.startswith(prefixe) for prefixe in CHEMINS_RESERVES):
+            return None
+
+        # L'HÔTE INTERNE EST DÉJÀ TRAITÉ, et le revérifier ici ne changeait
+        # rien : `WebsiteResolverMiddleware` ne pose « request.website »
+        # que pour un hôte externe, donc une requête venue de l'adresse
+        # interne n'atteint jamais la suite. La campagne de mutation l'a
+        # montré — retirer ce second contrôle ne faisait échouer aucun
+        # test, et une garde que rien n'éprouve est une garde dont
+        # personne ne sait si elle marche.
+        site = getattr(request, 'website', None)
+        if site is None:
+            return None
+
+        dossier = dossier_du_site(site)
+        if dossier is None:
+            return None
+
+        fichier = fichier_demande(dossier, chemin)
+        if fichier is None:
+            # LA PAGE D'ACCUEIL EN REPLI, et seulement pour un chemin qui
+            # ne vise aucun fichier. Le site route ses pages par fragment
+            # (« #collections ») : le serveur ne voit donc que « / ». Une
+            # adresse profonde tapée à la main doit quand même ouvrir le
+            # site plutôt qu'une erreur de l'ERP.
+            #
+            # Mais PAS pour une ressource manquante : renvoyer la page
+            # d'accueil en 200 à la place d'une image absente masquerait le
+            # défaut, et un script manquant arriverait en HTML.
+            if os.path.splitext(chemin)[1]:
+                raise Http404('Ressource absente du site.')
+            fichier = fichier_demande(dossier, '/')
+            if fichier is None:
+                return None
+
+        return reponse_du_fichier(fichier)

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#080808"><meta name="description" content="SIÈCLE — Streetwear avant-gardiste et élégance contemporaine. Découvre les collections, les ensembles et les campagnes de la maison."><title>SIÈCLE — Time leaves a mark.</title>
+<link rel="stylesheet" href="styles/main.css?v=drop-room-4-chapters-v19"><link rel="stylesheet" href="styles/design-studio.css?v=studio-calendar-v2"><link rel="stylesheet" href="styles/creator-space.css?v=creator-space-v1"><link rel="stylesheet" href="styles/creators-pages.css?v=creator-awards-calendar-v4"><link rel="stylesheet" href="styles/admin-console.css?v=admin-console-v2"><link rel="stylesheet" href="styles/events.css?v=grand-show-support-v22"></head><body>
+<canvas id="particles" aria-hidden="true"></canvas><div class="intro done" id="intro" aria-label="SIÈCLE Paris — introduction"><canvas class="intro-canvas" id="introWave" aria-label="Monogramme chromé"></canvas><div class="loading-track"><div class="loading-fill" id="loadingFill"></div></div><div class="intro-note">SIÈCLE PARIS · MMXXVI</div><button class="intro-skip" id="skipIntro">Entrer dans la maison ↗</button></div><script src="scripts/intro-fallback.js"></script>
+<div class="site"><div class="announcement">SIÈCLE · COLLECTION MMXXVI · TIME LEAVES A MARK. · <a href="#drop-room">DÉCOUVRIR LE DROP ROOM ↗</a></div><header class="header"><nav class="nav" aria-label="Navigation principale"><a href="#home" data-page="home">Accueil</a><a href="#collections" data-page="collections">Collections</a><a href="#ensembles" data-page="ensembles">Ensembles</a><a href="#events" data-page="events">Événements</a><a href="#journal" data-page="journal">Journal</a><a href="#drop-room" data-page="drop-room">Drop Room</a></nav><a href="#home" class="brand" aria-label="SIÈCLE Paris — accueil"><img src="assets/logo.png" alt="Monogramme SCL argenté"></a><nav class="actions" aria-label="Recherche, compte, langue et panier"><a href="#collections">Recherche</a><a href="#siecle-id" data-page="siecle-id">SIÈCLE ID</a><a href="#creator-space" data-page="creator-space">Creator Space</a><label class="sr-only" for="languageSelect">Langue du site</label><select id="languageSelect" class="language-select" aria-label="Langue du site"><option value="fr">FR</option><option value="en">EN</option><option value="es">ES</option><option value="de">DE</option><option value="it">IT</option><option value="pt">PT</option><option value="ar">ع</option></select><a href="#cart" data-page="cart">Panier <span id="cartCount" class="cart-count">0</span></a></nav></header>
+<nav id="eventSubnav" class="event-subnav" aria-label="Navigation des événements" hidden>
+  <div class="event-subnav-inner">
+    <span class="event-subnav-label">ÉVÉNEMENTS · 2027</span>
+    <a href="#events" data-event-page="events">Présentation</a>
+    <a href="#event-calendar" data-event-page="event-calendar">Calendrier 2027</a>
+    <a href="#grand-show" data-event-page="grand-show">Grand Show</a>
+  </div>
+</nav>
+<main><section id="home" class="page home-page" aria-label="Accueil SIÈCLE">
+<section class="campaign-carousel" id="campaignCarousel" aria-label="Campagnes SIÈCLE">
+  <div class="campaign-side-mark" aria-hidden="true"><span>SIÈCLE</span></div>
+  <div class="campaign-slides">
+    <article class="campaign-slide is-active" data-campaign-slide="0" aria-hidden="false">
+      <div class="campaign-copy">
+        <span class="campaign-kicker">SIÈCLE · STREETWEAR</span>
+        <h1 class="campaign-title">TIME LEAVES<br><em>A MARK.</em></h1>
+        <p class="campaign-deck">Le volume comme langage. Une silhouette affirmée, pensée pour laisser sa propre empreinte.</p>
+        <a class="campaign-cta" href="#collections" data-filter-link="Streetwear">DÉCOUVRIR LE STREETWEAR <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="campaign-media">
+        <img src="assets/lookbook.png" alt="Silhouette SIÈCLE en hoodie zippé noir court et pantalon ample, vue complète en studio sombre" fetchpriority="high" decoding="async">
+      </div>
+      <span class="campaign-caption">01 — THE STREETWEAR ATTITUDE</span>
+    </article>
+    <article class="campaign-slide" data-campaign-slide="1" aria-hidden="true" inert>
+      <div class="campaign-copy">
+        <span class="campaign-kicker">SIÈCLE · ÉLÉGANCE</span>
+        <h1 class="campaign-title">THE ART OF<br><em>RESTRAINT.</em></h1>
+        <p class="campaign-deck">Une ligne contemporaine, des détails précis et une autre lecture de l'élégance.</p>
+        <a class="campaign-cta" href="#collections">EXPLORER LES PIÈCES <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="campaign-media">
+        <img src="assets/images/ensemble-signature-face.webp" alt="Silhouette SIÈCLE en chemise à rayures grise et pantalon ample, vue complète en studio sombre" loading="lazy" decoding="async">
+      </div>
+      <span class="campaign-caption">02 — THE MODERN ELEGANCE</span>
+    </article>
+    <article class="campaign-slide" data-campaign-slide="2" aria-hidden="true" inert>
+      <div class="campaign-copy">
+        <span class="campaign-kicker">SIÈCLE · ENSEMBLES</span>
+        <h1 class="campaign-title">ONE VISION.<br><em>ONE SILHOUETTE.</em></h1>
+        <p class="campaign-deck">Des pièces pensées pour vivre ensemble ou séparément. Compose ta propre allure.</p>
+        <a class="campaign-cta" href="#ensembles">EXPLORER LES ENSEMBLES <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="campaign-media campaign-media-cutout">
+        <img src="assets/images/ensemble-signature-face.webp" alt="Deux silhouettes portent l'ensemble noir SIÈCLE, hoodie et pantalon coordonnés" loading="lazy" decoding="async">
+      </div>
+      <span class="campaign-caption">03 — THE SIGNATURE SET</span>
+    </article>
+  </div>
+  <div class="campaign-footer">
+    <div class="campaign-pagination" role="group" aria-label="Choisir une campagne">
+      <button type="button" class="is-active" data-campaign-go="0" aria-label="Afficher la campagne 1" aria-current="true"><span></span></button>
+      <button type="button" data-campaign-go="1" aria-label="Afficher la campagne 2" aria-current="false"><span></span></button>
+      <button type="button" data-campaign-go="2" aria-label="Afficher la campagne 3" aria-current="false"><span></span></button>
+    </div>
+    <div class="campaign-footer-actions">
+      <span class="campaign-counter" role="status" aria-live="polite"><b id="campaignCurrent">01</b><i>/</i>03</span>
+      <button type="button" class="campaign-arrow" data-campaign-prev aria-label="Campagne précédente">←</button>
+      <button type="button" class="campaign-arrow" data-campaign-next aria-label="Campagne suivante">→</button>
+    </div>
+  </div>
+</section>
+<section class="section philosophy">
+  <div><span class="eyebrow">La maison · notre vision</span><h2 class="serif">Le vêtement<br>comme langage.<br><em>La silhouette comme signature.</em></h2></div>
+  <p class="philosophy-copy">SIÈCLE associe le streetwear avant-gardiste à l'élégance italienne pour proposer une autre vision de la mode contemporaine. Des silhouettes affirmées, une identité distinctive et une expérience pensée dans chaque détail.<br><br><strong>Time leaves a mark.</strong></p>
+</section>
+<section class="section home-universes">
+  <div class="section-head"><div><span class="eyebrow">Trois expressions de la maison</span><h2>Entre dans l'univers SIÈCLE.</h2></div><a class="button text" href="#collections">Explorer le vestiaire ↗</a></div>
+  <div class="universe-grid">
+    <article class="universe-card" data-mark="01"><img class="universe-image" src="assets/lookbook.png" alt="Silhouette streetwear noire SIÈCLE" loading="lazy"><div class="card-content"><span class="universe-number">01 / THE VOLUME</span><h3>Streetwear</h3><p>Le quotidien, réécrit en volume.</p><a href="#collections" data-filter-link="Streetwear">Voir les pièces ↗</a></div></article>
+    <article class="universe-card" data-mark="02"><img class="universe-image" src="assets/images/ensemble-signature-face.webp" alt="Chemise SIÈCLE à rayures portée avec un pantalon ample" loading="lazy"><div class="card-content"><span class="universe-number">02 / THE LINE</span><h3>Élégance</h3><p>La ligne nette, sans rigidité.</p><a href="#collections">Explorer les pièces ↗</a></div></article>
+    <article class="universe-card" data-mark="03"><img class="universe-image" src="assets/images/ensemble-signature-face.webp" alt="Ensemble noir SIÈCLE porté par deux modèles" loading="lazy"><div class="card-content"><span class="universe-number">03 / THE SET</span><h3>Ensembles</h3><p>Des pièces pensées pour s'accorder.</p><a href="#ensembles">Composer un look ↗</a></div></article>
+  </div>
+</section>
+<section class="section home-selection"><div class="section-head"><div><span class="eyebrow">Une sélection de la maison · MMXXVI</span><h2>La sélection.</h2></div><a class="button text" href="#collections">Voir les 42 pièces ↗</a></div><div id="homeProducts" class="product-grid"></div></section>
+<section class="look-teaser"><img src="assets/lookbook.png" alt="Look SIÈCLE : chemise bleue à rayures, denim noir ample et bandana" loading="lazy"><div class="look-copy"><span class="eyebrow">LOOK 001 · LE GESTE BLEU</span><h2>BLUE IN<br>MOTION.</h2><p>Chemise à rayures, denim noir ample, bandana paisley. Trois gestes simples. Une silhouette qui trouve son propre rythme.</p><a class="button" href="#ensembles">Voir les ensembles <span>↗</span></a></div></section>
+<section class="section home-spaces"><div class="section-head"><div><span class="eyebrow">À explorer au-delà du vestiaire</span><h2>Les espaces SIÈCLE.</h2></div><p class="section-intro">Découvre les histoires, les silhouettes et les prochains rendez-vous de la maison.</p></div><div class="spaces-grid"><article class="space-card"><div class="card-content"><h3>Journal</h3><p>La vie de la maison, en histoires.</p><a href="#journal">Lire les récits ↗</a></div></article><article class="space-card"><div class="card-content"><h3>Drop Room</h3><p>Les prochaines sorties SIÈCLE.</p><a href="#drop-room">Entrer dans le Drop Room ↗</a></div></article><article class="space-card"><div class="card-content"><h3>Your Style</h3><p>Une orientation, à ton image.</p><a href="#your-style">Trouver ton vestiaire ↗</a></div></article><article class="space-card"><div class="card-content"><h3>Community Design</h3><p>Imagine une création qui pourrait devenir le prochain drop SIÈCLE.</p><a href="#community-design">Proposer ton idée ↗</a></div></article><article class="space-card"><div class="card-content"><h3>The Creators</h3><p>Découvre les créateurs dont les pièces ont été retenues par SIÈCLE.</p><a href="#the-creators">Rencontrer les créateurs ↗</a></div></article><article class="space-card"><div class="card-content"><h3>Creator Awards</h3><p>Une distinction annuelle pour célébrer une vision créative.</p><a href="#creator-awards">Découvrir le trophée ↗</a></div></article></div></section>
+<section class="section newsletter"><div><span class="eyebrow">Correspondance de la maison</span><h2>Une lettre, de temps à autre.</h2><p class="section-intro">Les nouveaux chapitres de SIÈCLE, directement dans ta boîte aux lettres.</p></div><form class="newsletter-form" id="newsletterForm"><input type="email" name="email" placeholder="Ton adresse e-mail" aria-label="Ton adresse e-mail" required><button>Rejoindre ↗</button></form></section>
+</section>
+<section id="collections" class="page" aria-label="Collections"><header class="page-head"><div><span class="eyebrow">Collection MMXXVI · Pièces choisies</span><h1 class="chrome-text">Le vestiaire.</h1></div><span class="eyebrow" id="productCount">42 pièces</span></header><div class="catalog-tools"><input class="search" type="search" id="productSearch" placeholder="Recherche dans le vestiaire…" aria-label="Recherche produit"><div id="filters"></div></div><div class="catalog-area"><div class="product-grid" id="catalogGrid"></div><p class="catalog-message">Les prix sont indicatifs. La disponibilité est précisée sur chaque fiche produit.</p></div></section>
+<section id="ensembles" class="page ensembles-hub" aria-label="Les ensembles SIÈCLE">
+  <header class="ensembles-heading">
+    <div>
+      <span class="eyebrow">COLLECTION SIGNATURE · SILHOUETTES COMPLÈTES</span>
+      <h1 class="chrome-text">Les ensembles.</h1>
+      <p>Deux silhouettes, deux univers. Choisissez celle qui vous ressemble.</p>
+    </div>
+    <span class="ensembles-index">02 SILHOUETTES · MMXXVI</span>
+  </header>
+  <div class="ensembles-grid">
+    <a class="ensemble-choice" href="#ensemble-azur" aria-label="Découvrir Ensemble SIÈCLE Signature">
+      <div class="ensemble-choice-media ensemble-choice-signature">
+        <img src="assets/images/ensemble-signature-face.webp" alt="Ensemble SIÈCLE noir, hoodie et pantalon coordonné portés par deux modèles" loading="lazy" decoding="async">
+        <span class="ensemble-choice-number">ENSEMBLE Nº 01</span>
+        <span class="ensemble-choice-arrow" aria-hidden="true">↗</span>
+      </div>
+      <div class="ensemble-choice-meta">
+        <div>
+          <span class="eyebrow">COLLECTION SIGNATURE</span>
+          <h2>Ensemble SIÈCLE.</h2>
+          <p>Deux pièces noires. Une silhouette pensée comme une signature.</p>
+          <small class="ensemble-stock-mini"><span class="stock-indicator" aria-hidden="true"></span>100 unités disponibles</small>
+        </div>
+        <span class="ensemble-choice-link">Découvrir l'ensemble <b aria-hidden="true">↗</b></span>
+      </div>
+    </a>
+    <a class="ensemble-choice" href="#lookbook" aria-label="Découvrir Blue in Motion, Look 001">
+      <div class="ensemble-choice-media ensemble-choice-blue">
+        <img src="assets/lookbook.png" alt="Look Blue in Motion : chemise bleue rayée, denim noir ample et bandana paisley" loading="lazy" decoding="async">
+        <span class="ensemble-choice-number">LOOK Nº 001</span>
+        <span class="ensemble-choice-arrow" aria-hidden="true">↗</span>
+      </div>
+      <div class="ensemble-choice-meta">
+        <div>
+          <span class="eyebrow">COMPLETE THE LOOK · MMXXVI</span>
+          <h2>Blue in Motion.</h2>
+          <p>Chemise rayée, denim ample et bandana paisley. Trois pièces, une allure.</p>
+          <small class="ensemble-stock-mini"><span class="stock-indicator" aria-hidden="true"></span>100 unités disponibles</small>
+        </div>
+        <span class="ensemble-choice-link">Découvrir le look <b aria-hidden="true">↗</b></span>
+      </div>
+    </a>
+  </div>
+</section>
+<section id="ensemble-azur" class="page ensemble-page" aria-label="Ensemble SIÈCLE — Signature">
+<div class="signature-product">
+  <div class="signature-backdrop" aria-hidden="true"></div><div class="signature-vignette" aria-hidden="true"></div>
+  <div class="signature-copy signature-left">
+    <span class="signature-kicker">COLLECTION SIGNATURE</span>
+    <h1>Ensemble<br><em>SIÈCLE.</em></h1>
+    <div class="signature-price">140 € <span>· Ensemble complet</span></div>
+    <p class="signature-rating-note">Avis clients à venir · Aucun avis vérifié publié.</p>
+    <div class="signature-rule"></div>
+    <p>Deux pièces noires, une silhouette pensée comme une signature. Le hoodie brodé et le pantalon coordonné composent un uniforme libre, précis, à porter ensemble ou séparément.</p>
+    <p>Une coupe ample et structurée, ponctuée des inscriptions SIÈCLE — face discrète, dos manifeste. Conçu pour accompagner le mouvement, du quotidien aux nuits qui s’étirent.</p>
+    <button class="signature-outline video-open" type="button">Voir la vidéo <span>↗</span></button>
+  </div>
+  <div class="signature-stage">
+    <button class="signature-arrow prev" type="button" aria-label="Voir la vue précédente">‹</button>
+    <img id="setModel" class="signature-model" src="assets/images/ensemble-signature-face.webp" alt="Deux modèles en ensemble SIÈCLE noir, vue de face">
+    <button class="signature-arrow next" type="button" aria-label="Voir la vue suivante">›</button>
+    <div class="signature-counter"><span id="setViewLabel">01 / 02 · FACE</span></div>
+    <div class="signature-thumbs" role="group" aria-label="Choisir une vue">
+      <button class="signature-thumb selected" data-view="face" type="button" aria-label="Vue de face"><img src="assets/images/ensemble-signature-face.webp" alt=""></button>
+      <button class="signature-thumb" data-view="dos" type="button" aria-label="Vue de dos"><img src="assets/images/ensemble-signature-dos.webp" alt=""></button>
+    </div>
+  </div>
+  <aside class="signature-buy">
+    <span class="signature-overline">L’ENSEMBLE Nº 01</span><h2>La silhouette,<br><em>sans détour.</em></h2>
+    <span class="size-label">Choisir une taille</span>
+    <div class="sizes signature-sizes" id="setSizes"></div>
+    <a class="signature-size-guide" href="#signature-details" data-signature-tab="dimensions">Guide des tailles <span>↗</span></a>
+    <p class="product-stock-note"><span class="stock-indicator" aria-hidden="true"></span><strong>100 unités disponibles</strong><small>Stock de démonstration · tailles cumulées, non synchronisé entre visiteurs</small></p>
+    <button class="signature-add" id="addSet" type="button">Ajouter au panier <span>— 140 €</span></button>
+    <button class="signature-now" id="buyNow" type="button">Acheter maintenant</button>
+    <div class="signature-services">
+      <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7zM7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm11 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/></svg><span>Livraison <b>2–4 jours</b></span></div>
+      <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v14H4zM8 7V5a4 4 0 0 1 8 0v2M9 12l2 2 4-4"/></svg><span>Retours <b>14 jours</b></span></div>
+      <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v10H4zM3 6h18v4H3zM12 6v14M12 6H8a2 2 0 1 1 2-2c0 1.1 2 2 2 2Zm0 0h4a2 2 0 1 0-2-2c0 1.1-2 2-2 2Z"/></svg><span>Paiement <b>sécurisé</b></span></div>
+    </div>
+  </aside>
+  <div class="signature-scroll-cue"><span>01 — 02</span><span>DÉCOUVRIR LES DÉTAILS ↓</span><span>PARIS · MMXXVI</span></div>
+</div>
+<section class="signature-details" id="signature-details">
+  <div class="signature-details-head"><span class="signature-kicker">LA PIÈCE, DE PLUS PRÈS</span><h2>Découvrir les détails</h2><p>Une silhouette. Chaque détail a sa place.</p></div>
+  <div class="signature-tabs" role="tablist" aria-label="Détails du produit">
+    <button class="signature-tab active" role="tab" aria-selected="true" data-signature-tab="description">Description</button>
+    <button class="signature-tab" role="tab" aria-selected="false" data-signature-tab="materials">Matières &amp; Fabrication</button>
+    <button class="signature-tab" role="tab" aria-selected="false" data-signature-tab="dimensions">Dimensions &amp; Coupe</button>
+    <button class="signature-tab" role="tab" aria-selected="false" data-signature-tab="care">Entretien</button>
+    <button class="signature-tab" role="tab" aria-selected="false" data-signature-tab="delivery">Livraison &amp; Retours</button>
+    <button class="signature-tab" role="tab" aria-selected="false" data-signature-tab="reviews">Avis clients</button>
+  </div>
+  <div class="signature-tab-panel" id="signaturePanel" role="tabpanel"></div>
+  <div class="signature-description">
+    <div><span class="signature-kicker">L’INTENTION</span><h3>Description<br><em>complète.</em></h3><p>Le vestiaire essentiel, réinterprété par SIÈCLE. Un duo en coton lourd qui trouve l’équilibre entre présence et aisance — des volumes nets, des détails brodés, une allure qui n’a pas besoin d’en faire trop.</p></div>
+    <div class="signature-benefits">
+      <article><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM8 7V5a4 4 0 0 1 8 0v2M8 12h8"/></svg><div><b>Matière premium</b><span>Coton lourd · 420 g/m²</span></div></article>
+      <article><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><div><b>Coupe structurée</b><span>Du volume, une ligne maîtrisée</span></div></article>
+      <article><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM8 7V5h8v2M8 11h8M8 15h5"/></svg><div><b>Finitions soignées</b><span>Broderies et détails précis</span></div></article>
+      <article><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19 19 4M7 4h12v12M4 8v12h12"/></svg><div><b>Identité SIÈCLE</b><span>Une signature, face et dos</span></div></article>
+    </div>
+  </div>
+</section>
+</section><section id="lookbook" class="page lookbook-page" aria-label="Lookbook"><div class="look-full"><div class="look-full-photo"><img src="assets/lookbook.png" alt="Silhouette en bleu et noir, SIÈCLE LOOK 001"></div><div class="look-full-copy"><span class="eyebrow">SIÈCLE LOOKBOOK · LOOK 001</span><h1 class="chrome-text">BLUE IN<br>MOTION.</h1><p class="section-intro">Une chemise à rayures bleues, un denim noir ample, un bandana paisley. Une silhouette en trois pièces. Choisissez les tailles, composez, faites vôtre.</p><div id="lookItems"></div><div class="bundle-actions"><span class="eyebrow" id="lookTotal">TOTAL DU LOOK · 140 €</span><button class="button" id="addLook">Ajouter le look ↗</button></div></div></div></section>
+<section id="product" class="page" aria-label="Fiche produit"><div id="productDetail"></div></section>
+<section id="cart" class="page cart-page" aria-label="Panier"><header class="page-head"><div><span class="eyebrow">Votre sélection</span><h1 class="chrome-text">Panier.</h1></div></header><div class="cart-layout"><div><div id="cartItems" class="cart-lines"></div><div id="checkoutPanel"></div></div><aside class="cart-summary"><div class="cart-total"><span>SOUS-TOTAL</span><strong id="cartTotal">0 €</strong></div><p class="detail-note">Livraison, taxes, zones desservies, délais et transporteurs : non configurés, informations à confirmer. Aucun achat réel ne peut être finalisé sur cette maquette.</p><button class="button dark" id="checkout">Continuer la commande ↗</button><p class="detail-note">Paiement de démonstration uniquement — aucun paiement réel.</p></aside></div></section>
+<section id="siecle-id" class="page account-page" aria-label="SIÈCLE ID"><header class="page-head"><div><span class="eyebrow">Espace personnel · Démonstration locale</span><h1 class="chrome-text">SIÈCLE ID.</h1></div></header><div id="accountContent"></div></section>
+<section id="dynamic" class="page dynamic" aria-label="Informations SIÈCLE"><div id="dynamicContent"></div></section></main>
+<footer class="footer"><div class="footer-top"><a href="#home" class="footer-brand"><img src="assets/logo.png" alt="SIÈCLE Paris"><p class="eyebrow">Le vêtement comme langage.</p></a><nav class="footer-nav" aria-label="Liens de pied de page"><a href="#livraison">Livraison</a><a href="#retours">Retours</a><a href="#faq">FAQ</a><a href="#contact">Contact</a><a href="#archive">Archive</a><a href="#your-style">Your Style</a><a href="#community">Community</a><a href="#community-design">Community Design</a><a href="#the-creators">The Creators</a><a href="#creator-awards">Creator Awards</a><a href="#journal">Le Journal</a><a href="#drop-room">Drop Room</a></nav><p class="footer-note">Maison SIÈCLE<br>Paris · France<br><br>Site de démonstration. Informations et tarifs à confirmer.</p></div><div class="footer-bottom"><span>© SIÈCLE PARIS · MMXXVI</span><span>FORME · MATIÈRE · MOUVEMENT</span><span><a href="#contact">Nous écrire ↗</a> · <a href="#siecle-admin">Console SIÈCLE (démo)</a></span></div></footer></div><dialog class="signature-video" id="signatureVideo"><h3>La pièce en mouvement.</h3><p>La vidéo de présentation sera bientôt disponible.</p><button type="button" class="video-close">Fermer</button></dialog><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="scripts/data/products.js"></script>
+<script src="scripts/data/translations.js"></script>
+<script src="scripts/design-studio.js?v=studio-calendar-v2"></script>
+<script src="scripts/creator-space.js"></script>
+<script src="scripts/data/creator-awards-config.js?v=creator-awards-calendar-v2"></script>
+<script src="scripts/creators-pages.js?v=creator-awards-calendar-v4"></script>
+<script src="scripts/admin-console.js?v=creator-awards-admin-v3"></script>
+<script src="scripts/data/google-maps-config.js?v=golden-map-google-v21"></script>
+<script src="scripts/events.js?v=grand-show-support-v22"></script>
+<script src="scripts/app.js?v=grand-show-support-v22"></script><script src="scripts/home-carousel.js"></script></body></html>
