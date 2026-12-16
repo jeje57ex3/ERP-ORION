@@ -17,6 +17,7 @@ from .forms import (
     StoreCategoryForm, StoreProductForm, StoreOrderStatusForm,
     WebsiteLanguagesForm,
 )
+from .site_statique import diagnostic_du_site
 
 
 # ─── PAGES PAR DÉFAUT ─────────────────────────────────────────────────────────
@@ -146,6 +147,12 @@ def website_detail(request, pk):
         # Voir `page_list` : un site livre en fichiers n'a pas de
         # WebsitePage, et un « 0 » sans explication se lit comme une panne.
         'livre_en_fichiers': bool((website.dossier_statique or '').strip()),
+        # LE DIAGNOSTIC PLUTOT QU'UN TERMINAL. Les cinq conditions dont
+        # depend un site livre en fichiers se lisaient jusqu'ici dans la
+        # base et sur le disque, en ligne de commande. Voir
+        # `site_statique.diagnostic_du_site`. La liste est VIDE pour un site
+        # qui n'est pas livre en fichiers : le gabarit n'affiche alors rien.
+        'diagnostic_fichiers': diagnostic_du_site(website),
         'pages_count': pages,
         'posts_count': posts,
         'new_messages': new_messages,
