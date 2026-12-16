@@ -27,6 +27,60 @@ def _headers(api_token: str) -> dict:
     }
 
 
+#: Codes d'erreur Cloudflare qui signalent un defaut de DROIT, et non une
+#: requete mal formee. Ils arrivent avec des statuts HTTP variables -- 400,
+#: 401 ou 403 selon l'endpoint -- d'ou l'inutilite de ne tester que le
+#: statut.
+CODES_DE_REFUS = {1001, 9109, 10000, 10001}
+
+#: Fragments de message qui disent la meme chose, pour les cas ou Cloudflare
+#: ne renvoie aucun code exploitable. En minuscules.
+MESSAGES_DE_REFUS = ('not authorized', 'unauthorized', 'authentication error',
+                     'forbidden', 'permission')
+
+
+def est_un_refus_de_droit(reponse, data: dict) -> bool:
+    """Vrai quand Cloudflare refuse FAUTE DE DROIT, et non pour autre chose.
+
+    POURQUOI TROIS SIGNAUX. Tester le seul statut HTTP laissait passer le
+    cas le plus frequent : sur /cfd_tunnel/..., Cloudflare repond « Not
+    authorized » avec un statut qui n'est pas 403. Le message d'aide ne
+    s'affichait alors pas, et l'exploitant lisait « Not authorized » sans
+    savoir QUELLE permission ajouter ni ou.
+
+    Le code precedent ecrivait « r.status_code in (403, 9109) » : 9109 est
+    un code d'erreur Cloudflare, jamais un statut HTTP. Les deux registres
+    etaient melanges, et la moitie de la condition ne pouvait pas se
+    realiser.
+    """
+    if getattr(reponse, 'status_code', None) in (401, 403):
+        return True
+    for erreur in (data.get('errors') or []):
+        if not isinstance(erreur, dict):
+            continue
+        if erreur.get('code') in CODES_DE_REFUS:
+            return True
+        message = str(erreur.get('message', '')).lower()
+        if any(fragment in message for fragment in MESSAGES_DE_REFUS):
+            return True
+    return False
+
+
+#: L'explication a donner quand le droit manque. Elle nomme le piege
+#: central : le jeton qui ecrit le DNS n'a PAS forcement le droit sur les
+#: tunnels. Ce sont deux permissions distinctes, sur deux objets distincts
+#: (une zone, un compte) -- un jeton taille pour le DNS fonctionne donc
+#: parfaitement pour la propagation et echoue ici.
+AIDE_PERMISSION_TUNNEL = (
+    "Le jeton d'API doit porter « Account > Cloudflare Tunnel > Edit ». "
+    "Attention : ce n'est PAS la même permission que celle du DNS "
+    "(« Zone > DNS > Edit »). Un jeton qui écrit vos enregistrements DNS "
+    "sans problème peut être refusé ici. Ajoutez la permission dans "
+    "Cloudflare ▸ My Profile ▸ API Tokens ▸ votre jeton ▸ Edit, puis "
+    "retestez la connexion du compte dans Orion."
+)
+
+
 def _diagnostic_forme_jeton(api_token: str) -> str:
     """Message d'erreur quand le jeton n'a visiblement pas la bonne forme.
 
@@ -307,9 +361,8 @@ def lire_configuration(account: "CloudflareAccount", tunnel_id: str) -> dict:
         if not data.get('success'):
             errors = data.get('errors', [])
             msg = errors[0].get('message', 'Erreur') if errors else 'Erreur'
-            if r.status_code in (403, 9109):
-                msg = (f'{msg} — le jeton d\'API doit porter la permission '
-                       '« Account > Cloudflare Tunnel > Edit ».')
+            if est_un_refus_de_droit(r, data):
+                msg = f'{msg} — {AIDE_PERMISSION_TUNNEL}'
             return {'success': False, 'config': {}, 'source': '', 'error': msg}
 
         # result peut etre None : tunnel existant jamais configure a distance.
@@ -527,10 +580,8 @@ def publier_ingress(account: "CloudflareAccount", tunnel_id: str,
             return resultat
         errors = data.get('errors', [])
         msg = errors[0].get('message', 'Erreur') if errors else 'Erreur'
-        if r.status_code == 403:
-            msg = (f'{msg} — le jeton d\'API doit porter la permission '
-                   '« Account > Cloudflare Tunnel > Edit ». En lecture seule, '
-                   'Cloudflare refuse cette écriture.')
+        if est_un_refus_de_droit(r, data):
+            msg = f'{msg} — {AIDE_PERMISSION_TUNNEL}'
         return {**vide, 'success': False,
                 'error': f'Cloudflare a refusé l\'écriture : {msg}'}
     except Exception as exc:
