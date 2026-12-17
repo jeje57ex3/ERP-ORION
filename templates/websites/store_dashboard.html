@@ -13,6 +13,24 @@
   </div>
   <div class="page-actions">
     <a href="{% url 'websites:store_product_import_erp' website.pk %}" class="btn btn-outline-primary orion-btn sm" onclick="return confirm('{% trans "Importer tous les produits ERP actifs ?" %}')"><i class="bi bi-download me-1"></i>{% trans "Importer produits ERP" %}</a>
+    {% if catalogue_livre_present %}
+    {# Message sans apostrophe : Django échappe l'apostrophe droite en #}
+    {# « &#x27; », que le navigateur redécode dans onclick, ce qui ferme #}
+    {# la chaîne JavaScript et annule la confirmation.                  #}
+    {% trans 'Reprendre le catalogue ecrit dans le dossier du site ? Les noms, prix, tailles et pastilles seront mis a jour dans la boutique.' as confirm_import_site %}
+    <form method="post" action="{% url 'websites:store_catalogue_import_livre' website.pk %}" style="display:inline">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-primary orion-btn sm" onclick="return confirm('{{ confirm_import_site }}')"><i class="bi bi-box-seam me-1"></i>{% trans "Reprendre le catalogue du site" %}</button>
+    </form>
+    {% endif %}
+    {# Les reglages de paiement, de livraison et de TVA de CETTE boutique. #}
+    {# Ce bouton les cree et les rattache au site s'ils n'existent pas :   #}
+    {# sans rattachement, la caisse retombe sur les cles du fichier du     #}
+    {# serveur, et l'ecran ne commande rien.                               #}
+    <form method="post" action="{% url 'websites:store_reglages_ouvrir' website.pk %}" style="display:inline">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-primary orion-btn sm"><i class="bi bi-credit-card me-1"></i>{% trans "Paiement et livraison" %}</button>
+    </form>
     <a href="{% url 'websites:store_product_create' website.pk %}" class="orion-btn primary orion-btn sm"><i class="bi bi-plus-circle me-1"></i>{% trans "Ajouter produit" %}</a>
   </div>
 </div>

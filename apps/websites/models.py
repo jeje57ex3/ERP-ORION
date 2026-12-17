@@ -695,6 +695,41 @@ class StoreProduct(models.Model):
         'Questions fréquentes', default=list, blank=True,
         help_text='Liste de paires question / réponse.')
 
+    # ─── LES IMAGES DU DOSSIER LIVRÉ ────────────────────────────────────
+    #
+    # Un site livré en fichiers porte ses propres images, en chemins
+    # RELATIFS à son dossier (« assets/products/hoodie-face.webp »). Ces
+    # deux champs retiennent ce chemin tel qu'il est écrit dans le site.
+    #
+    # POURQUOI NE PAS LES RECOPIER DANS « media/ » : ce serait dupliquer
+    # une cinquantaine de fichiers déjà présents sur le disque, et surtout
+    # changer les adresses que le site sert — ses images passeraient par
+    # l'ERP là où elles sortent aujourd'hui de son propre dossier. Le site
+    # doit rester identique au pixel près après l'import.
+    #
+    # ILS NE SONT QU'UN REPLI. Dès qu'une image est téléversée dans l'ERP
+    # (`StoreProductImage`), c'est elle qui est servie : l'écran produit
+    # reprend alors la main, et ces chemins ne servent plus. C'est
+    # l'inverse qui serait un piège — une image remplacée dans l'ERP et
+    # jamais affichée, sans que rien ne dise pourquoi.
+    image_livree = models.CharField(
+        'Image dans le dossier livré', max_length=300, blank=True,
+        help_text="Chemin relatif au dossier du site, par exemple "
+                  "« assets/products/hoodie-face.webp ».")
+    galerie_livree = models.JSONField(
+        'Galerie dans le dossier livré', default=list, blank=True,
+        help_text='Liste de chemins relatifs au dossier du site.')
+
+    # LA PASTILLE EST UNE DONNÉE, PAS UNE DÉDUCTION. Le site affiche
+    # « Disponible » sur la plupart des articles et « Set signature » sur
+    # un seul. La déduire du stock — « Disponible » au-dessus de zéro,
+    # « Rupture » en dessous — effacerait silencieusement la seconde, qui
+    # ne parle pas du tout de disponibilité.
+    badge = models.CharField(
+        'Pastille', max_length=60, blank=True,
+        help_text="Texte affiché sur la vignette, par exemple "
+                  "« Disponible » ou « Édition limitée ».")
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

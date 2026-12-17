@@ -34,19 +34,19 @@
         </tr>
         <tr>
           <td style="padding:6px 0;color:#6d5a50;font-size:14px;">Total</td>
-          <td style="padding:6px 0;text-align:right;font-weight:700;color:#c9a45c;font-size:16px;">{{ order.total_ttc }} €</td>
+          <td style="padding:6px 0;text-align:right;font-weight:700;color:#c9a45c;font-size:16px;">{{ order.grand_total }} €</td>
         </tr>
       </table>
     </div>
 
     <!-- Order lines -->
-    {% if order.lines.all %}
+    {% if order.items.all %}
     <div style="margin-bottom:32px;">
       <p style="margin:0 0 14px;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#c9a45c;">ARTICLES</p>
-      {% for line in order.lines.all %}
+      {% for line in order.items.all %}
       <div style="padding:12px 0;border-bottom:1px solid rgba(201,164,92,0.15);">
         <span style="color:#3a2a1f;font-size:14px;">{{ line.quantity }} × {{ line.product_name }}</span>
-        <span style="float:right;color:#c9a45c;font-weight:700;font-size:14px;">{{ line.total }} €</span>
+        <span style="float:right;color:#c9a45c;font-weight:700;font-size:14px;">{{ line.total_price }} €</span>
       </div>
       {% endfor %}
     </div>

@@ -40,6 +40,15 @@ urlpatterns = [
     path('siecle/cart/apply-reward/',         ApplyRewardPointsView.as_view(),    name='siecle_apply_reward'),
     path('siecle/create-checkout-session/',   CreateCheckoutSessionView.as_view(),name='siecle_checkout'),
     path('siecle/stripe/webhook/',            StripeWebhookView.as_view(),        name='siecle_stripe_webhook'),
+    # L'ADRESSE DE WEBHOOK PROPRE A UNE BOUTIQUE. Le secret de signature
+    # appartient a la boutique, et il faut le connaitre AVANT de pouvoir
+    # lire l'evenement : la boutique ne peut donc pas etre deduite du corps
+    # de la requete, elle doit etre nommee dans l'adresse. C'est celle-ci
+    # qu'on declare dans le tableau de bord Stripe ; la route sans slug
+    # ci-dessus ne sert plus que les installations dont les cles vivent
+    # encore dans le fichier du serveur.
+    path('siecle/stripe/webhook/<slug:slug>/', StripeWebhookView.as_view(),
+         name='siecle_stripe_webhook_site'),
 
     # ── SIECLE Auth ──────────────────────────────────────────────────────────
     path('siecle/auth/register/',             RegisterView.as_view(),             name='siecle_register'),

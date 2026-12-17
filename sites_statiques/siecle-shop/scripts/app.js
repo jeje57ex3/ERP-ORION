@@ -1,6 +1,14 @@
 (() => {
     'use strict';
     const products = window.SIEcleData.products;
+    // LA CAISSE EST-ELLE OUVERTE ? Une seule fonction le dit, et tous les
+    // textes commerciaux du site s'y referent. Les repartir en copies
+    // separees les aurait fait diverger : il suffit d'en oublier une pour
+    // qu'un client lise « aucun paiement reel » juste avant de payer
+    // vraiment, ce qui est le mensonge le plus cher d'une boutique.
+    const caisseOuverte = () => !!(window.SIEcleData
+        && window.SIEcleData.boutique
+        && window.SIEcleData.boutique.paiement);
     const $ = id => document.getElementById(id);
     const routes = ['home', 'collections', 'ensembles', 'ensemble-azur', 'lookbook', 'product', 'cart', 'siecle-id', 'journal', 'drop-room', 'archive', 'your-style', 'community', 'events', 'event-calendar', 'grand-show', 'event-golden-card', 'event-golden-map', 'event-tickets', 'event-live', 'event-support', 'community-design', 'design-studio', 'creator-space', 'the-creators', 'creator-awards', 'siecle-admin', 'livraison', 'retours', 'faq', 'contact'];
     const dynamicRoutes = ['journal', 'drop-room', 'archive', 'your-style', 'community', 'events', 'event-calendar', 'grand-show', 'event-golden-card', 'event-golden-map', 'event-tickets', 'event-live', 'event-support', 'community-design', 'design-studio', 'creator-space', 'the-creators', 'creator-awards', 'siecle-admin', 'livraison', 'retours', 'faq', 'contact'];
@@ -146,7 +154,7 @@
             materials: ['Matières & Fabrication', 'La composition exacte, le grammage, les finitions et le lieu de fabrication ne sont pas documentés dans les données actuellement disponibles. Ces informations seront précisées après confirmation auprès du fournisseur.'],
             dimensions: ['Dimensions & Coupe', `Tailles référencées : ${sizesText}. Les mesures précises du vêtement, la gradation et les indications de coupe détaillées restent à confirmer. Un guide de mesures certifié sera ajouté dès réception des informations fournisseur.`],
             care: ['Entretien', 'Les consignes exactes dépendent de la composition et des finitions du vêtement. En attendant une fiche d’entretien confirmée, référez-vous à l’étiquette présente sur le produit et évitez de suivre des indications non vérifiées.'],
-            delivery: ['Livraison & Retours', 'Les délais, frais, zones de livraison et modalités de retour restent à confirmer. Cette boutique est actuellement une démonstration : aucun paiement réel ni traitement de commande n’est connecté.'],
+            delivery: ['Livraison & Retours', (caisseOuverte() ? 'Vos commandes sont préparées puis expédiées depuis notre atelier. Les frais de livraison s’affichent au moment du paiement.' : 'Les délais, frais, zones de livraison et modalités de retour restent à confirmer. Cette boutique est actuellement une démonstration : aucun paiement réel ni traitement de commande n’est connecté.')],
             reviews: ['Avis clients', 'Aucun avis client vérifié n’est encore publié pour cette pièce. Les retours seront affichés ici lorsqu’ils pourront être rattachés à des commandes réelles.']
         };
         const item = tabData[key] || tabData.description;
@@ -226,7 +234,7 @@
                 <div><span class="service-mark">↺</span><span>Retours <b>conditions à confirmer</b></span></div>
                 <div><span class="service-mark">◇</span><span>Paiement <b>démo uniquement</b></span></div>
               </div>
-              ${p.suspended ? '<p class="product-editorial-notice">Cette référence ne peut pas être ajoutée au panier tant que son statut fournisseur reste suspendu.</p>' : '<p class="product-editorial-notice">Site de démonstration · les informations commerciales restent à confirmer.</p>'}
+              ${p.suspended ? '<p class="product-editorial-notice">Cette référence ne peut pas être ajoutée au panier tant que son statut fournisseur reste suspendu.</p>' : (caisseOuverte() ? '' : '<p class="product-editorial-notice">Site de démonstration · les informations commerciales restent à confirmer.</p>')}
             </aside>
             <div class="product-editorial-scroll"><span>01 — ${String(detailImages.length || 1).padStart(2, '0')}</span><a href="#product-details">DÉCOUVRIR LES DÉTAILS ↓</a><span>PARIS · MMXXVI</span></div>
           </div>
@@ -332,8 +340,75 @@
             return; safeSet('scl-demo-address', fields.map(x => x.value)); checkoutStep = 3; renderCheckout(); };
     }
     else {
-        stage.innerHTML = `<h2>Paiement de démonstration</h2><p>Aucun paiement ne sera demandé ou effectué. Confirmez pour enregistrer une commande fictive dans ce navigateur.</p><p class="eyebrow">TOTAL INDICATIF · ${euro(cart.reduce((a, x) => a + x.price * x.qty, 0))}</p><button class="button dark" id="confirmDemo">Confirmer la commande démo ↗</button>`;
-        stage.querySelector('#confirmDemo').onclick = () => { let orders = read('scl-orders', []); orders.push({ date: new Date().toLocaleDateString('fr-FR'), total: cart.reduce((a, x) => a + x.price * x.qty, 0), lines: cart.reduce((a, x) => a + x.qty, 0) }); safeSet('scl-orders', orders); cart = []; persist(); checkoutStep = 0; renderCart(); showToast('Commande démo enregistrée · Aucun paiement effectué'); };
+        // ─── LE PAIEMENT RÉEL, OU LA DÉMONSTRATION ───────────────────────────
+        //
+        // `window.SIEcleData.boutique` n'est posé que par le catalogue rendu
+        // par Orion ERP. Quand le site est servi depuis son propre dossier de
+        // fichiers, cet objet est ABSENT et le parcours de démonstration
+        // d'origine est conservé tel quel.
+        //
+        // C'est la seule dégradation acceptable : afficher un bouton
+        // « Payer » sans boutique derrière encaisserait dans le vide, et le
+        // client attendrait une commande que rien n'aurait enregistrée.
+        const boutique = (window.SIEcleData && window.SIEcleData.boutique) || null;
+        const totalPanier = cart.reduce((a, x) => a + x.price * x.qty, 0);
+        if (!boutique || !boutique.paiement) {
+            stage.innerHTML = `<h2>Paiement de démonstration</h2><p>Aucun paiement ne sera demandé ou effectué. Confirmez pour enregistrer une commande fictive dans ce navigateur.</p><p class="eyebrow">TOTAL INDICATIF · ${euro(totalPanier)}</p><button class="button dark" id="confirmDemo">Confirmer la commande démo ↗</button>`;
+            stage.querySelector('#confirmDemo').onclick = () => { let orders = read('scl-orders', []); orders.push({ date: new Date().toLocaleDateString('fr-FR'), total: totalPanier, lines: cart.reduce((a, x) => a + x.qty, 0) }); safeSet('scl-orders', orders); cart = []; persist(); checkoutStep = 0; renderCart(); showToast('Commande démo enregistrée · Aucun paiement effectué'); };
+            return;
+        }
+        stage.innerHTML = `<h2>Paiement sécurisé</h2><p>Vous allez être redirigé vers Stripe, notre prestataire de paiement, pour régler votre commande. Votre numéro de carte ne transite jamais par ce site.</p><p class="eyebrow">TOTAL · ${euro(totalPanier)}</p><p class="status" id="payNote" aria-live="polite"></p><button class="button dark" id="payNow">Payer ${euro(totalPanier)} ↗</button>`;
+        stage.querySelector('#payNow').onclick = async () => {
+            const bouton = stage.querySelector('#payNow');
+            const note = stage.querySelector('#payNote');
+            bouton.disabled = true;
+            note.textContent = 'Préparation du paiement…';
+            // LE SLUG EST RETROUVÉ DANS LE CATALOGUE, pas stocké dans le panier.
+            // Les paniers déjà posés dans les navigateurs ne portent que le nom
+            // et l'identifiant fournisseur : exiger un slug les aurait tous
+            // rendus impayables du jour au lendemain.
+            const adresse = read('scl-demo-address', []) || [];
+            const lignes = cart.map(x => {
+                const fiche = products.find(p => String(p.id) === String(x.stockId))
+                           || products.find(p => p.name === x.name);
+                return (fiche && fiche.slug) ? { slug: fiche.slug, quantity: x.qty, size: x.size } : null;
+            });
+            if (lignes.some(l => !l)) {
+                note.textContent = "Un article de votre panier n'est plus au catalogue. Retirez-le pour continuer.";
+                bouton.disabled = false;
+                return;
+            }
+            try {
+                const reponse = await fetch('/api/v1/siecle/create-checkout-session/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        site: boutique.slug,
+                        items: lignes,
+                        email: read('scl-demo-email', '') || '',
+                        name: [adresse[0], adresse[1]].filter(Boolean).join(' '),
+                        shipping_address: adresse.slice(2).filter(Boolean).join(', '),
+                        success_url: location.origin + '/?commande=payee',
+                        cancel_url: location.origin + '/?commande=annulee'
+                    })
+                });
+                const data = await reponse.json().catch(() => ({}));
+                if (!reponse.ok || !data.checkout_url) {
+                    note.textContent = data.error || 'Le paiement est momentanément indisponible.';
+                    bouton.disabled = false;
+                    return;
+                }
+                // LE PANIER N'EST PAS VIDÉ ICI. Le client peut encore renoncer sur
+                // la page de Stripe ; le vider maintenant lui ferait retrouver une
+                // boutique vide après un simple retour en arrière. Il est vidé au
+                // retour, et seulement si le paiement a abouti.
+                location.href = data.checkout_url;
+            }
+            catch (e) {
+                note.textContent = 'Connexion au paiement impossible. Réessayez dans un instant.';
+                bouton.disabled = false;
+            }
+        };
     } }
     // --- Profil local SIÈCLE ID (démonstration uniquement) ---
     function renderAccount() { const host = $('accountContent'); if (account) {
@@ -444,7 +519,7 @@
         update();
         window.sclDropRoomTimer = window.setInterval(update, 1000);
     }
-    function renderDynamic(path) { const host = $('dynamicContent'); if (window.SCLEvents?.handles(path)) { window.SCLEvents.render(host, path); return; } if (path === 'the-creators' || path === 'creator-awards') { window.SCLCreatorsPages?.render(host, path); return; } if (path === 'community-design' || path === 'design-studio') { window.SCLDesignStudio?.render(host, path); return; } if (path === 'creator-space') { window.SCLCreatorSpace?.render(host); return; } if (path === 'siecle-admin') { window.SCLAdminConsole?.render(host); return; } const templates = { journal: `${dynamicHead('La maison prend la parole', 'Le Journal.', 'The Weekly Edit, histoires de la maison, le journal et un regard vers les archives.')}<div class="tiles">${journalCards.map(([h, p]) => `<article class="tile"><h3>${h}</h3><p>${p}</p><a href="#archive">Explorer les récits ↗</a></article>`).join('')}</div>`, 'drop-room': dropRoomMarkup(), archive: `${dynamicHead('Chapitre après chapitre', 'Archive.', 'Les traces du vestiaire SIÈCLE — archive éditoriale de démonstration.')}<div class="tiles">${['Collection fondatrice · MMXXVI', 'LOOK 001 · Blue in Motion', 'Ensemble Azur · Trois pièces'].map((t, i) => `<article class="tile"><span class="eyebrow">0${i + 1} · ARCHIVE</span><h3>${t}</h3><p>Pièce de l’histoire de la maison, conservée dans les images et les silhouettes.</p><a href="${i === 1 ? '#lookbook' : '#collections'}">Revoir le chapitre ↗</a></article>`).join('')}</div>`, 'your-style': `${dynamicHead('Trouvez votre point de départ', 'Your Style.', 'Un mini-quiz éditorial pour explorer le vestiaire. Ce questionnaire n’utilise pas d’intelligence artificielle.')}<form id="styleQuiz" class="prose"><h2>Quel est votre univers ?</h2><div class="quiz-options">${['Streetwear', 'Tailoring', 'Ensembles', 'Accessoires'].map(x => `<label><input type="radio" name="universe" value="${x}" required>${x}</label>`).join('')}</div><h2>Quelle coupe vous attire ?</h2><div class="quiz-options">${['Ample', 'Structurée', 'Décontractée'].map(x => `<label><input type="radio" name="cut" value="${x}" required>${x}</label>`).join('')}</div><h2>Quelle palette ?</h2><div class="quiz-options">${['Neutres', 'Bleus', 'Contrastes'].map(x => `<label><input type="radio" name="color" value="${x}" required>${x}</label>`).join('')}</div><h2>Pour quelle occasion ?</h2><div class="quiz-options">${['Tous les jours', 'Sortie', 'Travail'].map(x => `<label><input type="radio" name="occasion" value="${x}" required>${x}</label>`).join('')}</div><p><button class="button">Voir mes pistes ↗</button></p><div id="quizResult" class="status" aria-live="polite">${quizResult}</div></form>`, community: `${dynamicHead('Les voix du vestiaire', 'Community.', 'Les avis vérifiés sont réservés aux personnes ayant effectué un achat. Aucun avis vérifié n’est affiché sur cette démo.')}<div class="prose"><section><h2>Des retours, en toute transparence.</h2><p>Nous n’affichons pas de faux témoignages. Les avis vérifiés liés à un achat ne sont pas encore disponibles sur ce site de démonstration.</p><p>Vous avez acheté une pièce ? Le dispositif de collecte des avis sera présenté ici lorsqu’il sera en place.</p></section></div>`, livraison: `${dynamicHead('Informations pratiques', 'Livraison & expédition.', 'Les modalités, zones et tarifs définitifs restent à confirmer par la maison.')}<div class="prose"><section><h2>Expédition</h2><p>Les délais de préparation, pays livrés et prestataires ne sont pas configurés. Les montants affichés sur le site sont indicatifs.</p></section><section><h2>Tarifs</h2><p>La mention de livraison offerte dès 180 € est indicative et à confirmer avant toute mise en production commerciale.</p></section></div>`, retours: `${dynamicHead('Informations pratiques', 'Retours.', 'Formulaire de démonstration — aucune demande n’est transmise.')}<form id="returnForm" class="form-grid"><label class="field">Nom<input required name="name"></label><label class="field">E-mail<input type="email" required name="email"></label><label class="field">Référence de commande<input required name="order"></label><label class="field">Motif<select name="reason"><option>Échange de taille</option><option>Retour</option><option>Autre</option></select></label><label class="field wide">Message<textarea required name="message"></textarea></label><div class="wide"><button class="button">Préparer la demande ↗</button><p class="status" id="returnStatus">Aucune politique de retour n’est encore confirmée.</p></div></form>`, faq: `${dynamicHead('Réponses utiles', 'FAQ.', 'Informations provisoires : conditions commerciales à confirmer avant toute commande réelle.')}<div class="prose">${[['Les prix sont-ils définitifs ?', 'Non. Ils sont indicatifs et doivent être confirmés par la maison.'], ['Puis-je payer en ligne ?', 'Non. Ce site ne traite aucun paiement réel. Le parcours de commande est une démonstration.'], ['Où est ma commande ?', 'Aucun stock, transporteur ni service de suivi n’est connecté.'], ['Comment taillent les pièces ?', 'Les tailles affichées sont indicatives. Les guides définitifs sont à confirmer.'], ['Comment vous contacter ?', 'Utilisez le formulaire de contact de démonstration. L’adresse e-mail n’est pas encore opérationnelle.']].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>`, contact: `${dynamicHead('Écrire à la maison', 'Contact.', 'Adresse de contact à confirmer. Le formulaire ci-dessous ne transmet aucune donnée.')}<form id="contactForm" class="form-grid"><label class="field">Nom<input required name="name"></label><label class="field">E-mail<input type="email" required name="email"></label><label class="field wide">Objet<input required name="subject"></label><label class="field wide">Message<textarea required name="message"></textarea></label><div class="wide"><button class="button">Préparer le message ↗</button><p class="status">E-mail de contact non configuré · Démo locale uniquement.</p><p class="status" id="contactStatus"></p></div></form>` }; host.innerHTML = templates[path] || ''; if (path === 'drop-room') initDropRoomCountdown(); if (path === 'your-style')
+    function renderDynamic(path) { const host = $('dynamicContent'); if (window.SCLEvents?.handles(path)) { window.SCLEvents.render(host, path); return; } if (path === 'the-creators' || path === 'creator-awards') { window.SCLCreatorsPages?.render(host, path); return; } if (path === 'community-design' || path === 'design-studio') { window.SCLDesignStudio?.render(host, path); return; } if (path === 'creator-space') { window.SCLCreatorSpace?.render(host); return; } if (path === 'siecle-admin') { window.SCLAdminConsole?.render(host); return; } const templates = { journal: `${dynamicHead('La maison prend la parole', 'Le Journal.', 'The Weekly Edit, histoires de la maison, le journal et un regard vers les archives.')}<div class="tiles">${journalCards.map(([h, p]) => `<article class="tile"><h3>${h}</h3><p>${p}</p><a href="#archive">Explorer les récits ↗</a></article>`).join('')}</div>`, 'drop-room': dropRoomMarkup(), archive: `${dynamicHead('Chapitre après chapitre', 'Archive.', 'Les traces du vestiaire SIÈCLE — archive éditoriale de démonstration.')}<div class="tiles">${['Collection fondatrice · MMXXVI', 'LOOK 001 · Blue in Motion', 'Ensemble Azur · Trois pièces'].map((t, i) => `<article class="tile"><span class="eyebrow">0${i + 1} · ARCHIVE</span><h3>${t}</h3><p>Pièce de l’histoire de la maison, conservée dans les images et les silhouettes.</p><a href="${i === 1 ? '#lookbook' : '#collections'}">Revoir le chapitre ↗</a></article>`).join('')}</div>`, 'your-style': `${dynamicHead('Trouvez votre point de départ', 'Your Style.', 'Un mini-quiz éditorial pour explorer le vestiaire. Ce questionnaire n’utilise pas d’intelligence artificielle.')}<form id="styleQuiz" class="prose"><h2>Quel est votre univers ?</h2><div class="quiz-options">${['Streetwear', 'Tailoring', 'Ensembles', 'Accessoires'].map(x => `<label><input type="radio" name="universe" value="${x}" required>${x}</label>`).join('')}</div><h2>Quelle coupe vous attire ?</h2><div class="quiz-options">${['Ample', 'Structurée', 'Décontractée'].map(x => `<label><input type="radio" name="cut" value="${x}" required>${x}</label>`).join('')}</div><h2>Quelle palette ?</h2><div class="quiz-options">${['Neutres', 'Bleus', 'Contrastes'].map(x => `<label><input type="radio" name="color" value="${x}" required>${x}</label>`).join('')}</div><h2>Pour quelle occasion ?</h2><div class="quiz-options">${['Tous les jours', 'Sortie', 'Travail'].map(x => `<label><input type="radio" name="occasion" value="${x}" required>${x}</label>`).join('')}</div><p><button class="button">Voir mes pistes ↗</button></p><div id="quizResult" class="status" aria-live="polite">${quizResult}</div></form>`, community: `${dynamicHead('Les voix du vestiaire', 'Community.', 'Les avis vérifiés sont réservés aux personnes ayant effectué un achat. Aucun avis vérifié n’est affiché sur cette démo.')}<div class="prose"><section><h2>Des retours, en toute transparence.</h2><p>Nous n’affichons pas de faux témoignages. Les avis vérifiés liés à un achat ne sont pas encore disponibles sur ce site de démonstration.</p><p>Vous avez acheté une pièce ? Le dispositif de collecte des avis sera présenté ici lorsqu’il sera en place.</p></section></div>`, livraison: `${dynamicHead('Informations pratiques', 'Livraison & expédition.', 'Les modalités, zones et tarifs définitifs restent à confirmer par la maison.')}<div class="prose"><section><h2>Expédition</h2><p>Les délais de préparation, pays livrés et prestataires ne sont pas configurés. Les montants affichés sur le site sont indicatifs.</p></section><section><h2>Tarifs</h2><p>La mention de livraison offerte dès 180 € est indicative et à confirmer avant toute mise en production commerciale.</p></section></div>`, retours: `${dynamicHead('Informations pratiques', 'Retours.', 'Formulaire de démonstration — aucune demande n’est transmise.')}<form id="returnForm" class="form-grid"><label class="field">Nom<input required name="name"></label><label class="field">E-mail<input type="email" required name="email"></label><label class="field">Référence de commande<input required name="order"></label><label class="field">Motif<select name="reason"><option>Échange de taille</option><option>Retour</option><option>Autre</option></select></label><label class="field wide">Message<textarea required name="message"></textarea></label><div class="wide"><button class="button">Préparer la demande ↗</button><p class="status" id="returnStatus">Aucune politique de retour n’est encore confirmée.</p></div></form>`, faq: `${dynamicHead('Réponses utiles', 'FAQ.', 'Informations provisoires : conditions commerciales à confirmer avant toute commande réelle.')}<div class="prose">${[['Les prix sont-ils définitifs ?', caisseOuverte() ? 'Oui. Les prix affichés sont ceux qui vous seront facturés, frais de livraison indiqués séparément au paiement.' : 'Non. Ils sont indicatifs et doivent être confirmés par la maison.'], ['Puis-je payer en ligne ?', caisseOuverte() ? 'Oui. Le paiement par carte est traité par Stripe ; votre numéro de carte ne transite jamais par ce site.' : 'Non. Ce site ne traite aucun paiement réel. Le parcours de commande est une démonstration.'], ['Où est ma commande ?', 'Aucun stock, transporteur ni service de suivi n’est connecté.'], ['Comment taillent les pièces ?', 'Les tailles affichées sont indicatives. Les guides définitifs sont à confirmer.'], ['Comment vous contacter ?', 'Utilisez le formulaire de contact de démonstration. L’adresse e-mail n’est pas encore opérationnelle.']].map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>`, contact: `${dynamicHead('Écrire à la maison', 'Contact.', 'Adresse de contact à confirmer. Le formulaire ci-dessous ne transmet aucune donnée.')}<form id="contactForm" class="form-grid"><label class="field">Nom<input required name="name"></label><label class="field">E-mail<input type="email" required name="email"></label><label class="field wide">Objet<input required name="subject"></label><label class="field wide">Message<textarea required name="message"></textarea></label><div class="wide"><button class="button">Préparer le message ↗</button><p class="status">E-mail de contact non configuré · Démo locale uniquement.</p><p class="status" id="contactStatus"></p></div></form>` }; host.innerHTML = templates[path] || ''; if (path === 'drop-room') initDropRoomCountdown(); if (path === 'your-style')
         $('styleQuiz').onsubmit = e => { e.preventDefault(); const f = new FormData(e.currentTarget), u = f.get('universe'); quizResult = `Piste éditoriale — ${u} · ${f.get('cut')} · ${f.get('color')} · ${f.get('occasion')}. Découvrez les pièces correspondantes dans le vestiaire. Résultat basé sur vos choix, sans IA.`; $('quizResult').textContent = quizResult + ' '; const link = document.createElement('a'); link.href = '#collections'; link.textContent = 'Explorer la sélection ↗'; $('quizResult').append(link); }; if (path === 'retours')
         $('returnForm').onsubmit = e => { e.preventDefault(); $('returnStatus').textContent = 'Formulaire de démonstration complété localement. Aucune demande transmise.'; }; if (path === 'contact')
         $('contactForm').onsubmit = e => { e.preventDefault(); $('contactStatus').textContent = 'Message préparé dans cette démo. Aucune transmission effectuée.'; }; }
@@ -572,5 +647,37 @@
     renderHome();
     renderCount();
     go(location.hash.slice(1) || 'home', true);
+    // ─── LE RETOUR DE STRIPE ─────────────────────────────────────
+    //
+    // C'EST ICI QUE LE PANIER SE VIDE, et nulle part ailleurs. Le vider au
+    // départ vers Stripe aurait fait retrouver une boutique vide à qui
+    // renonce et revient en arrière.
+    //
+    // CE MESSAGE N'EST PAS UNE PREUVE DE PAIEMENT. Il dit ce que le
+    // navigateur a vu, rien de plus : l'adresse de retour est devinable, et
+    // qui la tape à la main verra le même texte. Seul le webhook signé, reçu
+    // de serveur à serveur, fait passer la commande en « payée » dans l'ERP.
+    (() => {
+        const etat = new URLSearchParams(location.search).get('commande');
+        if (!etat)
+            return;
+        if (etat === 'payee') {
+            cart = [];
+            persist();
+            renderCount();
+            renderCart();
+            checkoutStep = 0;
+            showToast('Merci · votre paiement a été accepté. Vous recevrez un e-mail de confirmation.');
+        }
+        else if (etat === 'annulee') {
+            showToast('Paiement annulé · votre panier est conservé.');
+        }
+        // L'adresse est nettoyée : sans cela, un rafraîchissement rejouerait le
+        // message, et un panier rempli entre-temps serait vidé une seconde fois.
+        try {
+            history.replaceState(null, '', location.pathname + location.hash);
+        }
+        catch { }
+    })();
     applyLanguage(currentLanguage);
 })();
