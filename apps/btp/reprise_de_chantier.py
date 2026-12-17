@@ -21,6 +21,21 @@ DIT, en comptant les lignes concernées pour que l'écran puisse
 avertir. Une marge inventée ici serait une marge que personne n'a
 décidée.
 
+CE QUI A CHANGÉ : LE DÉBOURSÉ EST MAINTENANT ENREGISTRÉ
+
+Chaque ligne reprise porte désormais son `cost_price` — ce que la
+ligne coûte réellement : le prix payé pour une fourniture, le taux de
+revient pour une heure. La phrase ci-dessus reste vraie mot pour
+mot : ce module n'applique toujours AUCUN coefficient. Il se contente
+de ne plus perdre le coût, de sorte que `apps/btp/marges.py` puisse
+appliquer, sur demande explicite, les coefficients que l'exploitant a
+saisis une fois pour toutes sur l'écran « Marges et tarifs ».
+
+La différence tient en un mot : la marge n'est pas inventée ici, elle
+est DÉCIDÉE ailleurs, sur un écran, et appliquée quand on le demande.
+Sans ce déboursé, l'appliquer reviendrait à majorer un prix de vente
+déjà majoré — autant de fois qu'on presse le bouton.
+
 Il n'enregistre rien non plus tant que `reprendre_le_chantier` n'est
 pas appelé : `lignes_du_chantier` construit des objets en mémoire. Cela
 rend la décision vérifiable sans base de données, exactement comme
@@ -114,14 +129,25 @@ class Reprise:
             liste = ', '.join(morceaux[:-1]) + ' et ' + morceaux[-1]
         return f'{liste} {_pluriel(self.total, "reprise", "reprises")} du chantier.'
 
-    def avertissements(self):
+    def avertissements(self, marge_appliquee=False):
         """Ce que l'exploitant doit relire avant d'envoyer le devis.
 
         Trois avertissements, pas un seul fourre-tout : chacun désigne
         une action différente, et un message qui dit tout ne dit rien.
+
+        `marge_appliquee` TAIT LES DEUX PREMIERS, et c'est nécessaire :
+        ils disent « ajoutez votre marge avant d'envoyer le devis ». Si
+        les coefficients viennent d'être appliqués, la marge EST ajoutée,
+        et afficher les deux messages côte à côte — « marge appliquée :
+        12 lignes ×1,35 » et « ajoutez votre marge » — laisserait
+        l'exploitant sans savoir lequel croire.
+
+        Le troisième reste dans tous les cas : une étape de planning ne
+        porte aucun déboursé, donc aucun coefficient ne peut la chiffrer.
+        Elle est à zéro avant comme après.
         """
         alertes = []
-        if self.au_prix_d_achat:
+        if self.au_prix_d_achat and not marge_appliquee:
             alertes.append(
                 f'{self.au_prix_d_achat} '
                 f'{_pluriel(self.au_prix_d_achat, "fourniture est reprise", "fournitures sont reprises")} '
@@ -129,7 +155,7 @@ class Reprise:
                 f'au catalogue pour '
                 f'{_pluriel(self.au_prix_d_achat, "cet article", "ces articles")}. '
                 f'Vérifiez la marge avant d’envoyer le devis.')
-        if self.main_doeuvre:
+        if self.main_doeuvre and not marge_appliquee:
             alertes.append(
                 "La main-d'œuvre est reprise à son taux de revient, celui "
                 'saisi sur le chantier. Ajoutez votre marge avant '
@@ -202,6 +228,12 @@ def lignes_du_chantier(project, fournitures=True, main_doeuvre=True,
                     unit=achat.unit or 'u',
                     quantity=achat.quantity or 0,
                     unit_price=prix,
+                    # LE PRIX PAYÉ, et non celui du catalogue. Un achat
+                    # d'appoint se négocie, se solde ou se paie plus cher
+                    # qu'au tarif : c'est `ProjectSupply.unit_price` qui
+                    # porte la facture en main, et c'est sur lui que la
+                    # marge de CE chantier se mesure.
+                    cost_price=achat.unit_price or 0,
                     vat_rate=achat.vat_rate,
                     order=ordre))
                 reprise.fournitures += 1
@@ -222,6 +254,12 @@ def lignes_du_chantier(project, fournitures=True, main_doeuvre=True,
                     unit=UNITE_HEURE,
                     quantity=heure.hours or 0,
                     unit_price=heure.hourly_rate or 0,
+                    # Le prix unitaire ET le déboursé portent le même
+                    # nombre, et ce n'est pas une redondance : le premier
+                    # est destiné à bouger dès qu'on applique un
+                    # coefficient, le second ne bouge jamais. Les écrire
+                    # tous les deux est ce qui rend l'opération répétable.
+                    cost_price=heure.hourly_rate or 0,
                     # UN ZÉRO N'EST PAS UN TAUX DE VENTE. Sur le
                     # chantier, 0 % signifie « heure de salarié, pas de
                     # TVA déductible » : c'est un fait de comptabilité
@@ -254,6 +292,11 @@ def lignes_du_chantier(project, fournitures=True, main_doeuvre=True,
                     unit=UNITE_ETAPE,
                     quantity=1,
                     unit_price=0,
+                    # Pas de déboursé non plus : une étape de planning ne
+                    # porte aucun coût connu. Elle échappe donc aussi aux
+                    # coefficients, qui la compteront dans
+                    # « lignes sans déboursé » — ce qui est la vérité.
+                    cost_price=0,
                     vat_rate=taux_de_vente_par_defaut(),
                     order=ordre))
                 reprise.etapes += 1

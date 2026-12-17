@@ -1,0 +1,238 @@
+{% extends "erp_base.html" %}
+{% load static i18n %}
+{% block title %}{% trans "Marges et tarifs" %} — {% if request.current_company %}{{ request.current_company.name }}{% else %}Orion ERP{% endif %}{% endblock %}
+{% block extra_css %}<link href="{% static 'css/orion-ui.css' %}" rel="stylesheet">{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'btp:index' %}">{% trans "BTP" %}</a></li>
+<li class="breadcrumb-item active">{% trans "Marges et tarifs" %}</li>
+{% endblock %}
+
+{% block content %}
+{% include "btp/_subnav.html" %}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="fw-bold mb-1">{% trans "Marges et tarifs" %}</h4>
+    <p class="text-muted small mb-0" style="max-width:780px">
+      {% blocktrans %}Ce que vous payez tous les mois, le volume sur lequel ces charges se répartissent, et les coefficients qui en découlent. Les coefficients entrent dans le prix unitaire de chaque ligne de devis : aucune ligne « marge » n'apparaît sur le document remis au client.{% endblocktrans %}
+    </p>
+  </div>
+</div>
+
+{% comment %} ─── 1. LES SORTIES D'ARGENT RÉGULIÈRES ─────────────────────
+   Le montant saisi est celui de l'échéance reçue ; la colonne « Par an »
+   est calculée par ChargeReguliere.montant_annuel. Demander un montant
+   annuel obligerait l'exploitant à multiplier lui-même, et à refaire le
+   calcul à chaque révision de prix.
+{% endcomment %}
+<div class="erp-card mb-4">
+  <div class="orion-orion-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h6 class="card-title mb-0"><i class="bi bi-cash-stack me-1 text-primary"></i>{% trans "Sorties d'argent régulières" %}</h6>
+    <a href="{% url 'btp:charge_create' %}" class="orion-btn primary orion-btn sm"><i class="bi bi-plus-circle me-1"></i>{% trans "Ajouter une charge" %}</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead>
+        <tr>
+          <th>{% trans "Désignation" %}</th>
+          <th>{% trans "Famille" %}</th>
+          <th class="text-end">{% trans "Échéance HT" %}</th>
+          <th>{% trans "Périodicité" %}</th>
+          <th class="text-end">{% trans "Par an" %}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for charge in charges %}
+        <tr {% if not charge.is_active %}class="text-muted"{% endif %}>
+          <td>
+            {{ charge.label }}
+            {% if not charge.is_active %}<span class="badge bg-secondary ms-1">{% trans "inactive" %}</span>{% endif %}
+            {% if charge.notes %}<div class="text-muted" style="font-size:.7rem">{{ charge.notes|truncatechars:90 }}</div>{% endif %}
+          </td>
+          <td class="small">{{ charge.get_category_display }}</td>
+          <td class="text-end small">{{ charge.amount|floatformat:2 }} €</td>
+          <td class="small">{{ charge.get_periodicity_display }}</td>
+          <td class="text-end fw-semibold small">{% if charge.is_active %}{{ charge.montant_annuel|floatformat:2 }} €{% else %}—{% endif %}</td>
+          <td class="text-end">
+            <div class="d-flex gap-1 justify-content-end">
+              <a href="{% url 'btp:charge_edit' charge.pk %}" class="orion-btn sm" title="{% trans 'Modifier' %}"><i class="bi bi-pencil"></i></a>
+              {% comment %} POST et non lien : un GET destructeur se déclenche
+                 au survol, à l'indexation ou au passage d'un antivirus.
+                 Le message de confirmation ne contient AUCUNE apostrophe :
+                 Django échappe « ' » en « &#x27; », que le navigateur
+                 redécode dans onclick — la chaîne JavaScript se fermerait
+                 et le confirm serait annulé.
+              {% endcomment %}
+              <form method="post" action="{% url 'btp:charge_delete' charge.pk %}" onsubmit="return confirm('{% trans "Supprimer cette charge ? Pour une charge resiliee, preferez la desactiver : elle a bien ete payee cette annee." %}')">
+                {% csrf_token %}
+                <button type="submit" class="orion-btn danger sm" title="{% trans 'Supprimer' %}"><i class="bi bi-trash"></i></button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-center text-muted py-4 small">
+          {% blocktrans %}Aucune charge saisie. Ajoutez vos assurances, votre loyer, vos véhicules, votre comptable, vos logiciels : tout ce qui se paie qu'il y ait du travail ou non, et qu'aucun chantier ne porte.{% endblocktrans %}
+        </td></tr>
+        {% endfor %}
+      </tbody>
+      {% if charges %}
+      <tfoot>
+        <tr class="table-active">
+          <th colspan="4">{% trans "Total des charges actives" %}</th>
+          <th class="text-end">{{ charges_annuelles|floatformat:2 }} €</th>
+          <th></th>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% if charges_par_famille %}
+  <div class="p-3 border-top">
+    <div class="small fw-semibold mb-2">{% trans "Par famille, sur l'année" %}</div>
+    <div class="d-flex flex-wrap gap-2">
+      {% for famille in charges_par_famille %}
+      <span class="badge bg-light text-dark border">{{ famille.libelle }} — {{ famille.total|floatformat:2 }} €</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+{% comment %} ─── 2. LA BASE DE RÉPARTITION ─────────────────────────────
+   Les charges ne veulent rien dire seules : 42 000 € écrasent un artisan
+   et ne pèsent rien pour quinze personnes. Le taux est le rapport des
+   deux, et c'est lui qui entre dans le coefficient.
+{% endcomment %}
+<div class="row g-3 mb-4">
+  <div class="col-12 col-lg-7">
+    <div class="erp-card h-100">
+      <div class="orion-orion-card-header"><h6 class="card-title mb-0"><i class="bi bi-calculator me-1 text-primary"></i>{% trans "Base de répartition" %}</h6></div>
+      <div class="p-3">
+        <form method="post">
+          {% csrf_token %}
+          <label class="form-label small fw-semibold" for="{{ form.debourse_annuel_prevu.id_for_label }}">{{ form.debourse_annuel_prevu.label }}</label>
+          <div class="input-group" style="max-width:320px">
+            {{ form.debourse_annuel_prevu }}
+            <span class="input-group-text">€</span>
+          </div>
+          {% if form.debourse_annuel_prevu.errors %}
+          <div class="text-danger small mt-1">{{ form.debourse_annuel_prevu.errors.0 }}</div>
+          {% endif %}
+          <div class="form-text small">{{ form.debourse_annuel_prevu.help_text }}</div>
+          <button type="submit" class="orion-btn primary orion-btn sm mt-3"><i class="bi bi-check-circle me-1"></i>{% trans "Enregistrer" %}</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-5">
+    <div class="erp-card h-100">
+      <div class="orion-orion-card-header"><h6 class="card-title mb-0"><i class="bi bi-percent me-1 text-primary"></i>{% trans "Taux de frais généraux" %}</h6></div>
+      <div class="p-3">
+        {% if taux_frais_generaux is None %}
+          <p class="text-muted small mb-0">
+            {% blocktrans %}Renseignez votre déboursé annuel prévu pour que ce taux existe. Sans lui, vos charges ne peuvent se rapporter à rien, et aucun coefficient ne peut être suggéré.{% endblocktrans %}
+          </p>
+        {% else %}
+          <div class="display-6 fw-bold mb-1">{{ taux_frais_generaux|floatformat:2 }} %</div>
+          <p class="text-muted small mb-0">
+            {% blocktrans with charges=charges_annuelles|floatformat:2 base=reglages.debourse_annuel_prevu|floatformat:2 %}{{ charges }} € de charges régulières rapportés à {{ base }} € de déboursé prévu. Chaque euro dépensé sur un chantier porte donc ce pourcentage de frais généraux.{% endblocktrans %}
+          </p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% comment %} ─── 3. LES COEFFICIENTS PAR TYPE DE TRAVAUX ───────────────
+   La colonne « Suggéré » n'est QU'UNE SUGGESTION : seuls les deux
+   coefficients saisis touchent un devis. Voir apps/btp/marges.py.
+{% endcomment %}
+<div class="erp-card mb-4">
+  <div class="orion-orion-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h6 class="card-title mb-0"><i class="bi bi-sliders me-1 text-primary"></i>{% trans "Coefficients de vente par type de travaux" %}</h6>
+    <a href="{% url 'btp:coefficient_create' %}" class="orion-btn primary orion-btn sm"><i class="bi bi-plus-circle me-1"></i>{% trans "Ajouter un type de travaux" %}</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table erp-table mb-0">
+      <thead>
+        <tr>
+          <th>{% trans "Type de travaux" %}</th>
+          <th class="text-end">{% trans "Main-d'œuvre" %}</th>
+          <th class="text-end">{% trans "Matériaux" %}</th>
+          <th class="text-end">{% trans "Marge visée" %}</th>
+          <th class="text-end">{% trans "Suggéré" %}</th>
+          <th class="text-end">{% trans "Marge réelle" %}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entree in coefficients %}
+        <tr>
+          <td>
+            <span class="fw-semibold">{{ entree.ligne.libelle_du_metier }}</span>
+            {% if not entree.ligne.metier %}<div class="text-muted" style="font-size:.7rem">{% trans "S'applique à tout chantier dont le métier n'a pas sa propre ligne, et à tout devis sans chantier." %}</div>{% endif %}
+            {% if entree.ligne.notes %}<div class="text-muted" style="font-size:.7rem">{{ entree.ligne.notes|truncatechars:90 }}</div>{% endif %}
+          </td>
+          <td class="text-end fw-semibold">×{{ entree.ligne.coefficient_main_doeuvre|floatformat:3 }}</td>
+          <td class="text-end fw-semibold">×{{ entree.ligne.coefficient_materiaux|floatformat:3 }}</td>
+          <td class="text-end small">{{ entree.ligne.marge_visee|floatformat:2 }} %</td>
+          <td class="text-end small">
+            {% if entree.suggere %}<span class="badge bg-light text-dark border">×{{ entree.suggere|floatformat:3 }}</span>{% else %}<span class="text-muted">—</span>{% endif %}
+          </td>
+          {% comment %} Chaque marge est testée SÉPARÉMENT : marge_impliquee rend
+             None quand le taux de frais généraux n'existe pas, mais aussi
+             quand le coefficient de cette ligne-là vaut zéro. Un seul test
+             pour les deux afficherait « Main-d'œuvre :  % » — un libellé
+             suivi de rien.
+          {% endcomment %}
+          <td class="text-end small">
+            {% if entree.marge_main_doeuvre is None and entree.marge_materiaux is None %}
+              <span class="text-muted">—</span>
+            {% else %}
+              <div>
+                {% trans "Main-d'œuvre" %} :
+                {% if entree.marge_main_doeuvre is None %}<span class="text-muted">—</span>
+                {% else %}<span class="{% if entree.marge_main_doeuvre < 0 %}text-danger fw-semibold{% endif %}">{{ entree.marge_main_doeuvre|floatformat:2 }} %</span>{% endif %}
+              </div>
+              <div>
+                {% trans "Matériaux" %} :
+                {% if entree.marge_materiaux is None %}<span class="text-muted">—</span>
+                {% else %}<span class="{% if entree.marge_materiaux < 0 %}text-danger fw-semibold{% endif %}">{{ entree.marge_materiaux|floatformat:2 }} %</span>{% endif %}
+              </div>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            <div class="d-flex gap-1 justify-content-end">
+              <a href="{% url 'btp:coefficient_edit' entree.ligne.pk %}" class="orion-btn sm" title="{% trans 'Modifier' %}"><i class="bi bi-pencil"></i></a>
+              <form method="post" action="{% url 'btp:coefficient_delete' entree.ligne.pk %}" onsubmit="return confirm('{% trans "Supprimer ces coefficients ? Les devis a venir pour ces travaux partiront au prix de revient." %}')">
+                {% csrf_token %}
+                <button type="submit" class="orion-btn danger sm" title="{% trans 'Supprimer' %}"><i class="bi bi-trash"></i></button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-center text-muted py-4 small">
+          {% blocktrans %}Aucun coefficient défini : vos devis partent au prix de revient, marge nulle. Commencez par la règle « Tous les travaux », puis ajoutez un type de travaux quand il mérite ses propres coefficients.{% endblocktrans %}
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="p-3 border-top small text-muted">
+    {% blocktrans %}« Suggéré » est calculé pour vous : (1 + taux de frais généraux) ÷ (1 − marge visée). Il ne s'applique pas tout seul — recopiez-le dans les deux coefficients si vous le retenez. « Marge réelle » est ce que vos coefficients laissent une fois les frais généraux payés : c'est ce chiffre-là qui finit sur votre compte de résultat.{% endblocktrans %}
+  </div>
+</div>
+
+<div class="erp-card">
+  <div class="orion-orion-card-header"><h6 class="card-title mb-0"><i class="bi bi-info-circle me-1 text-primary"></i>{% trans "Comment la marge entre dans un devis" %}</h6></div>
+  <div class="p-3 small text-muted">
+    <p class="mb-2">{% blocktrans %}Un devis créé depuis un chantier reprend les fournitures et les heures avec leur déboursé — ce que la ligne coûte vraiment. Si la case « Appliquer les coefficients de marge » est cochée, chaque prix unitaire devient « déboursé × coefficient », selon que la ligne est de la main-d'œuvre ou du matériel.{% endblocktrans %}</p>
+    <p class="mb-2">{% blocktrans %}Aucune ligne de marge n'est ajoutée : le client lit des prix, comme sur n'importe quel devis. La marge est diluée dans l'ensemble, et c'est la fiche du devis — côté ERP — qui en donne le détail.{% endblocktrans %}</p>
+    <p class="mb-0">{% blocktrans %}L'opération repart toujours du déboursé : la relancer après avoir changé un coefficient donne le bon prix, jamais une marge appliquée deux fois. En revanche, elle remplace un prix de vente saisi à la main ou repris du catalogue.{% endblocktrans %}</p>
+  </div>
+</div>
+{% endblock %}
