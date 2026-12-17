@@ -63,20 +63,6 @@ class Website(models.Model):
     """Site web d'une entreprise."""
     SITE_TYPES = [
         ('showcase', 'Site vitrine'),
-        # ─── LE SITE DE PRÉSENTATION D'ORION ────────────────────────────
-        #
-        # Ce type ne décrit pas un site à rédiger : il DÉCLARE qu'un domaine
-        # ouvre le site de présentation d'Orion, rendu par l'application
-        # `apps.orion_website` et non par des pages en base. Un tel site ne
-        # porte ni WebsitePage, ni dossier de fichiers.
-        #
-        # POURQUOI PASSER PAR UN Website PLUTÔT QUE PAR UN RÉGLAGE. Le nom
-        # d'hôte doit être accepté par `HotesDesSitesMiddleware`, qui
-        # n'autorise que les noms portant un WebsiteDomain actif ou vérifié.
-        # Un réglage dans le `.env` aurait exigé un terminal et un
-        # redémarrage de gunicorn pour brancher un domaine — précisément ce
-        # que ce middleware a été écrit pour éviter.
-        ('orion', 'Site de présentation Orion'),
         ('ecommerce', 'Boutique en ligne'),
         ('catalog', 'Catalogue sans paiement'),
         ('landing', 'Landing page'),
@@ -1041,6 +1027,18 @@ class WebsiteDomain(models.Model):
         ('shop',          'Boutique en ligne'),
         ('client_portal', 'Portail client'),
         ('erp',           'Orion ERP'),
+        # ─── LE SITE DE PRÉSENTATION D'ORION ────────────────────────────
+        #
+        # Il EXISTE DÉJÀ : ses pages sont des vues Django montées sous
+        # « /orion/ » par `apps.orion_website`. Cette cible ne crée rien et
+        # ne duplique rien — elle déclare qu'un domaine l'ouvre.
+        #
+        # DÉCLARÉE SUR LE DOMAINE ET NON SUR UN Website, parce que c'est là
+        # que l'exploitant la cherche : le site n'apparaît pas dans la
+        # liste des sites web, et pour cause, il n'en est pas un. Exiger
+        # une fiche de site vide pour désigner un site qui existe était une
+        # conception à l'envers.
+        ('orion_site',    'Site de présentation Orion'),
         ('landing_page',  'Landing page'),
         ('blog',          'Blog'),
     ]

@@ -25,20 +25,38 @@ from django.urls import reverse
 pytestmark = pytest.mark.django_db
 
 
+@pytest.fixture(autouse=True)
+def cache_vide():
+    """Le cache des hotes survit d'un test a l'autre et masquerait les
+    changements de cible faits dans le test suivant."""
+    from django.core.cache import cache
+    cache.clear()
+    yield
+    cache.clear()
+
+
 @pytest.fixture
-def site_orion(db, settings):
+def site_orion(db):
+    """UN DOMAINE SANS Website, ce qui est le cas reel.
+
+    Le site de presentation n'apparait pas dans la liste des sites web, et
+    pour cause : il n'en est pas un. Ses pages sont des vues Django. Exiger
+    une fiche de site vide pour designer un site qui existe deja etait une
+    conception a l'envers -- et `HotesDesSitesMiddleware` refusait de toute
+    facon un domaine sans Website actif, donc Django aurait rendu 400
+    DisallowedHost sur un domaine que l'ecran affichait comme actif.
+
+    L'hote n'est VOLONTAIREMENT PAS ajoute a ALLOWED_HOSTS : c'est le
+    middleware qui doit l'autoriser, et le mesurer ici est le seul moyen de
+    savoir qu'il le fait.
+    """
     from apps.core.models import Company
-    from apps.websites.models import Website, WebsiteDomain
+    from apps.websites.models import WebsiteDomain
 
     entreprise = Company.objects.create(name='Orion', slug='orion-presentation')
-    site = Website.objects.create(
-        company=entreprise, name='Presentation Orion', slug='orion-vitrine',
-        site_type='orion', status='published', is_published=True,
-        is_active=True)
-    WebsiteDomain.objects.create(website=site, domain='orion.test',
-                                 status='active', is_primary=True)
-    settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ['orion.test']
-    return site
+    return WebsiteDomain.objects.create(
+        company=entreprise, domain='orion.test', target_type='orion_site',
+        status='active', is_primary=True)
 
 
 # ═══ 1. LA RACINE DU DOMAINE OUVRE LA PRÉSENTATION ══════════════════════════
@@ -176,7 +194,7 @@ def test_un_domaine_inactif_ne_compte_pas(db, site_orion):
         site_de_presentation_est_publie)
     from apps.websites.models import WebsiteDomain
 
-    WebsiteDomain.objects.filter(website=site_orion).update(
+    WebsiteDomain.objects.filter(pk=site_orion.pk).update(
         status='pending', dns_verified=False)
 
     assert site_de_presentation_est_publie() is False
@@ -191,8 +209,10 @@ def test_le_domaine_principal_est_prefere(db, site_orion):
 
     # Le domaine principal est cree EN DERNIER : un tri par cle primaire
     # seule rendrait l'ancien, et le test passerait sans rien mesurer.
-    WebsiteDomain.objects.filter(website=site_orion).update(is_primary=False)
-    WebsiteDomain.objects.create(website=site_orion, domain='zzz-orion.test',
+    WebsiteDomain.objects.filter(pk=site_orion.pk).update(is_primary=False)
+    WebsiteDomain.objects.create(company=site_orion.company,
+                                 domain='zzz-orion.test',
+                                 target_type='orion_site',
                                  status='active', is_primary=True)
 
     assert hote_du_site_de_presentation() == 'zzz-orion.test'
@@ -200,23 +220,40 @@ def test_le_domaine_principal_est_prefere(db, site_orion):
 
 # ═══ 5. LE TYPE EXISTE DANS L'INTERFACE ═════════════════════════════════════
 
-def test_le_type_est_proposable_a_l_ecran():
-    """Un type absent des choix ne serait selectionnable nulle part : le
+def test_la_cible_est_proposable_a_l_ecran_des_domaines():
+    """UNE CIBLE ABSENTE DES CHOIX ne serait selectionnable nulle part : le
     middleware ne se declencherait jamais, et le code serait juste sans que
-    rien ne l'appelle."""
+    rien ne l'appelle -- le piege deja rencontre avec
+    `get_token_permissions`.
+
+    Elle est posee sur le DOMAINE et non sur un Website, parce que c'est la
+    que l'exploitant la cherche.
+    """
+    from apps.websites.models import WebsiteDomain
+
+    codes = [code for code, _libelle in WebsiteDomain.TARGET_TYPES]
+
+    assert 'orion_site' in codes
+
+
+def test_la_cible_porte_un_libelle_francais_accentue():
+    from apps.websites.models import WebsiteDomain
+
+    libelle = dict(WebsiteDomain.TARGET_TYPES)['orion_site']
+
+    assert 'présentation' in libelle
+
+
+def test_aucun_type_de_site_n_a_ete_laisse_derriere():
+    """LA CONCEPTION A CHANGE EN COURS DE ROUTE, et laisser les deux
+    mecanismes aurait donne deux facons de declarer la meme chose -- dont
+    une qui exige de creer une fiche vide. Le `site_type` ajoute d'abord a
+    ete retire."""
     from apps.websites.models import Website
 
     codes = [code for code, _libelle in Website.SITE_TYPES]
 
-    assert 'orion' in codes
-
-
-def test_le_type_porte_un_libelle_francais_accentue():
-    from apps.websites.models import Website
-
-    libelle = dict(Website.SITE_TYPES)['orion']
-
-    assert 'présentation' in libelle
+    assert 'orion' not in codes
 
 
 def test_path_et_path_info_restent_d_accord(db, site_orion):
@@ -232,7 +269,7 @@ def test_path_et_path_info_restent_d_accord(db, site_orion):
     class Fausse:
         path_info = '/modules/'
         path = '/modules/'
-        website = site_orion
+        cible_du_domaine = 'orion_site'
 
     requete = Fausse()
     SiteOrionParDomaineMiddleware(lambda r: None).process_request(requete)
@@ -241,14 +278,109 @@ def test_path_et_path_info_restent_d_accord(db, site_orion):
     assert requete.path == requete.path_info
 
 
-def test_un_site_desactive_n_est_pas_tenu_pour_publie(db, site_orion):
-    """`is_active` EST LE DERNIER MAILLON. Un site decoche mais dont le
-    domaine reste actif serait annonce en ligne alors que le resolveur ne
-    le pose plus."""
+def test_une_autre_cible_sur_le_meme_domaine_ne_compte_pas(db, site_orion):
+    """LA CIBLE EST LE SEUL CRITERE. Un domaine actif pointe vers l'ERP, le
+    portail client ou une vitrine : le declarer publie ferait annoncer en
+    ligne un site de presentation que personne ne sert."""
     from apps.orion_website.domaine_middleware import (
         site_de_presentation_est_publie)
-    from apps.websites.models import Website
+    from apps.websites.models import WebsiteDomain
 
-    Website.objects.filter(pk=site_orion.pk).update(is_active=False)
+    WebsiteDomain.objects.filter(pk=site_orion.pk).update(target_type='erp')
 
     assert site_de_presentation_est_publie() is False
+
+
+def test_un_domaine_sans_site_est_autorise_par_le_middleware(client,
+                                                             site_orion,
+                                                             settings):
+    """LE DEFAUT QUI RENDAIT LA CHOSE IMPOSSIBLE.
+
+    `HotesDesSitesMiddleware` exigeait « website__is_active=True » : un
+    domaine sans Website n'etait JAMAIS autorise, et Django repondait 400
+    DisallowedHost sur un domaine que l'ecran des domaines affichait
+    pourtant comme actif.
+    """
+    # LE MIDDLEWARE AJOUTE L'HOTE A `ALLOWED_HOSTS` EN PLACE, et cette
+    # mutation survit a tout le processus de test : asserter son absence
+    # prealable rendait ce test dependant de l'ordre d'execution. On repart
+    # donc d'une liste propre.
+    settings.ALLOWED_HOSTS = ['testserver', 'localhost', '127.0.0.1']
+
+    reponse = client.get('/', HTTP_HOST='orion.test')
+
+    assert reponse.status_code == 200, (
+        'un domaine declare actif doit etre accepte sans passer par le .env')
+    assert 'orion.test' in settings.ALLOWED_HOSTS, (
+        "c'est bien le middleware qui l'a autorise")
+
+
+def test_un_domaine_inconnu_reste_refuse(client, db, settings):
+    """LA PROTECTION NE DOIT PAS AVOIR SAUTE. Autoriser un nom inconnu
+    rouvrirait l'empoisonnement de l'en-tete Host."""
+    settings.ALLOWED_HOSTS = ['testserver', 'localhost', '127.0.0.1']
+
+    reponse = client.get('/', HTTP_HOST='inconnu.test')
+
+    assert reponse.status_code == 400
+
+
+# ═══ 6. LE CAS MIXTE : UNE CIBLE ORION *ET* UN SITE RATTACHÉ ════════════════
+#
+# Rien n'empeche de rattacher un Website a un domaine dont la cible est le
+# site de presentation : `WebsiteDomain.website` existe et reste utilisable.
+# Alors `request.website` EST pose, `VitrineParDomaineMiddleware` ne sort
+# plus tot, et sans sa garde il reecrit vers « /sites/<slug>/orion/ » -- une
+# adresse sans route. La garde n'est exercee QUE par ce cas-la : sans ce
+# test, un mutant la supprimait sans rien casser.
+
+def test_une_cible_orion_avec_un_site_rattache_sert_quand_meme_la_presentation(
+        client, db):
+    from apps.core.models import Company
+    from apps.websites.models import Website, WebsiteDomain
+
+    entreprise = Company.objects.create(name='O', slug='o-mixte')
+    site = Website.objects.create(
+        company=entreprise, name='Fiche', slug='fiche-mixte',
+        site_type='showcase', status='published', is_published=True,
+        is_active=True)
+    WebsiteDomain.objects.create(
+        website=site, company=entreprise, domain='mixte.test',
+        target_type='orion_site', status='active', is_primary=True)
+
+    reponse = client.get('/', HTTP_HOST='mixte.test')
+
+    assert reponse.status_code == 200
+    gabarits = [t.name for t in reponse.templates if t.name]
+    assert any('orion_website' in n for n in gabarits), gabarits
+    assert not any('sites/' in n for n in gabarits), gabarits
+
+
+def test_une_cible_vide_reste_un_hote_autorise(client, db, settings):
+    """UNE LIGNE TROUVEE N'EST PAS UNE LIGNE REFUSEE.
+
+    Le cache distingue '' (refuse) de toute autre valeur (autorise). Si l'on
+    y range directement le `target_type`, un domaine dont ce champ est vide
+    -- possible par une mise a jour directe, ou par une migration passee --
+    se retrouverait refuse alors qu'il est actif et rattache a un site.
+    """
+    from apps.core.models import Company
+    from apps.websites.models import Website, WebsiteDomain
+
+    entreprise = Company.objects.create(name='V', slug='v-cible-vide')
+    site = Website.objects.create(
+        company=entreprise, name='V', slug='v-cible-vide-site',
+        site_type='showcase', status='published', is_published=True,
+        is_active=True)
+    domaine = WebsiteDomain.objects.create(
+        website=site, company=entreprise, domain='vide.test',
+        status='active', is_primary=True)
+    WebsiteDomain.objects.filter(pk=domaine.pk).update(target_type='')
+    settings.ALLOWED_HOSTS = ['testserver', 'localhost', '127.0.0.1']
+
+    reponse = client.get('/', HTTP_HOST='vide.test')
+
+    assert reponse.status_code != 400, (
+        'un domaine actif ne doit pas devenir injoignable parce que sa '
+        'cible est vide')
+    assert 'vide.test' in settings.ALLOWED_HOSTS
