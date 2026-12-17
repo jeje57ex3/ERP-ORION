@@ -14,6 +14,17 @@
   {% csrf_token %}
   <button type="submit" class="orion-btn orion-btn-outline" onclick="return confirm('{{ confirm_import_erp }}')"><i class="bi bi-download me-1"></i>{% trans 'Importer ERP' %}</button>
 </form>
+{% if catalogue_livre_present %}
+{# Le message de confirmation ne contient AUCUNE apostrophe, et ce n'est #}
+{# pas un hasard : Django echappe l'apostrophe droite en « &#x27; », que #}
+{# le navigateur redecode en apostrophe dans l'attribut onclick — ce qui #}
+{# referme la chaine JavaScript et neutralise la confirmation.           #}
+{% trans 'Reprendre le catalogue ecrit dans le dossier du site ? Les noms, prix, tailles et pastilles seront mis a jour dans la boutique.' as confirm_import_site %}
+<form method="post" action="{% url 'websites:store_catalogue_import_livre' website.pk %}" style="display:inline">
+  {% csrf_token %}
+  <button type="submit" class="orion-btn orion-btn-outline" onclick="return confirm('{{ confirm_import_site }}')"><i class="bi bi-box-seam me-1"></i>{% trans 'Reprendre le catalogue du site' %}</button>
+</form>
+{% endif %}
 <a href="{% url 'websites:store_product_create' website.pk %}" class="orion-btn orion-orion-btn primary"><i class="bi bi-plus-circle me-1"></i>{% trans 'Nouveau produit' %}</a>
 {% endblock %}
 {% block content %}

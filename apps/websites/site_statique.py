@@ -42,9 +42,10 @@ qui n'est pas reconnu n'est pas servi, point.
 import os
 
 from django.conf import settings
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.utils.deprecation import MiddlewareMixin
 
+from .catalogue_servi import CHEMIN_SERVI as CHEMIN_DU_CATALOGUE
 from .domaine_vitrine_middleware import CHEMINS_RESERVES
 
 #: Le dossier du dépôt où les sites livrés en fichiers sont déposés.
@@ -199,6 +200,33 @@ def reponse_du_fichier(chemin):
     return reponse
 
 
+def reponse_du_catalogue(javascript):
+    """La réponse HTTP du catalogue rendu depuis la base.
+
+    Les mêmes en-têtes de sécurité qu'un fichier du site : ce chemin est
+    servi au même titre que les autres, et un en-tête qui s'appliquerait à
+    quarante ressources sur quarante et une ne protégerait rien.
+
+    LE TYPE EST ÉCRIT, et il est lu dans le même tableau que les fichiers
+    du disque. Le déclarer ici en toutes lettres aurait fini par diverger
+    du jour où le tableau change ; et un script servi en « text/plain »
+    n'est pas exécuté par le navigateur, ce qui rendrait la boutique
+    muette sans qu'aucune erreur ne s'affiche.
+
+    SANS CACHE. Le catalogue change dès qu'un prix est corrigé dans l'ERP,
+    et un navigateur qui garderait la version de la veille afficherait un
+    prix que la caisse refuserait ensuite — l'API revalide tout, elle, sur
+    la base. `no-store` plutôt que `no-cache` : le second autorise encore
+    la mise en cache, sous réserve de revalidation.
+    """
+    reponse = HttpResponse(javascript,
+                           content_type=EXTENSIONS_SERVIES['.js'])
+    for nom, valeur in EN_TETES_DE_SECURITE.items():
+        reponse[nom] = valeur
+    reponse['Cache-Control'] = 'no-store'
+    return reponse
+
+
 class SiteStatiqueMiddleware(MiddlewareMixin):
     """Sert l'arbre de fichiers du site attaché à ce nom d'hôte.
 
@@ -237,6 +265,25 @@ class SiteStatiqueMiddleware(MiddlewareMixin):
         dossier = dossier_du_site(site)
         if dossier is None:
             return None
+
+        # ─── LE CATALOGUE VIENT DE L'ERP, PAS DU DISQUE ──────────────────
+        #
+        # Le site charge « scripts/data/products.js » depuis son propre
+        # index.html. Servir ce chemin depuis la base met l'ERP a la source
+        # du catalogue sans qu'une ligne du JavaScript du site change.
+        #
+        # PLACE AVANT `fichier_demande` : apres, le fichier du disque
+        # serait trouve en premier et rendu, et l'ERP ne servirait jamais
+        # de source -- le defaut serait invisible, puisque la boutique
+        # afficherait un catalogue parfaitement valide, celui d'hier.
+        #
+        # `catalogue_en_javascript` rend None quand l'ERP n'a rien a
+        # servir, et l'on retombe alors sur le fichier livre.
+        if chemin.lstrip('/') == CHEMIN_DU_CATALOGUE:
+            from .catalogue_servi import catalogue_en_javascript
+            rendu = catalogue_en_javascript(site)
+            if rendu is not None:
+                return reponse_du_catalogue(rendu)
 
         fichier = fichier_demande(dossier, chemin)
         if fichier is None:

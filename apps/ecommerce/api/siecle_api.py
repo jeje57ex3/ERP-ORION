@@ -14,6 +14,7 @@ Security : le site est identifie par le slug passe en query param ou header.
 import json
 import uuid
 import logging
+from decimal import Decimal
 
 import stripe
 
@@ -236,14 +237,35 @@ class CreateCheckoutSessionView(View):
     """
     POST /api/v1/siecle/create-checkout-session/
     Cree une session Stripe Checkout.
+
+    LE SITE EST OBLIGATOIRE, ET C'EST UNE CORRECTION DE DEFAUT
+
+    La version precedente ecrivait `if site:` avant de creer la commande,
+    et appelait Stripe dans tous les cas. Sans site reconnu -- une faute de
+    frappe dans le slug suffit -- le client etait envoye payer, Stripe
+    encaissait, et AUCUNE commande n'existait dans l'ERP. Le webhook
+    cherchait ensuite un `order_id` que personne n'avait ecrit dans les
+    metadonnees, ne trouvait rien, et se taisait.
+
+    Un paiement encaisse sans trace est la pire panne possible pour une
+    boutique : le client a paye, il attend sa commande, et rien dans le
+    logiciel ne sait qu'elle existe. On refuse donc AVANT d'appeler
+    Stripe.
+
+    LES PRODUITS SONT FILTRES PAR SITE
+
+    `StoreProduct.objects.get(slug=...)` sans filtre acceptait le slug d'un
+    produit appartenant a une AUTRE boutique du meme ERP. Un visiteur
+    pouvait acheter, sur cette boutique, l'article d'un autre client --
+    au prix de l'autre client, en decrementant son stock, et la commande
+    atterrissait chez le mauvais vendeur.
     """
 
     def post(self, request):
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
-        if not stripe.api_key:
-            return JsonResponse({'error': 'Stripe non configure'}, status=500)
-
         from apps.websites.models import StoreProduct, StoreOrder, StoreOrderItem, Website
+        from apps.ecommerce.reglages_boutique import (
+            arrondi, cles_stripe, frais_de_port, montant_refuse, tva_incluse,
+        )
 
         try:
             payload = json.loads(request.body)
@@ -251,8 +273,8 @@ class CreateCheckoutSessionView(View):
             return JsonResponse({'error': 'Corps JSON invalide'}, status=400)
 
         items     = payload.get('items', [])
-        email     = payload.get('email', '')
-        site_slug = payload.get('site') or request.GET.get(SITE_SLUG_PARAM, '')
+        email     = (payload.get('email') or '').strip()
+        site_slug = (payload.get('site') or request.GET.get(SITE_SLUG_PARAM, '') or '').strip()
 
         if not items:
             return JsonResponse({'error': 'Panier vide'}, status=400)
@@ -260,31 +282,58 @@ class CreateCheckoutSessionView(View):
         site = None
         if site_slug:
             site = Website.objects.filter(slug=site_slug, is_active=True).first()
+        if site is None:
+            return JsonResponse(
+                {'error': "Boutique inconnue : impossible d'enregistrer la commande."},
+                status=400,
+            )
+
+        cles = cles_stripe(site)
+        if not cles['secret'] or not cles['actif']:
+            return JsonResponse(
+                {'error': "Le paiement n'est pas ouvert sur cette boutique."},
+                status=503,
+            )
+        stripe.api_key = cles['secret']
 
         # ── Validation backend ────────────────────────────────────────────────
         line_items = []
         order_lines_data = []
-        grand_total = 0
+        sous_total = Decimal('0.00')
 
         for item in items:
             slug = item.get('slug', '')
             qty  = max(1, int(item.get('quantity', 1)))
-            size = item.get('size', '')
-            try:
-                product = StoreProduct.objects.get(slug=slug, status='published')
-            except StoreProduct.DoesNotExist:
+            size = (item.get('size') or '').strip()
+
+            product = StoreProduct.objects.filter(
+                website=site, slug=slug, status='published').first()
+            if product is None:
                 return JsonResponse({'error': f'Produit "{slug}" indisponible'}, status=422)
 
             if product.stock_quantity < qty:
                 return JsonResponse({'error': f'Stock insuffisant : {product.name}'}, status=422)
 
-            price_cents = int(product.price * 100)
-            grand_total += float(product.price) * qty
+            # LA TAILLE EST VERIFIEE CONTRE LE PRODUIT. Elle arrive du
+            # navigateur, donc d'un endroit ou n'importe qui peut ecrire
+            # n'importe quoi ; sans ce controle une commande partait en
+            # preparation avec une taille que l'atelier ne fabrique pas.
+            tailles = product.available_sizes or []
+            if tailles and size and size not in tailles:
+                return JsonResponse(
+                    {'error': f'Taille "{size}" indisponible pour {product.name}'},
+                    status=422,
+                )
+
+            prix = Decimal(str(product.price))
+            total_ligne = arrondi(prix * qty)
+            sous_total += total_ligne
+
             line_items.append({
                 'price_data': {
                     'currency': 'eur',
                     'product_data': {'name': product.name},
-                    'unit_amount': price_cents,
+                    'unit_amount': int(arrondi(prix) * 100),
                 },
                 'quantity': qty,
             })
@@ -294,36 +343,49 @@ class CreateCheckoutSessionView(View):
                 'sku':          product.sku,
                 'selected_size': size,
                 'quantity':     qty,
-                'unit_price':   product.price,
-                'total_price':  product.price * qty,
+                'unit_price':   arrondi(prix),
+                'total_price':  total_ligne,
             })
+
+        sous_total = arrondi(sous_total)
+        port        = frais_de_port(site, sous_total)
+        total       = arrondi(sous_total + port)
+        tva         = tva_incluse(site, total)
+
+        refus = montant_refuse(site, total)
+        if refus:
+            return JsonResponse({'error': refus}, status=422)
 
         # ── Cree commande en statut checkout_started ──────────────────────────
         order_number = f'SCL-{uuid.uuid4().hex[:8].upper()}'
-        order_kwargs = dict(
+        order = StoreOrder.objects.create(
+            website=site,
+            company=site.company,
             order_number=order_number,
             status='checkout_started',
             payment_status='pending',
             customer_email=email,
-            customer_name=email.split('@')[0] if email else 'Visiteur',
-            subtotal=grand_total,
-            grand_total=grand_total,
+            customer_name=(payload.get('name') or '').strip()
+                          or (email.split('@')[0] if email else 'Visiteur'),
+            customer_phone=(payload.get('phone') or '').strip()[:20],
+            shipping_address=(payload.get('shipping_address') or '').strip(),
+            subtotal=sous_total,
+            shipping_total=port,
+            tax_total=tva,
+            grand_total=total,
             payment_method='stripe',
         )
-        if site:
-            order_kwargs['website'] = site
-            order_kwargs['company'] = site.company
-
-        order = None
-        if site:
-            order = StoreOrder.objects.create(**order_kwargs)
-            for line in order_lines_data:
-                StoreOrderItem.objects.create(order=order, **line)
+        for line in order_lines_data:
+            StoreOrderItem.objects.create(order=order, **line)
 
         # ── Cree session Stripe ───────────────────────────────────────────────
         base_url = request.build_absolute_uri('/').rstrip('/')
-        success_url = payload.get('success_url') or f'{base_url}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}'
-        cancel_url  = payload.get('cancel_url')  or f'{base_url}/checkout/cancel'
+        success_url = (payload.get('success_url')
+                       or cles.get('succes')
+                       or f'{base_url}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}')
+        cancel_url  = (payload.get('cancel_url')
+                       or cles.get('annulation')
+                       or f'{base_url}/checkout/cancel')
 
         session_kwargs = dict(
             payment_method_types=['card'],
@@ -331,23 +393,38 @@ class CreateCheckoutSessionView(View):
             mode='payment',
             success_url=success_url,
             cancel_url=cancel_url,
+            metadata={'order_id': str(order.pk), 'order_number': order_number},
         )
         if email:
             session_kwargs['customer_email'] = email
 
-        if order:
-            session_kwargs['metadata'] = {'order_id': str(order.pk), 'order_number': order_number}
+        # LES FRAIS DE PORT PASSENT PAR `shipping_options`, pas par une
+        # ligne d'article. Stripe les affiche alors comme des frais de
+        # livraison sur sa page et dans son recu ; en ligne d'article, le
+        # client lirait « Livraison » au milieu de ses vetements, et le
+        # montant compterait comme du chiffre d'affaires produit dans les
+        # rapports Stripe.
+        if port > 0:
+            session_kwargs['shipping_options'] = [{
+                'shipping_rate_data': {
+                    'type': 'fixed_amount',
+                    'fixed_amount': {'amount': int(port * 100), 'currency': 'eur'},
+                    'display_name': 'Livraison',
+                },
+            }]
 
         try:
             session = stripe.checkout.Session.create(**session_kwargs)
         except stripe.StripeError as e:
             logger.error('Stripe error: %s', e)
+            # La commande reste en « checkout_started » : elle temoigne
+            # d'un panier abandonne au paiement, ce que l'ecran des
+            # paniers abandonnes sait deja lire. L'effacer perdrait la
+            # seule trace de la tentative.
             return JsonResponse({'error': str(e)}, status=502)
 
-        # Sauvegarde session ID
-        if order:
-            order.stripe_session_id = session.id
-            order.save(update_fields=['stripe_session_id'])
+        order.stripe_session_id = session.id
+        order.save(update_fields=['stripe_session_id'])
 
         return JsonResponse({'checkout_url': session.url, 'session_id': session.id})
 
@@ -356,21 +433,52 @@ class CreateCheckoutSessionView(View):
 class StripeWebhookView(View):
     """
     POST /api/v1/siecle/stripe/webhook/
+    POST /api/v1/siecle/stripe/webhook/<slug>/
     Traite les evenements Stripe (paiement reussi, echoue...).
+
+    LE SLUG EST DANS L'URL, ET IL LE FAUT
+
+    Le secret de signature appartient a la boutique, et il faut le
+    connaitre AVANT de pouvoir lire l'evenement -- dont les metadonnees
+    nommeraient justement la commande, donc la boutique. On ne peut pas
+    deduire la boutique de ce qu'on n'a pas encore le droit de lire ;
+    chaque boutique declare donc sa propre adresse de webhook dans son
+    tableau de bord Stripe.
+
+    SANS SECRET, ON REFUSE. C'EST UNE CORRECTION DE FAILLE
+
+    La version precedente, faute de secret configure, construisait
+    l'evenement a partir du corps de la requete SANS VERIFIER LA SIGNATURE
+    (`stripe.Event.construct_from`). Cette adresse est publique : n'importe
+    qui pouvait donc poster un faux « checkout.session.completed » portant
+    le numero d'une commande, et la faire passer en « payee » sans avoir
+    rien paye -- puis en obtenir l'expedition. Un webhook sans signature
+    verifiee n'est pas un webhook, c'est un formulaire ouvert.
     """
 
-    def post(self, request):
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
-        webhook_secret = getattr(settings, 'STRIPE_WEBHOOK_SECRET', '')
+    def post(self, request, slug=''):
+        from apps.websites.models import Website
+        from apps.ecommerce.reglages_boutique import cles_stripe
 
-        payload   = request.body
+        site = None
+        if slug:
+            site = Website.objects.filter(slug=slug, is_active=True).first()
+
+        cles = cles_stripe(site)
+        stripe.api_key = cles['secret']
+        webhook_secret = cles['webhook']
+
+        if not webhook_secret:
+            logger.warning(
+                'Stripe webhook refuse : aucun secret de signature pour « %s ».',
+                slug or 'repli .env')
+            return HttpResponse(status=400)
+
+        payload    = request.body
         sig_header = request.META.get('HTTP_STRIPE_SIGNATURE', '')
 
         try:
-            if webhook_secret:
-                event = stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
-            else:
-                event = stripe.Event.construct_from(json.loads(payload), stripe.api_key)
+            event = stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
         except (ValueError, stripe.SignatureVerificationError) as e:
             logger.warning('Stripe webhook validation failed: %s', e)
             return HttpResponse(status=400)
@@ -388,49 +496,76 @@ class StripeWebhookView(View):
         return HttpResponse(status=200)
 
     def _handle_checkout_completed(self, session):
+        """Confirme la commande, UNE SEULE FOIS.
+
+        STRIPE REJOUE SES EVENEMENTS. C'est documente et normal : un
+        accuse de reception perdu, un redemarrage pendant le traitement,
+        et le meme « checkout.session.completed » arrive deux fois. La
+        version precedente decrementait alors le stock DEUX FOIS pour une
+        seule vente -- un article vendu une fois en faisait disparaitre
+        deux du magasin.
+
+        La garde est l'UPDATE conditionnel ci-dessous, et non une lecture
+        suivie d'une ecriture. `filter(...).exclude(payment_status='paid')
+        .update(...)` devient un seul « UPDATE ... WHERE payment_status <>
+        'paid' » : la base elle-meme arbitre, et de deux appels simultanes
+        un seul recoit 1 en retour. Lire puis ecrire laisserait les deux
+        passer, puisque tous deux liraient « pending » avant que l'un
+        n'ecrive.
+        """
         from apps.websites.models import StoreOrder
         order_id = (session.get('metadata') or {}).get('order_id')
         if not order_id:
             return
+
+        intent = session.get('payment_intent', '') or ''
+        confirmees = (StoreOrder.objects
+                      .filter(pk=order_id)
+                      .exclude(payment_status='paid')
+                      .update(status='confirmed', payment_status='paid',
+                              stripe_payment_intent=intent,
+                              payment_reference=intent))
+        if not confirmees:
+            logger.info('Commande %s deja confirmee : evenement rejoue, ignore.', order_id)
+            return
+
         try:
             order = StoreOrder.objects.get(pk=order_id)
-            order.status = 'confirmed'
-            order.payment_status = 'paid'
-            order.stripe_payment_intent = session.get('payment_intent', '')
-            order.payment_reference = session.get('payment_intent', '')
-            order.save(update_fields=['status', 'payment_status', 'stripe_payment_intent', 'payment_reference'])
-            # Decrementer stocks
-            for line in order.items.select_related('product'):
-                if line.product:
-                    line.product.stock_quantity = max(0, line.product.stock_quantity - line.quantity)
-                    line.product.save(update_fields=['stock_quantity'])
-            logger.info('Order %s paid via Stripe.', order.order_number)
-            # Send confirmation email
-            try:
-                from apps.ecommerce.order_emails import send_order_confirmation
-                send_order_confirmation(order)
-            except Exception as email_err:
-                logger.warning('Order confirmation email failed: %s', email_err)
         except StoreOrder.DoesNotExist:
             logger.warning('StoreOrder %s not found for checkout.session.completed', order_id)
+            return
+
+        for line in order.items.select_related('product'):
+            if line.product:
+                line.product.stock_quantity = max(0, line.product.stock_quantity - line.quantity)
+                line.product.save(update_fields=['stock_quantity'])
+        logger.info('Order %s paid via Stripe.', order.order_number)
+
+        try:
+            from apps.ecommerce.order_emails import send_order_confirmation
+            send_order_confirmation(order)
+        except Exception as email_err:
+            logger.warning('Order confirmation email failed: %s', email_err)
 
     def _handle_checkout_expired(self, session):
         from apps.websites.models import StoreOrder
         order_id = (session.get('metadata') or {}).get('order_id')
         if not order_id:
             return
-        try:
-            StoreOrder.objects.filter(pk=order_id, status='checkout_started').update(status='cancelled')
-        except Exception:
-            pass
+        StoreOrder.objects.filter(pk=order_id, status='checkout_started').update(status='cancelled')
 
     def _handle_payment_failed(self, payment_intent):
         from apps.websites.models import StoreOrder
         pi_id = payment_intent.get('id', '')
         if pi_id:
-            StoreOrder.objects.filter(stripe_payment_intent=pi_id).update(
-                status='payment_failed', payment_status='failed'
-            )
+            # Une commande deja payee n'est pas remise en echec : Stripe
+            # envoie « payment_failed » sur une premiere carte refusee,
+            # puis « completed » quand le client en presente une autre --
+            # et rien ne garantit l'ordre d'arrivee des deux.
+            (StoreOrder.objects
+             .filter(stripe_payment_intent=pi_id)
+             .exclude(payment_status='paid')
+             .update(status='payment_failed', payment_status='failed'))
 
 
 @method_decorator(csrf_exempt, name='dispatch')

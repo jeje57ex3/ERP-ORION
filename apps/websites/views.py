@@ -552,7 +552,95 @@ def store_dashboard(request, pk):
         'out_of_stock': out_of_stock,
         'recent_orders': recent_orders,
         'abandoned_carts': abandoned_carts,
+        'catalogue_livre_present': _catalogue_livre_present(website),
     })
+
+
+@login_required
+@require_POST
+def store_reglages_ouvrir(request, pk):
+    """Cree, si besoin, les reglages de boutique de CE site, et les ouvre.
+
+    LE CHAINON QUI MANQUAIT. `WebsiteShopSettings` portait tout -- cles
+    Stripe chiffrees, franco de port, taux de TVA -- et ne pouvait naitre
+    que d'une commande de terminal (`seed_website_shop_settings`), qui de
+    surcroit ne la rattachait a AUCUN site. Les reglages existaient donc
+    sans que rien ne puisse dire a quelle boutique ils s'appliquaient, et
+    `reglages_du_site` ne trouvait jamais rien : la caisse retombait
+    silencieusement sur les cles du fichier du serveur.
+
+    LE RATTACHEMENT EST LE VRAI TRAVAIL DE CETTE VUE. Une fiche deja
+    presente mais orpheline est rattachee a ce site plutot que doublee :
+    `unique_together` interdit deux fiches de meme marque pour une
+    entreprise, et une seconde tentative echouerait sans rien expliquer.
+
+    LA LIMITE DES DEUX MARQUES EST NOMMEE, PAS CONTOURNEE. `brand_key`
+    n'accepte que « siecle » et « lunea », et ses valeurs par defaut sont
+    ecrites marque par marque dans `defaults.py`. Inventer une troisieme
+    valeur passerait l'ORM -- qui ne verifie pas les `choices` -- et
+    donnerait une boutique sans aucun reglage par defaut. On refuse en
+    disant pourquoi.
+    """
+    company = request.current_company
+    website = get_object_or_404(Website, pk=pk, company=company)
+
+    from apps.website_shop_settings.models import WebsiteShopSettings
+    from apps.website_shop_settings.services import create_default_shop_settings
+
+    fiche = WebsiteShopSettings.objects.filter(website=website).first()
+    if fiche is None:
+        marque = _marque_de_la_boutique(website)
+        if not marque:
+            messages.error(
+                request,
+                "Les reglages de boutique ne couvrent aujourd'hui que les "
+                "marques SIECLE et LUNEA. Renommez le site, ou ajoutez la "
+                "marque dans les reglages de boutique avant de continuer.")
+            return redirect('websites:store_dashboard', pk=pk)
+
+        orpheline = WebsiteShopSettings.objects.filter(
+            company=company, brand_key=marque, website__isnull=True).first()
+        if orpheline is not None:
+            orpheline.website = website
+            orpheline.save(update_fields=['website'])
+            fiche = orpheline
+            messages.success(
+                request,
+                f'Reglages « {orpheline.site_name} » rattaches a ce site.')
+        else:
+            fiche = create_default_shop_settings(
+                company=company, brand_key=marque, website=website,
+                updated_by=request.user)
+            messages.success(request, 'Reglages de boutique crees pour ce site.')
+
+    return redirect('website_shop_settings:payments', pk=fiche.pk)
+
+
+def _marque_de_la_boutique(website):
+    """La marque que ce site represente, ou une chaine vide.
+
+    Lue dans le slug puis dans le nom. Le slug d'abord : il est stable et
+    sans accent, la ou le nom porte « SIECLE Paris », « SIÈCLE » ou
+    « Siecle Shop » selon qui l'a saisi.
+    """
+    from apps.website_shop_settings.models import WebsiteShopSettings
+
+    repere = f'{website.slug} {website.name}'.lower()
+    for marque, _libelle in WebsiteShopSettings.BRAND_CHOICES:
+        if marque in repere:
+            return marque
+    return ''
+
+
+def _catalogue_livre_present(website):
+    """Vrai si ce site porte un fichier de catalogue dans son dossier livré.
+
+    Lu sur le disque et non déduit du type de site : un site peut être
+    déclaré « boutique » sans dossier de fichiers, et un site livré en
+    fichiers peut n'avoir aucun catalogue à l'intérieur.
+    """
+    from apps.websites.import_catalogue import chemin_du_catalogue
+    return chemin_du_catalogue(website) is not None
 
 
 # ─── CATÉGORIES BOUTIQUE ──────────────────────────────────────────────────────
@@ -620,6 +708,7 @@ def store_product_list(request, pk):
         'status_choices': StoreProduct.STATUS_CHOICES,
         'published': published, 'out_of_stock': out_of_stock,
         'total': qs.count(),
+        'catalogue_livre_present': _catalogue_livre_present(website),
     })
 
 
@@ -697,6 +786,52 @@ def store_product_import_erp(request, pk):
             )
             created += 1
         messages.success(request, f'{created} produit(s) ERP importé(s) en brouillon.')
+    return redirect('websites:store_product_list', pk=pk)
+
+
+@login_required
+@require_POST
+def store_catalogue_import_livre(request, pk):
+    """Reprend dans l'ERP le catalogue ecrit dans le dossier livre du site.
+
+    POST SEULEMENT. L'import ecrit dans la base ; sur un lien, un
+    prechargement de navigateur ou un robot d'indexation suffirait a le
+    declencher, et le deuxieme import ecraserait des prix corriges a la
+    main entre-temps.
+
+    LES DEUX IMPORTS NE FONT PAS LA MEME CHOSE, et c'est pourquoi celui-ci
+    existe a cote de « Importer produits ERP » : ce dernier reprend le
+    stock de `inventory.Product`, c'est-a-dire ce que l'entreprise a en
+    magasin. Celui-ci reprend ce que le SITE affiche deja a ses visiteurs
+    -- noms, prix, tailles, pastilles et chemins d'images compris -- pour
+    que l'ERP devienne la source d'un catalogue qui existait avant lui.
+    """
+    company = request.current_company
+    website = get_object_or_404(Website, pk=pk, company=company)
+
+    from apps.websites.import_catalogue import CatalogueIllisible, importer_le_catalogue
+    try:
+        compte = importer_le_catalogue(website)
+    except CatalogueIllisible as illisible:
+        messages.error(request, f'Catalogue non repris : {illisible}')
+        return redirect('websites:store_product_list', pk=pk)
+
+    messages.success(
+        request,
+        f"{compte['lus']} article(s) lu(s) dans le site : "
+        f"{compte['crees']} cree(s), {compte['mis_a_jour']} mis a jour, "
+        f"{compte['categories_creees']} categorie(s) creee(s).")
+    if compte['ignores']:
+        messages.warning(
+            request,
+            f"{compte['ignores']} article(s) sans nom ou sans identifiant "
+            f"ont ete laisses de cote.")
+    if compte['sans_prix']:
+        messages.warning(
+            request,
+            f"{len(compte['sans_prix'])} article(s) sans prix importe(s) en "
+            f"brouillon : {', '.join(compte['sans_prix'][:5])}"
+            + (' ...' if len(compte['sans_prix']) > 5 else ''))
     return redirect('websites:store_product_list', pk=pk)
 
 

@@ -52,6 +52,17 @@
         </div>
         {% endif %}{% endfor %}
       </div>
+      {% if shop_settings.website.slug %}
+      {# L'ADRESSE EXACTE DU WEBHOOK, affichée plutôt que décrite. C'est #}
+      {# l'erreur de recopie la plus probable de la mise en service, et   #}
+      {# sans webhook les commandes restent éternellement en « Checkout   #}
+      {# démarré » — payées chez Stripe, en attente dans l'ERP.           #}
+      <div class="orion-form-group" style="grid-column:1/-1">
+        <label class="orion-label">{% trans "Adresse à déclarer chez Stripe (Développeurs ▸ Webhooks)" %}</label>
+        <code style="display:block;padding:10px 12px;border-radius:6px;background:rgba(0,0,0,0.05);word-break:break-all">{% if shop_settings.website.domain %}https://{{ shop_settings.website.domain }}{% endif %}{% url 'api:siecle_stripe_webhook_site' shop_settings.website.slug %}</code>
+        <p class="orion-help-text">{% trans "Événements à cocher : checkout.session.completed, checkout.session.expired, payment_intent.payment_failed. Stripe donne ensuite le secret de signature à reporter ci-dessous." %}</p>
+      </div>
+      {% endif %}
       {% for field in form %}{% if field.name in "stripe_publishable_key,stripe_secret_key,stripe_webhook_secret,stripe_success_url,stripe_cancel_url" %}
       <div class="orion-form-group">
         <label class="orion-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
