@@ -9,9 +9,12 @@ from .models import (
     BTPQuote,
     BTPQuoteLine,
     BTPTimesheet,
+    ChargeReguliere,
+    CoefficientDeVente,
     Material,
     ProjectLabour,
     ProjectSupply,
+    ReglagesDeMarge,
     SituationOfWorks,
     WorkLibrary,
 )
@@ -172,6 +175,27 @@ class BTPQuoteForm(forms.ModelForm):
         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         help_text='Une ligne par étape, sans montant : une étape ne porte '
                   'aucun prix.')
+    appliquer_les_coefficients = forms.BooleanField(
+        label='Appliquer les coefficients de marge',
+        required=False, initial=True,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        help_text='Les prix de vente sont calculés depuis le déboursé de '
+                  'chaque ligne, avec les coefficients de l’écran '
+                  '« Marges et tarifs ». Aucune ligne de marge n’apparaît '
+                  'sur le devis : elle est diluée dans les prix.')
+    """COCHEE PAR DEFAUT, ET SANS EFFET TANT QU'AUCUN COEFFICIENT N'EXISTE.
+
+    Une entreprise qui n'a rien saisi n'a pas de ligne de
+    `CoefficientDeVente` : `appliquer_les_coefficients` ne trouve rien a
+    appliquer, n'ecrit rien, et le devis sort exactement comme avant. La
+    case ne peut donc pas majorer un devis a l'insu de quelqu'un qui n'a
+    jamais ouvert l'ecran des marges.
+
+    Elle vit avec les trois cases de reprise et pour la meme raison : elle
+    dit ce qu'il faut FAIRE une fois le devis cree, pas ce que le devis
+    EST. L'ecran de modification ne l'affiche pas -- reappliquer se fait
+    depuis la fiche du devis, ou le resultat est visible.
+    """
 
     class Meta:
         model = BTPQuote
@@ -285,6 +309,15 @@ def _completer_les_defauts(donnees):
         donnees['unit'] = 'u'
     if donnees.get('unit_price') is None:
         donnees['unit_price'] = Decimal('0')
+    # `cost_price` n'existe que sur la ligne de devis. Le test
+    # d'appartenance -- et non un simple `.get(...) is None` -- evite
+    # d'ajouter la clef aux formulaires qui ne portent pas ce champ :
+    # `quantity` juste en dessous est garde de la meme facon, et pour la
+    # meme raison. Sans ce passage, une ligne enregistree sans debourse
+    # leverait une IntegrityError : la colonne porte un defaut, mais
+    # n'accepte pas NULL.
+    if 'cost_price' in donnees and donnees.get('cost_price') is None:
+        donnees['cost_price'] = Decimal('0')
     if donnees.get('vat_rate') is None:
         donnees['vat_rate'] = Decimal('20')
     if 'quantity' in donnees and donnees.get('quantity') is None:
@@ -699,7 +732,7 @@ class BTPQuoteLineForm(forms.ModelForm):
         model = BTPQuoteLine
         fields = ['is_section', 'material', 'work_item', 'phase',
                   'description', 'nature_detail', 'unit', 'quantity',
-                  'unit_price', 'vat_rate']
+                  'unit_price', 'cost_price', 'vat_rate']
         widgets = {
             'is_section': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'material': forms.Select(attrs={'class': 'form-select'}),
@@ -712,6 +745,9 @@ class BTPQuoteLineForm(forms.ModelForm):
                                                  'step': '0.001'}),
             'unit_price': forms.NumberInput(attrs={'class': 'form-control',
                                                    'step': '0.0001'}),
+            'cost_price': forms.NumberInput(attrs={'class': 'form-control',
+                                                   'step': '0.0001',
+                                                   'min': '0'}),
             'vat_rate': forms.NumberInput(attrs={'class': 'form-control',
                                                  'step': '0.01'}),
         }
@@ -736,7 +772,7 @@ class BTPQuoteLineForm(forms.ModelForm):
         # sens sur une ligne de section.
         _rendre_deductibles(self, ('material', 'work_item', 'phase',
                                    'description', 'unit', 'unit_price',
-                                   'vat_rate', 'quantity'))
+                                   'cost_price', 'vat_rate', 'quantity'))
         self.fields['material'].label = 'Article du catalogue'
         self.fields['work_item'].label = 'Ouvrage'
 
@@ -770,6 +806,14 @@ class BTPQuoteLineForm(forms.ModelForm):
             # supprimerait la marge.
             if not donnees.get('unit_price'):
                 donnees['unit_price'] = article.sale_price
+            # LE DEBOURSE, LUI, EST BIEN LE PRIX D'ACHAT. Les deux
+            # coexistent sur la meme ligne sans se contredire : l'un part
+            # chez le client, l'autre reste a l'ERP et sert a mesurer la
+            # marge -- et a la recalculer quand on applique un
+            # coefficient. Sans lui, une ligne piochee au catalogue
+            # echapperait aux coefficients alors que son cout est connu.
+            if not donnees.get('cost_price'):
+                donnees['cost_price'] = article.purchase_price
             if not donnees.get('vat_rate'):
                 donnees['vat_rate'] = article.vat_rate
         elif ouvrage:
@@ -779,6 +823,14 @@ class BTPQuoteLineForm(forms.ModelForm):
                 donnees['unit'] = ouvrage.unit
             if not donnees.get('unit_price'):
                 donnees['unit_price'] = ouvrage.unit_price
+            # PAS DE DEBOURSE DEDUIT D'UN OUVRAGE, et c'est delibere.
+            # `WorkLibrary.unit_price` est un prix de VENTE -- « Prix
+            # unitaire HT » d'une prestation complete, main-d'oeuvre
+            # comprise. Le recopier en debourse afficherait une marge de
+            # 0 % sur un ouvrage qui en degage, puis la ramenerait
+            # vraiment a zero des qu'on appliquerait un coefficient. Un
+            # ouvrage reste donc sans debourse tant que personne n'en
+            # saisit un, et l'ecran le compte pour le dire.
         elif not (donnees.get('description') or '').strip():
             self.add_error(
                 'description',
@@ -786,3 +838,157 @@ class BTPQuoteLineForm(forms.ModelForm):
                 'article du catalogue.')
 
         return _completer_les_defauts(donnees)
+
+
+# ─── Les marges et les tarifs de l'entreprise ────────────────────────────────
+
+class ChargeReguliereForm(forms.ModelForm):
+    """Une sortie d'argent régulière : assurance, loyer, véhicule, logiciel.
+
+    Le montant saisi est celui de L'ÉCHÉANCE, et la périodicité dit
+    laquelle. Demander un montant annuel obligerait l'exploitant à
+    multiplier lui-même — et à refaire le calcul à chaque révision de
+    prix, sur chaque ligne.
+    """
+
+    class Meta:
+        model = ChargeReguliere
+        fields = ['label', 'category', 'amount', 'periodicity', 'is_active',
+                  'notes']
+        widgets = {
+            'label': forms.TextInput(attrs={'class': 'form-control'}),
+            'category': forms.Select(attrs={'class': 'form-select'}),
+            'amount': forms.NumberInput(attrs={'class': 'form-control',
+                                               'step': '0.01', 'min': '0'}),
+            'periodicity': forms.Select(attrs={'class': 'form-select'}),
+            'is_active': forms.CheckboxInput(
+                attrs={'class': 'form-check-input'}),
+            'notes': forms.Textarea(attrs={'class': 'form-control',
+                                           'rows': 2}),
+        }
+
+    def clean_amount(self):
+        """Un montant négatif n'est pas une charge, c'est une recette.
+
+        Le laisser passer ferait BAISSER les frais généraux, donc le
+        coefficient, donc les prix : une faute de frappe au signe se
+        paierait sur tous les devis suivants, sans rien afficher
+        d'anormal.
+        """
+        montant = self.cleaned_data.get('amount')
+        if montant is not None and montant < 0:
+            raise forms.ValidationError(
+                'Un montant négatif ferait baisser vos frais généraux. '
+                'Saisissez la dépense, pas son signe comptable.')
+        return montant
+
+
+class CoefficientDeVenteForm(forms.ModelForm):
+    """Les deux coefficients d'un type de travaux.
+
+    LE PREMIER LIBELLÉ DE LA LISTE EST POSÉ ICI, et c'est la raison pour
+    laquelle `CoefficientDeVente.metier` ne déclare pas de `choices` :
+    `BTPProject.METIER_CHOICES` commence par `('', 'Non précisé')`, et ce
+    libellé-là serait faux sur cet écran. La ligne sans métier n'est pas
+    un oubli, c'est la règle qui s'applique à tous les travaux qui n'ont
+    pas la leur.
+    """
+
+    LIBELLE_PAR_DEFAUT = 'Tous les travaux (règle par défaut)'
+
+    class Meta:
+        model = CoefficientDeVente
+        fields = ['metier', 'coefficient_main_doeuvre',
+                  'coefficient_materiaux', 'marge_visee', 'notes']
+        widgets = {
+            'coefficient_main_doeuvre': forms.NumberInput(
+                attrs={'class': 'form-control', 'step': '0.001',
+                       'min': '0'}),
+            'coefficient_materiaux': forms.NumberInput(
+                attrs={'class': 'form-control', 'step': '0.001',
+                       'min': '0'}),
+            'marge_visee': forms.NumberInput(
+                attrs={'class': 'form-control', 'step': '0.01',
+                       'min': '0', 'max': '99.99'}),
+            'notes': forms.Textarea(attrs={'class': 'form-control',
+                                           'rows': 2}),
+        }
+
+    def __init__(self, *args, company=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.company = company
+        self.fields['metier'] = forms.ChoiceField(
+            label='Type de travaux',
+            required=False,
+            choices=[('', self.LIBELLE_PAR_DEFAUT)] + [
+                couple for couple in BTPProject.METIER_CHOICES if couple[0]],
+            widget=forms.Select(attrs={'class': 'form-select'}),
+            help_text='La règle par défaut chiffre tout chantier dont le '
+                      'métier n’a pas sa propre ligne, et tout devis sans '
+                      'chantier.')
+
+    def clean_metier(self):
+        """Un seul coefficient par métier et par entreprise.
+
+        La contrainte existe aussi en base (`btp_un_coefficient_par_metier`)
+        — ici c'est pour que l'écran dise lequel existe déjà au lieu de
+        renvoyer une erreur d'intégrité. Les deux sont nécessaires : le
+        formulaire n'est pas le seul chemin d'écriture, et une erreur
+        d'intégrité n'est pas un message.
+        """
+        metier = (self.cleaned_data.get('metier') or '').strip()
+        if self.company is None:
+            return metier
+        deja = CoefficientDeVente.objects.filter(company=self.company,
+                                                 metier=metier)
+        if self.instance.pk:
+            deja = deja.exclude(pk=self.instance.pk)
+        if deja.exists():
+            nom = (self.LIBELLE_PAR_DEFAUT if not metier
+                   else dict(BTPProject.METIER_CHOICES).get(metier, metier))
+            raise forms.ValidationError(
+                f'« {nom} » a déjà ses coefficients. Modifiez la ligne '
+                f'existante plutôt que d’en créer une seconde : deux '
+                f'règles pour le même métier donneraient deux prix '
+                f'différents au même devis.')
+        return metier
+
+    def clean_marge_visee(self):
+        """Une marge de 100 % du prix de vente supposerait un déboursé nul.
+
+        Au-delà, le coefficient suggéré deviendrait négatif — un prix de
+        vente négatif. Le champ est borné à l'écran (`max`), et ici pour
+        de bon : l'attribut HTML ne vaut que dans un navigateur.
+        """
+        marge = self.cleaned_data.get('marge_visee')
+        if marge is None:
+            return marge
+        if marge < 0:
+            raise forms.ValidationError(
+                'Une marge négative revient à vendre à perte volontairement.')
+        if marge >= 100:
+            raise forms.ValidationError(
+                'Une marge de 100 % du prix de vente supposerait un '
+                'déboursé nul. Saisissez la part du prix de vente que vous '
+                'voulez conserver, par exemple 12.')
+        return marge
+
+
+class ReglagesDeMargeForm(forms.ModelForm):
+    """Le déboursé annuel prévu, sur lequel les charges se répartissent."""
+
+    class Meta:
+        model = ReglagesDeMarge
+        fields = ['debourse_annuel_prevu']
+        widgets = {
+            'debourse_annuel_prevu': forms.NumberInput(
+                attrs={'class': 'form-control', 'step': '0.01',
+                       'min': '0'}),
+        }
+
+    def clean_debourse_annuel_prevu(self):
+        montant = self.cleaned_data.get('debourse_annuel_prevu')
+        if montant is not None and montant < 0:
+            raise forms.ValidationError(
+                'Un déboursé prévu négatif n’a pas de sens.')
+        return montant

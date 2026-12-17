@@ -1,0 +1,47 @@
+{% extends "erp_base.html" %}
+{% load static i18n %}
+{% block title %}{{ page_title }} — {% if request.current_company %}{{ request.current_company.name }}{% else %}Orion ERP{% endif %}{% endblock %}
+{% block extra_css %}<link href="{% static 'css/orion-ui.css' %}" rel="stylesheet">{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'btp:marges_dashboard' %}">{% trans "Marges et tarifs" %}</a></li>
+<li class="breadcrumb-item active">{{ page_title }}</li>
+{% endblock %}
+
+{% block content %}
+<h4 class="fw-bold mb-1">{{ page_title }}</h4>
+<p class="text-muted small mb-4" style="max-width:720px">
+  {% blocktrans %}Une dépense qui revient, et qu'aucun chantier ne porte : assurance, loyer, crédit du véhicule, comptable, logiciel. Saisissez le montant de l'échéance que vous recevez — c'est la périodicité qui dit laquelle, et l'ERP qui annualise.{% endblocktrans %}
+</p>
+
+<form method="post" style="max-width:720px">
+  {% csrf_token %}
+  {% if form.non_field_errors %}
+  <div class="alert alert-danger small">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  <div class="erp-card mb-3">
+    <div class="p-3">
+      {% for champ in form %}
+      <div class="mb-3">
+        <label class="form-label small fw-semibold" for="{{ champ.id_for_label }}">{{ champ.label }}</label>
+        {{ champ }}
+        {% if champ.help_text %}<div class="form-text small">{{ champ.help_text }}</div>{% endif %}
+        {% if champ.errors %}<div class="text-danger small mt-1">{{ champ.errors.0 }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if charge %}
+  <div class="alert alert-light border small">
+    {% blocktrans with annuel=charge.montant_annuel|floatformat:2 %}Telle qu'elle est enregistrée, cette charge pèse {{ annuel }} € par an.{% endblocktrans %}
+  </div>
+  {% endif %}
+
+  <div class="d-flex gap-2 justify-content-end">
+    <a href="{% url 'btp:marges_dashboard' %}" class="btn btn-outline-secondary"><i class="bi bi-x-circle me-1"></i>{% trans "Annuler" %}</a>
+    <button type="submit" class="orion-btn primary"><i class="bi bi-check-circle me-1"></i>{% if action == 'create' %}{% trans "Ajouter la charge" %}{% else %}{% trans "Enregistrer" %}{% endif %}</button>
+  </div>
+</form>
+{% endblock %}

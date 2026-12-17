@@ -876,6 +876,29 @@ class BTPQuote(models.Model):
     total_ht = models.DecimalField('Total HT', max_digits=14, decimal_places=2, default=0)
     total_tva = models.DecimalField('Total TVA', max_digits=14, decimal_places=2, default=0)
     total_ttc = models.DecimalField('Total TTC', max_digits=14, decimal_places=2, default=0)
+
+    # ─── La marge appliquee a CE devis ───────────────────────────────────
+    #
+    # RECOPIES, et non lus dans les reglages au moment de l'affichage. Un
+    # devis envoye le 3 mars a ete chiffre avec les coefficients du 3
+    # mars ; si l'exploitant les releve en juin, la marge affichee sur ce
+    # devis-la doit rester celle qu'il a reellement accordee. Lire les
+    # reglages a chaque fois reecrirait l'histoire de tous les devis
+    # passes a chaque revision de tarif.
+    #
+    # Zero -- et non 1 -- signifie « aucun coefficient n'a jamais ete
+    # applique ». Un devis saisi a la main, ou plus ancien que cette
+    # fonctionnalite, porte donc zero, et l'ecran n'affiche aucune marge
+    # plutot que d'en affirmer une de 0 %.
+    coefficient_main_doeuvre = models.DecimalField(
+        "Coefficient main-d'œuvre appliqué", max_digits=6, decimal_places=3,
+        default=0)
+    coefficient_materiaux = models.DecimalField(
+        'Coefficient matériaux appliqué', max_digits=6, decimal_places=3,
+        default=0)
+    marge_appliquee_le = models.DateTimeField(
+        'Coefficients appliqués le', null=True, blank=True)
+
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -924,6 +947,31 @@ class BTPQuoteLine(models.Model):
     unit = models.CharField('Unité', max_length=20, default='m²')
     quantity = models.DecimalField('Quantité', max_digits=12, decimal_places=3, default=0)
     unit_price = models.DecimalField('PU HT', max_digits=12, decimal_places=4, default=0)
+    cost_price = models.DecimalField(
+        'Déboursé unitaire HT', max_digits=12, decimal_places=4, default=0,
+        help_text='Ce que cette ligne coûte à l’entreprise, hors marge. '
+                  'Interne : ne figure jamais sur le devis remis au client.')
+    """LE PRIX DE REVIENT DE LA LIGNE, ET C'EST CE QUI REND LA MARGE POSSIBLE.
+
+    Sans lui, appliquer un coefficient reviendrait a multiplier un prix
+    deja majore : une seconde application donnerait 1,45 x 1,45 = 2,10, et
+    personne ne saurait dire combien de fois le bouton a ete presse. En
+    partant toujours du debourse, `unit_price = cost_price x coefficient`
+    rend le meme resultat qu'on l'applique une fois ou dix.
+
+    Il porte aussi la seule chose que le devis ne disait pas : la marge
+    reellement degagee. `total_ht - quantite x cost_price`, ligne a ligne.
+
+    ZERO SIGNIFIE « INCONNU ». Une ligne tapee a la main n'a pas de
+    debourse, et lui en inventer un ferait croire a une marge qui n'a
+    jamais ete calculee. Le coefficient laisse ces lignes-la intactes, et
+    l'ecran les compte pour le dire.
+
+    JAMAIS IMPRIME. `apps/btp/devis_pdf.py` construit ses lignes avec
+    `__slots__` et six champs nommes un par un : un champ ajoute ici ne
+    peut pas fuir dans le PDF par inadvertance.
+    """
+
     total_ht = models.DecimalField('Total HT', max_digits=14, decimal_places=2, default=0)
     vat_rate = models.DecimalField('TVA %', max_digits=5, decimal_places=2, default=20)
     order = models.PositiveIntegerField('Ordre', default=0)
@@ -1968,3 +2016,293 @@ class ProjectStepItem(models.Model):
             fiche = self.answer_supplier
             return fiche.name if fiche else ''
         return self.answer_text
+
+
+# ─── Les marges et les tarifs de l'entreprise ────────────────────────────────
+#
+# TROIS TABLES POUR UNE SEULE QUESTION : « a quel prix dois-je vendre ? »
+#
+# Le chantier sait ce qu'il COUTE -- fournitures achetees, heures passees.
+# Le devis dit ce qu'on FACTURE. Entre les deux il manquait tout : les
+# assurances, le loyer de l'atelier, le credit du fourgon, l'expert-comptable.
+# Ces depenses-la ne s'imputent sur aucun chantier en particulier, et elles
+# sont pourtant payees par les chantiers -- par tous les chantiers.
+#
+# `ChargeReguliere` les enumere. `ReglagesDeMarge` dit sur quel volume
+# d'affaires elles se repartissent. `CoefficientDeVente` porte le resultat :
+# le nombre par lequel on multiplie un debourse pour obtenir un prix de
+# vente, par metier, parce qu'un chantier d'electricite et une etancheite
+# n'ont ni la meme part de main-d'oeuvre ni la meme marge.
+
+class ChargeReguliere(models.Model):
+    """Une sortie d'argent qui revient : assurance, loyer, vehicule, logiciel.
+
+    CE QUE CE N'EST PAS : un achat de chantier. `ProjectSupply` enregistre
+    ce qu'on achete POUR un chantier, et son cout s'impute sur ce chantier.
+    Ici ce sont les depenses qui tombent qu'il y ait du travail ou non, et
+    qu'aucun chantier ne porte : la RC decennale, le credit du fourgon, le
+    comptable, l'abonnement telephonique. Les confondre ferait compter deux
+    fois les memes euros -- une fois sur le chantier, une fois dans le
+    coefficient.
+
+    LA PERIODICITE EST PORTEE PAR LA LIGNE, pas convertie a la saisie. Une
+    assurance se paie 1 840 € par an et un loyer 650 € par mois : demander
+    a l'exploitant de tout ramener a l'annee, c'est lui demander de faire
+    treize multiplications et de les refaire a chaque revision de prix. Le
+    montant reste celui de l'echeance qu'il recoit, et c'est le code qui
+    annualise.
+    """
+
+    CATEGORIES = [
+        ('assurance', 'Assurances'),
+        ('vehicule', 'Véhicules et carburant'),
+        ('materiel', 'Matériel, outillage et location'),
+        ('local', 'Local, atelier, dépôt'),
+        ('personnel', 'Personnel non imputé aux chantiers'),
+        ('administratif', 'Comptable, banque, logiciels'),
+        ('communication', 'Téléphone, internet, publicité'),
+        ('impots', 'Impôts et taxes'),
+        ('financier', 'Emprunts et crédits-bails'),
+        ('autre', 'Autre'),
+    ]
+    """Dix familles, et pas un champ libre.
+
+    Un champ libre produit « Assurance », « assurances » et « ASSUR. » dans
+    la meme liste, et le total par famille devient illisible des la
+    deuxieme annee. Dix suffisent a couvrir les frais generaux d'une
+    entreprise du batiment ; « Autre » recueille le reste sans forcer
+    personne a mentir sur la nature d'une depense.
+    """
+
+    PERIODICITES = [
+        ('month', 'Par mois'),
+        ('quarter', 'Par trimestre'),
+        ('semester', 'Par semestre'),
+        ('year', 'Par an'),
+    ]
+
+    #: Combien de fois par an tombe une echeance de chaque periodicite.
+    #: Un dictionnaire et non une suite de `if` : la liste ci-dessus et
+    #: cette table doivent avoir exactement les memes cles, et un test le
+    #: verifie. Un `if` oublie rendrait zero sans rien dire.
+    ECHEANCES_PAR_AN = {
+        'month': 12,
+        'quarter': 4,
+        'semester': 2,
+        'year': 1,
+    }
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE,
+                                related_name='btp_charges_regulieres')
+    label = models.CharField(
+        'Désignation', max_length=200,
+        help_text='Ce que vous payez : « RC décennale », « Loyer de '
+                  'l’atelier », « Crédit-bail fourgon ».')
+    category = models.CharField('Famille', max_length=20, choices=CATEGORIES,
+                                default='autre')
+    amount = models.DecimalField(
+        'Montant HT', max_digits=12, decimal_places=2, default=0,
+        help_text='Le montant de L’ÉCHÉANCE, pas du total annuel.')
+    periodicity = models.CharField('Périodicité', max_length=10,
+                                   choices=PERIODICITES, default='month')
+    notes = models.TextField('Notes', blank=True)
+    is_active = models.BooleanField(
+        'Active', default=True,
+        help_text='Décochez une charge qui ne court plus. Elle reste '
+                  'visible mais sort du total.')
+    """DESACTIVER PLUTOT QUE SUPPRIMER, et la case existe pour cela.
+
+    Un contrat resilie en septembre a bien ete paye de janvier a aout. Le
+    supprimer efface cette annee-la ; le laisser actif gonfle le
+    coefficient de l'annee prochaine. La case le sort du total sans
+    effacer la ligne.
+    """
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Charge régulière'
+        verbose_name_plural = 'Charges régulières'
+        ordering = ['category', 'label']
+
+    def __str__(self):
+        return f'{self.label} — {self.amount:.2f} € {self.get_periodicity_display().lower()}'
+
+    @property
+    def montant_annuel(self):
+        """Ce que cette charge coûte sur douze mois.
+
+        Une périodicité inconnue rend zéro plutôt que de lever : une valeur
+        écrite en base par une version antérieure ne doit pas faire tomber
+        l'écran des marges. Le total sera trop bas, et c'est visible ;
+        une erreur 500 ne l'est pas.
+        """
+        par_an = self.ECHEANCES_PAR_AN.get(self.periodicity, 0)
+        return (self.amount or Decimal('0')) * par_an
+
+
+class ReglagesDeMarge(models.Model):
+    """Sur quel volume d'affaires les charges régulières se répartissent.
+
+    UNE SEULE FICHE PAR ENTREPRISE, et un seul chiffre qui compte :
+    `debourse_annuel_prevu`. Les frais généraux ne veulent rien dire tout
+    seuls -- 60 000 € de charges, c'est écrasant pour un artisan seul et
+    négligeable pour une entreprise de quinze personnes. Le taux de frais
+    généraux est le rapport des deux, et c'est lui qui entre dans le
+    coefficient.
+
+    POURQUOI LE DÉBOURSÉ ET NON LE CHIFFRE D'AFFAIRES. Le déboursé est ce
+    que l'entreprise prévoit de DÉPENSER en matériaux et en heures sur
+    l'année -- la matière sur laquelle le coefficient s'applique. Répartir
+    les frais généraux sur le chiffre d'affaires donnerait un taux à
+    appliquer sur... le chiffre d'affaires, qu'on cherche justement à
+    calculer. Le serpent se mordrait la queue, et le coefficient sortirait
+    trop bas.
+
+    POURQUOI UNE TABLE À PART ET NON UN CHAMP SUR `CompanySettings`.
+    `CompanySettings` est partagé par tout l'ERP ; y ajouter un chiffre qui
+    ne sert qu'au BTP ferait migrer une table que douze modules lisent. Le
+    périmètre reste ici.
+    """
+
+    company = models.OneToOneField(
+        Company, on_delete=models.CASCADE, related_name='btp_reglages_marge')
+
+    debourse_annuel_prevu = models.DecimalField(
+        'Déboursé annuel prévu HT', max_digits=14, decimal_places=2,
+        default=0,
+        help_text='Ce que vous prévoyez de dépenser dans l’année en '
+                  'matériaux, fournitures et heures de chantier — hors '
+                  'charges régulières. C’est la base sur laquelle les '
+                  'charges se répartissent.')
+    """ZÉRO EST UNE VALEUR, ET ELLE SIGNIFIE « JE N'AI PAS RÉPONDU ».
+
+    Le taux de frais généraux est une division par ce nombre. À zéro, il
+    n'existe pas -- et le code rend `None`, pas l'infini ni zéro. L'écran
+    dit alors « renseignez votre déboursé annuel prévu » au lieu
+    d'afficher un coefficient suggéré faux.
+    """
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Réglages de marge'
+        verbose_name_plural = 'Réglages de marge'
+
+    def __str__(self):
+        return f'Marges — {self.company.name}'
+
+
+class CoefficientDeVente(models.Model):
+    """Par quoi multiplier un déboursé pour obtenir un prix de vente.
+
+    DEUX COEFFICIENTS ET NON UN SEUL. La main-d'œuvre et les matériaux ne
+    portent pas la même charge : les heures supportent l'encadrement, les
+    véhicules, les assurances de personnel ; un sac de ciment n'y est
+    presque pour rien. Une entreprise qui applique 1,45 sur ses heures et
+    1,20 sur ses achats a raison, et un coefficient unique l'obligerait à
+    se tromper deux fois.
+
+    UNE LIGNE PAR MÉTIER, et le métier vient de `BTPProject.METIER_CHOICES`
+    -- pas d'un second jeu de codes inventé ici. Le devis connaît son
+    chantier, le chantier connaît son métier : le lien est automatique,
+    sans rien à choisir au moment du devis.
+
+    `metier = ''` N'EST PAS UN TROU, c'est la ligne « Tous les travaux » :
+    celle qui s'applique à un chantier sans métier déclaré, à un métier qui
+    n'a pas sa propre ligne, et à un devis sans chantier du tout. Sans
+    elle, la majorité des devis ne recevrait aucune marge.
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE,
+                                related_name='btp_coefficients')
+    metier = models.CharField(
+        'Type de travaux', max_length=20, blank=True, default='',
+        help_text='Vide : s’applique à tous les travaux qui n’ont pas '
+                  'leur propre ligne.')
+    """Les codes sont ceux de `BTPProject.METIER_CHOICES`.
+
+    `choices` n'est volontairement PAS déclaré ici. Le premier couple de
+    cette liste est `('', 'Non précisé')` : Django considérerait alors
+    qu'un champ vide porte déjà un choix valide nommé « Non précisé »,
+    et l'écran afficherait ce libellé-là pour la ligne qui veut dire
+    « Tous les travaux ». Le formulaire pose la liste avec son propre
+    premier libellé ; un test vérifie que tout code enregistré ici
+    appartient bien à `METIER_CHOICES`.
+    """
+
+    coefficient_main_doeuvre = models.DecimalField(
+        "Coefficient main-d'œuvre", max_digits=6, decimal_places=3,
+        default=Decimal('1.000'),
+        help_text='1,45 signifie : une heure qui coûte 30 € est vendue '
+                  '43,50 €.')
+    coefficient_materiaux = models.DecimalField(
+        'Coefficient matériaux et fournitures', max_digits=6,
+        decimal_places=3, default=Decimal('1.000'),
+        help_text='1,20 signifie : un article acheté 100 € est vendu '
+                  '120 €.')
+    """UN À TROIS DÉCIMALES, ET LA VALEUR PAR DÉFAUT EST 1.
+
+    1,000 veut dire « je vends à prix coûtant » -- c'est faux pour toute
+    entreprise, mais c'est ce que fait l'ERP tant que personne n'a rien
+    saisi, et il vaut mieux que l'écran l'affiche crûment qu'il n'invente
+    une marge. Trois décimales parce que 1,428 n'est pas 1,43 : sur un
+    chantier à 80 000 € de déboursé, l'arrondi au centième coûte 160 €.
+    """
+
+    marge_visee = models.DecimalField(
+        'Marge visée sur le prix de vente %', max_digits=5, decimal_places=2,
+        default=0,
+        help_text='Ce que vous voulez qu’il reste APRÈS les charges '
+                  'régulières. Sert à calculer le coefficient suggéré ; '
+                  'n’entre dans aucun devis.')
+    """CE CHAMP NE CHIFFRE AUCUN DEVIS, et c'est important de le dire.
+
+    Il alimente la suggestion affichée à l'écran. Les deux coefficients
+    ci-dessus, eux seuls, touchent un devis. Si l'exploitant saisit 25 %
+    de marge visée et laisse ses coefficients à 1, aucun devis ne portera
+    de marge -- parce que personne n'a validé la suggestion. Un chiffre
+    qui s'appliquerait sans avoir été accepté serait exactement la marge
+    cachée que ce module refuse.
+    """
+
+    notes = models.TextField('Notes', blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Coefficient de vente'
+        verbose_name_plural = 'Coefficients de vente'
+        ordering = ['metier']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['company', 'metier'],
+                name='btp_un_coefficient_par_metier'),
+        ]
+        """Un seul coefficient par métier et par entreprise.
+
+        Deux lignes pour le même métier rendraient le choix du code
+        dépendant de l'ordre de la base : deux devis identiques
+        sortiraient à deux prix. La contrainte est en base et non dans le
+        formulaire seul, parce que l'écran n'est pas le seul chemin
+        d'écriture.
+        """
+
+    def __str__(self):
+        return f'{self.libelle_du_metier} — ×{self.coefficient_main_doeuvre}'
+
+    @property
+    def libelle_du_metier(self):
+        """« Tous les travaux » pour la ligne par défaut, le métier sinon.
+
+        Pas `get_metier_display()` : le champ ne porte pas de `choices`,
+        pour la raison dite plus haut. Le libellé est donc cherché dans
+        `METIER_CHOICES`, et un code inconnu se voit tel quel plutôt que
+        de disparaître.
+        """
+        if not self.metier:
+            return 'Tous les travaux'
+        for code, libelle in BTPProject.METIER_CHOICES:
+            if code and code == self.metier:
+                return libelle
+        return self.metier

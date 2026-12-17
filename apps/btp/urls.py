@@ -6,6 +6,7 @@ from . import views_catalogue as vc
 from . import views_detection as vd
 from . import views_etapes as ve
 from . import views_documents as vdoc
+from . import views_marges as vmg
 
 app_name = 'btp'
 
@@ -227,5 +228,28 @@ urlpatterns = [
          name='quote_line_edit'),
     path('devis/lignes/<int:pk>/supprimer/', vm.quote_line_delete,
          name='quote_line_delete'),
+
+    # ─── Marges et tarifs ────────────────────────────────────────────────
+    #
+    # Les charges regulieres de l'entreprise, le debourse annuel prevu et
+    # les coefficients de vente par type de travaux. Un seul ecran : les
+    # trois ne se lisent pas separement.
+    path('marges/', vmg.marges_dashboard, name='marges_dashboard'),
+    path('marges/charges/nouvelle/', vmg.charge_create,
+         name='charge_create'),
+    path('marges/charges/<int:pk>/modifier/', vmg.charge_edit,
+         name='charge_edit'),
+    path('marges/charges/<int:pk>/supprimer/', vmg.charge_delete,
+         name='charge_delete'),
+    path('marges/coefficients/nouveau/', vmg.coefficient_create,
+         name='coefficient_create'),
+    path('marges/coefficients/<int:pk>/modifier/', vmg.coefficient_edit,
+         name='coefficient_edit'),
+    path('marges/coefficients/<int:pk>/supprimer/', vmg.coefficient_delete,
+         name='coefficient_delete'),
+    # « appliquer-la-marge » n'etant pas un entier, cette adresse ne peut
+    # pas etre capturee par « devis/<int:pk>/ » plus haut.
+    path('devis/<int:pk>/appliquer-la-marge/', vmg.quote_appliquer_marge,
+         name='quote_appliquer_marge'),
 ]
 

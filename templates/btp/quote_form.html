@@ -58,10 +58,19 @@
             <label class="form-check-label" for="{{ form.reprendre_main_doeuvre.id_for_label }}">{{ form.reprendre_main_doeuvre.label }}</label>
             <div class="form-text small">{{ form.reprendre_main_doeuvre.help_text }}</div>
           </div>
-          <div class="form-check form-switch">
+          <div class="form-check form-switch mb-3">
             {{ form.reprendre_etapes }}
             <label class="form-check-label" for="{{ form.reprendre_etapes.id_for_label }}">{{ form.reprendre_etapes.label }}</label>
             <div class="form-text small">{{ form.reprendre_etapes.help_text }}</div>
+          </div>
+          <hr class="my-3">
+          <div class="form-check form-switch">
+            {{ form.appliquer_les_coefficients }}
+            <label class="form-check-label fw-semibold" for="{{ form.appliquer_les_coefficients.id_for_label }}">{{ form.appliquer_les_coefficients.label }}</label>
+            <div class="form-text small">{{ form.appliquer_les_coefficients.help_text }}</div>
+          </div>
+          <div class="form-text small mt-2">
+            <a href="{% url 'btp:marges_dashboard' %}" target="_blank" rel="noopener"><i class="bi bi-percent me-1"></i>{% trans "Voir mes coefficients de marge" %}</a>
           </div>
         </div>
       </div>

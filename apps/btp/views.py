@@ -9,6 +9,7 @@ from .models import BTPProject, BTPQuote, SituationOfWorks, BTPTimesheet
 from .forms import BTPProjectForm, BTPQuoteForm, SituationForm, BTPTimesheetForm
 from . import reprise_de_chantier
 from . import devis_pdf
+from . import marges
 from apps.crm.models import Customer
 
 
@@ -329,7 +330,17 @@ def quote_detail(request, pk):
     company = request.current_company
     quote = get_object_or_404(BTPQuote, pk=pk, company=company)
     lines = quote.lines.all()
-    ctx = {'quote': quote, 'lines': lines}
+    ctx = {
+        'quote': quote,
+        'lines': lines,
+        # LA MARGE, POUR L'ECRAN INTERNE SEULEMENT. Le tableau des lignes
+        # reste tel quel : il sert a relire un devis destine au client, et
+        # y ajouter une colonne de debourse ferait lire la marge a cote de
+        # chaque prix -- a l'ecran, puis dans une impression d'ecran
+        # envoyee par megarde. Le detail vit donc dans un encadre a part.
+        'marge': marges.marge_du_devis(quote),
+        'coefficient': marges.coefficient_du_devis(quote),
+    }
     return render(request, 'btp/quote_detail.html', ctx)
 
 
@@ -400,7 +411,34 @@ def quote_create(request):
             resume = reprise.resume()
             if resume:
                 messages.success(request, resume)
-            for alerte in reprise.avertissements():
+
+            # LA MARGE, APRES LA REPRISE ET JAMAIS AVANT. Les coefficients
+            # travaillent sur le debourse des lignes ; il faut donc que les
+            # lignes existent. Appliquer avant ne trouverait rien.
+            application = marges.Application()
+            if form.cleaned_data['appliquer_les_coefficients']:
+                application = marges.appliquer_les_coefficients(quote)
+                marge = application.resume()
+                if marge:
+                    messages.success(request, marge)
+                elif application.applique is False:
+                    # Aucune regle ne couvre ce devis : on le DIT, plutot
+                    # que de laisser croire a une marge appliquee. Le devis
+                    # part alors au prix de revient, ce qui est exactement
+                    # ce que les avertissements de la reprise annoncent.
+                    messages.info(
+                        request,
+                        'Aucun coefficient de marge n’est encore défini : '
+                        'ce devis part au prix de revient. Renseignez-les '
+                        'sur l’écran « Marges et tarifs ».')
+                for alerte in application.avertissements():
+                    messages.warning(request, alerte)
+
+            # Les avertissements de la reprise APRES ceux de la marge, et
+            # amputes des deux qui disent « ajoutez votre marge » quand
+            # elle vient precisement d'etre ajoutee.
+            for alerte in reprise.avertissements(
+                    marge_appliquee=application.total > 0):
                 messages.warning(request, alerte)
             return redirect('btp:quote_detail', pk=quote.pk)
     else:

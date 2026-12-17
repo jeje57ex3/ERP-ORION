@@ -115,6 +115,18 @@
               {{ form.vat_rate }}
               {{ form.vat_rate.errors }}
             </div>
+            {% comment %} LE DEBOURSE EST INTERNE. Il ne part ni dans le PDF ni
+               dans le portail client : il sert a mesurer la marge, et a
+               recalculer le prix de vente quand on applique un coefficient.
+               Une ligne sans deboursé echappe aux coefficients, et la fiche
+               du devis le compte pour le dire.
+            {% endcomment %}
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">{{ form.cost_price.label }}</label>
+              {{ form.cost_price }}
+              <div class="form-text small">{% trans "Interne — ne figure pas sur le devis. Sert à la marge et aux coefficients." %}</div>
+              {{ form.cost_price.errors }}
+            </div>
           </div>
         </div>
       </div>
