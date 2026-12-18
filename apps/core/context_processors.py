@@ -209,6 +209,7 @@ NAV_MODULES = [
             {'label': _('Tableau de bord'),   'url_name': 'btp:site_manager_dashboard','icon': 'ti-gauge'},
             {'label': _('Chantiers'),      'url_name': 'btp:project_list',          'icon_img': 'chantiers.png', 'icon': 'ti-map-pin'},
             {'label': _('Devis BTP'),      'url_name': 'btp:quote_list',            'icon_img': 'devis_btp.png', 'icon': 'ti-file-description'},
+            {'label': _('Marges et tarifs'), 'url_name': 'btp:marges_dashboard', 'icon': 'ti-percentage'},
             {'label': _('Demandes guidées'),  'url_name': 'btp:guided_quote_list',   'icon': 'ti-clipboard-list'},
             {'label': _('Bibliothèque de prix'), 'url_name': 'btp:price_library_list', 'icon_img': 'prix_historique.png', 'icon': 'ti-cash'},
             {'label': _('Catalogue BTP'), 'url_name': 'btp:material_list', 'icon_img': 'produits_stock.png', 'icon': 'ti-box'},

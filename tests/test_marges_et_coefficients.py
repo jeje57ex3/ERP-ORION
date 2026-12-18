@@ -1461,3 +1461,117 @@ def test_le_message_nomme_le_bon_coefficient_pour_la_bonne_nature(
 
     assert "main-d'œuvre ×1.450" in resume
     assert 'matériel et fournitures ×1.200' in resume
+
+
+# ─── 13. L'ECRAN EST ATTEIGNABLE DEPUIS LE MENU ──────────────────────────────
+#
+# Defaut livre puis corrige : l'entree avait ete posee dans
+# `templates/btp/_subnav.html` -- la barre de boutons en haut des pages BTP --
+# et NULLE PART dans le menu lateral. Un ecran que rien ne designe n'existe
+# pas pour l'exploitant, meme si son adresse repond 200.
+
+def test_le_menu_lateral_porte_l_entree_des_marges():
+    """La source de verite du menu est `NAV_MODULES`, pas un gabarit.
+
+    Cinq barres laterales la lisent (`erp_base.html`,
+    `components/orion_sidebar.html`, `layouts/desktop_app.html`,
+    `layouts/sidebar.html`, `layouts/_orion_internal_sidebar.html`). Une
+    entree ajoutee a l'une d'elles seulement manquerait aux quatre autres.
+
+    ATTENTION : `apps/core/menu.py` construit lui aussi un menu, avec sa
+    propre liste `ENTERPRISE_MODULE_MENU` -- mais RIEN ne le lit. Y ajouter
+    l'entree n'aurait rien affiche du tout.
+    """
+    from apps.core.context_processors import NAV_MODULES
+    btp = [module for module in NAV_MODULES if module['id'] == 'btp']
+    assert len(btp) == 1
+    adresses = [enfant['url_name'] for enfant in btp[0]['children']]
+    assert 'btp:marges_dashboard' in adresses
+
+
+def test_toute_entree_du_menu_btp_a_une_adresse_qui_resout():
+    """Un `url_name` qui ne resout pas fait tomber TOUTE page de l'ERP.
+
+    Le gabarit appelle `{% url child.url_name %}` sans garde : une faute de
+    frappe dans cette liste ne casse pas le menu, elle renvoie 500 sur
+    chaque ecran, y compris ceux qui n'ont rien a voir avec le BTP.
+    """
+    from apps.core.context_processors import NAV_MODULES
+    btp = [module for module in NAV_MODULES if module['id'] == 'btp'][0]
+    for enfant in btp['children']:
+        reverse(enfant['url_name'])
+
+
+def _souscrire_au_btp(societe):
+    """Active le module BTP pour cette entreprise.
+
+    SANS CELA LA SECTION BTP N'EST PAS AU MENU DU TOUT :
+    `private_saas.permissions.filter_nav_modules` ne garde que les modules
+    souscrits. Ce n'est pas un defaut -- c'est l'abonnement -- mais un test
+    de menu qui l'ignore mesure un menu vide.
+    """
+    from apps.private_saas.models import CompanyModule
+    CompanyModule.objects.update_or_create(
+        company=societe, module_code='btp', defaults={'is_enabled': True})
+
+
+def test_le_lien_des_marges_est_rendu_dans_la_barre_laterale(
+        client, django_user_model):
+    """La preuve materielle : le lien est dans le HTML de la BARRE LATERALE.
+
+    PREMIERE VERSION DE CE TEST, FAUSSE : elle lisait la page des devis, qui
+    inclut `btp/_subnav.html` -- la barre de boutons que j'avais deja
+    modifiee. Le test passait donc sans rien dire du menu lateral, c'est-a-dire
+    de ce que l'exploitant ne voyait pas.
+
+    Il lit donc une page SANS ce `_subnav` -- la fiche d'un devis -- de sorte
+    que le lien trouve ne peut venir que du menu.
+    """
+    from apps.btp.models import BTPQuote
+    societe, acheteur, chantier, _ = _decor(client, django_user_model,
+                                            'menu-rendu')
+    _souscrire_au_btp(societe)
+    devis = BTPQuote.objects.create(company=societe, customer=acheteur,
+                                    project=chantier, number='DEVBTP-0001')
+    contenu = client.get(
+        reverse('btp:quote_detail', args=[devis.pk])).content.decode()
+    assert '_subnav' not in contenu
+    assert 'Chantiers' in contenu          # le menu lateral est bien rendu
+    assert 'Marges et tarifs' in contenu
+    assert reverse('btp:marges_dashboard') in contenu
+
+
+def test_sans_barre_laterale_le_test_precedent_ne_mesurerait_rien(
+        client, django_user_model):
+    """Le garde-fou du garde-fou.
+
+    Si la fiche d'un devis portait un jour un `_subnav`, ou si le menu
+    cessait d'etre rendu, le test precedent deviendrait muet sans echouer.
+    Celui-ci verifie qu'une entreprise SANS le module BTP ne voit ni
+    « Chantiers » ni « Marges et tarifs » sur cette meme page : la preuve que
+    ces libelles viennent bien du menu filtre, et de nulle part ailleurs.
+    """
+    from apps.btp.models import BTPQuote
+    societe, acheteur, chantier, _ = _decor(client, django_user_model,
+                                            'menu-absent')
+    devis = BTPQuote.objects.create(company=societe, customer=acheteur,
+                                    project=chantier, number='DEVBTP-0001')
+    contenu = client.get(
+        reverse('btp:quote_detail', args=[devis.pk])).content.decode()
+    assert 'Marges et tarifs' not in contenu
+
+
+def test_la_page_des_marges_ouvre_la_section_btp_du_menu(client,
+                                                         django_user_model):
+    """`active_module` se deduit du CHEMIN, pas d'une variable de vue.
+
+    `/btp/marges/` contient `/btp/` : la section s'ouvre toute seule, repliee
+    sur rien d'autre. Si l'adresse avait ete posee ailleurs -- sous
+    `/parametres/` par exemple -- la page se serait ouverte avec le menu
+    replie sur une autre section, et l'exploitant n'aurait pas su d'ou il
+    venait.
+    """
+    societe, _, _, _ = _decor(client, django_user_model, 'menu-actif')
+    _souscrire_au_btp(societe)
+    reponse = client.get(reverse('btp:marges_dashboard'))
+    assert reponse.context['active_module'] == 'btp'
