@@ -15123,3 +15123,22 @@ msgstr "Verde azeitona"
 
 msgid "Vue éclatée"
 msgstr "Vista expandida"
+
+msgid "CONFIGURATEUR"
+msgstr "CONFIGURADOR"
+
+msgid "Configurateur"
+msgstr "Configurador"
+
+msgid "La couleur de la photo"
+msgstr "A cor da fotografia"
+
+msgid "Ouvrir le configurateur"
+msgstr "Abrir o configurador"
+
+msgid ""
+"Posez votre appareillage sur le mur, ajoutez ou retirez des postes, et "
+"recevez le devis correspondant."
+msgstr ""
+"Coloque os seus aparelhos na parede, acrescente ou retire artigos e receba o"
+" orçamento correspondente."

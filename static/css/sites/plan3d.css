@@ -1,238 +1,262 @@
 /* ═══════════════════════════════════════════════════════════════════════════
- * Plan 3D — SPARKLING PEACE Électricité
+ * Configurateur — SPARKLING PEACE Électricité
  * ═══════════════════════════════════════════════════════════════════════════
  *
- * DEUX VUES, UN SEUL MUR.
+ * UNE PHOTOGRAPHIE, ET TOUT LE RESTE POSÉ DESSUS.
  *
- *   « Mur »        — un pan presque de face, à l'échelle réelle, sur lequel
- *                    on pose l'appareillage et où l'on juge l'implantation.
- *   « Vue éclatée » — le même appareillage démonté dans l'axe : boîte
- *                    d'encastrement, griffes, mécanisme, cadre, enjoliveur.
- *                    C'est là que la finition se juge, parce que c'est la
- *                    seule échelle à laquelle elle se voit.
+ * L'écran est une photo de mur en pleine page. Le catalogue flotte à
+ * gauche, le récapitulatif à droite, les réglages en bandeau bas : aucun
+ * de ces panneaux ne prend de place à la photo, ils la recouvrent en
+ * transparence.
  *
- * POURQUOI PAS LA PIÈCE ENTIÈRE. La première version dessinait les six
- * faces d'une boîte vue de l'intérieur. Deux murs sur quatre étaient vus de
- * biais, et une plaque de 80 mm y devenait un trait — c'est-à-dire que le
- * seul détail que le visiteur est venu regarder était le premier à
- * disparaître. On montre donc UNE surface, presque de face.
+ * POURQUOI PAS UN MUR DESSINÉ. La version précédente peignait le mur avec
+ * trois trames de crépi et un dégradé. Résultat : un aplat qui ressemblait
+ * à un écran d'ordinateur. Or le client doit se projeter dans SA pièce, et
+ * cela demande une vraie lumière rasante, de vraies ombres portées et une
+ * vraie matière — qu'aucun dégradé CSS n'imite.
  *
- * LE CATALOGUE EST POSÉ SUR LE MUR, en panneau translucide. En colonne, il
- * prenait un tiers de la largeur au mur. Translucide et flottant, il laisse
- * voir ce qu'il recouvre et se replie d'un bouton.
+ * LE PIÈGE DU `cover`, ET COMMENT IL EST CONTOURNÉ. Une image de fond en
+ * `background-size: cover` est rognée par le navigateur, et RIEN en CSS ne
+ * dit où : impossible d'y accrocher une zone cliquable qui tombe au même
+ * endroit du mur sur tous les écrans. La photo est donc une BOÎTE
+ * (`.p3d-photo`) : carrée, recouvrant le cadre, centrée. La zone posable
+ * est son enfant, en pourcentages — elle suit donc le rognage par
+ * construction.
  *
- * LE CLIC RESTE EXACT. Le navigateur applique lui-même la transformation
- * inverse : `offsetX`/`offsetY` d'un clic sur le pan incliné arrivent déjà
- * dans le repère du mur. C'est ce qui remplace le lancer de rayon d'un
- * moteur 3D.
+ * LA BANDE TOUJOURS VISIBLE. D'une source carrée recouvrant un écran de
+ * rapport r (large), le navigateur ne montre que la bande verticale
+ * centrale de hauteur 1/r. La zone posable est donc tenue entre 30 % et
+ * 70 % de la hauteur de la photo : elle reste entière jusqu'à un écran de
+ * 2,4 pour 1, et une règle dédiée la resserre au-delà.
  *
- * L'ÉCHELLE. `--p3d-echelle` donne le nombre de pixels par millimètre, et
- * le script l'ajuste à la surface affichée. Les objets sont placés en
- * POURCENTAGE de leur face : ils suivent l'échelle sans la recalculer.
+ * L'ÉCHELLE N'EST PLUS CELLE DE LA PIÈCE. Sur un mur dessiné, la face
+ * valait les 5,00 m du salon. Ici elle vaut ce que la photographie montre
+ * réellement — environ 1,60 m sur 1,00 m — sinon une plaque de 80 mm
+ * tombe à quelques pixels alors que le vase, lui, fait 60 cm à l'écran.
+ * `--p3d-zone-l` et `--p3d-zone-h` portent cette dimension, et le script
+ * s'en sert pour dimensionner chaque objet posé.
  *
- * LA COULEUR DU MUR est une variable, `--p3d-mur-couleur`, écrite par le
- * script et reprise par les DEUX vues. Elle décide si une finition se voit :
- * une plaque blanche sur un mur blanc n'a aucun contraste, et c'est le vrai
- * sujet de cet écran.
+ * LA COULEUR DU MUR reste un choix du visiteur, mais c'est désormais un
+ * VOILE (`mix-blend-mode: color`) et non un aplat : il remplace la teinte
+ * sans effacer le grain ni les ombres. Ses bords tombent sur le montant de
+ * bois et sur la tablette, deux séparations déjà présentes dans l'image —
+ * aucun bord inventé ne se voit.
  */
 
 .p3d {
-  --p3d-echelle: 0.09;            /* px par mm, recalculé par le script */
-  --p3d-face-l: 5000;             /* largeur de la surface affichée, mm */
-  --p3d-face-h: 2500;             /* sa hauteur, mm */
-  --p3d-mur-couleur: #F1EEE9;     /* choisie par le visiteur */
+  /* La part de mur que la photographie montre, en millimètres réels. */
+  --p3d-zone-l: 1600;
+  --p3d-zone-h: 1000;
 
-  --p3d-encre: #16243a;
-  --p3d-encre-douce: #5a6b82;
-  --p3d-trait: #dfe5ee;
-  --p3d-fond: #f6f8fb;
+  --p3d-mur-couleur: #E4D5BC;     /* la teinte choisie par le visiteur */
+  --p3d-teinte-force: 0;          /* 0 = la photo garde sa couleur */
+  --p3d-entete: 124px;            /* l'en-tête du site, au-dessus */
+
+  --p3d-encre: #2a2119;
+  --p3d-encre-douce: #6b5c4b;
+  --p3d-trait: rgba(42, 33, 25, .16);
+  --p3d-fond: #f3ede3;
   --p3d-accent: #c9a227;
   --p3d-accent-sombre: #a8871d;
 
-  padding: 2rem 1.25rem 3rem;
-  /* UN FOND QUI A QUELQUE CHOSE À LAISSER VOIR. Sur un aplat uni, un
-     panneau à 20 % d'opacité est indiscernable d'un panneau blanc : la
-     transparence ne se lit que s'il y a une variation dessous. */
-  background:
-    radial-gradient(1100px 600px at 12% 0%, rgba(201, 162, 39, .10), transparent 60%),
-    radial-gradient(900px 700px at 92% 30%, rgba(45, 110, 170, .10), transparent 62%),
-    linear-gradient(180deg, #eef2f8 0%, var(--p3d-fond) 55%, #e8edf5 100%);
+  position: relative;
+  padding: 0;
   color: var(--p3d-encre);
 }
-
-.p3d-intro { max-width: 820px; margin: 0 auto 1.6rem; text-align: center; }
-.p3d-intro h1, .p3d-intro h2 { font-size: clamp(1.5rem, 3vw, 2.2rem); margin-bottom: .5rem; }
-.p3d-intro p { color: var(--p3d-encre-douce); margin: 0; }
-
-/* ─── Disposition : le mur, puis le récapitulatif ─────────────────────── */
-.p3d-atelier {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 1.25rem;
-  align-items: start;
-  max-width: 1600px;
-  margin: 0 auto;
-}
-@media (max-width: 1100px) {
-  .p3d-atelier { grid-template-columns: minmax(0, 1fr); }
-  .p3d-recap { position: static; }
+@media (max-width: 900px) {
+  .p3d { --p3d-entete: 86px; }
 }
 
-/* ─── La barre de réglages ────────────────────────────────────────────── */
+/* ─── Disposition ─────────────────────────────────────────────────────── */
+.p3d-atelier { margin: 0; }
+
+/* LE CADRE EST LA SCÈNE. Tout y est posé en absolu : la photo au fond, les
+   panneaux par-dessus. `overflow: hidden` est ce qui rogne la photo. */
+.p3d-cadre {
+  position: relative;
+  overflow: hidden;
+  height: clamp(540px, 74vh, 780px);
+  background: #e7dcc9;
+}
+/* PLEIN ÉCRAN sur la page dédiée. `100dvh` suit la barre d'adresse des
+   navigateurs mobiles, qui se replie au défilement ; `100vh` sert de
+   repli aux navigateurs qui ne connaissent pas l'unité. */
+.p3d--plein .p3d-cadre {
+  height: calc(100vh - var(--p3d-entete));
+  height: calc(100dvh - var(--p3d-entete));
+  border-radius: 0; border: 0;
+}
+
+/* ─── La photographie ─────────────────────────────────────────────────── */
+.p3d-decor { position: absolute; inset: 0; overflow: hidden; z-index: 0; }
+
+/* LE `cover`, ÉCRIT EN BOÎTE. `aspect-ratio: 1` avec les deux minimums à
+   100 % donne un carré du côté de la plus grande dimension du cadre :
+   c'est exactement ce que fait `background-size: cover` sur une source
+   carrée, à ceci près qu'ici la boîte existe et qu'on peut s'y accrocher. */
+.p3d-photo {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  aspect-ratio: 1 / 1;
+  min-width: 100%; min-height: 100%;
+  /* `image-set` sert le WebP (190 ko) aux navigateurs qui le lisent et
+     garde le PNG (2,4 Mo) en repli : une page d'accueil ne peut pas
+     commencer par deux mégaoctets d'image. */
+  background-image: url("../../img/sites/electricite/mur-configurateur.png");
+  background-image:
+    -webkit-image-set(url("../../img/sites/electricite/mur-configurateur.webp") type("image/webp"),
+                      url("../../img/sites/electricite/mur-configurateur.png") type("image/png"));
+  background-image:
+    image-set(url("../../img/sites/electricite/mur-configurateur.webp") type("image/webp"),
+              url("../../img/sites/electricite/mur-configurateur.png") type("image/png"));
+  background-size: 100% 100%;
+  background-position: center;
+}
+
+/* LE VOILE DE TEINTE. `color` ne remplace que la teinte et la saturation :
+   la luminance de la photo passe telle quelle, donc le crépi et les ombres
+   des feuilles d'olivier survivent au changement de couleur. Un aplat en
+   `opacity` les aurait lavés. */
+.p3d-voile {
+  position: absolute; left: 0; top: 0;
+  right: 13.8%;          /* le montant de bois : un bord déjà dans l'image */
+  bottom: 6.5%;          /* la tablette : l'autre */
+  background: var(--p3d-mur-couleur);
+  mix-blend-mode: color;
+  opacity: var(--p3d-teinte-force);
+  transition: opacity .25s ease, background-color .25s ease;
+  pointer-events: none;
+}
+
+/* ─── La zone posable ─────────────────────────────────────────────────── */
+/* Les quatre pourcentages sont relevés SUR la photographie : le montant de
+   bois commence à 86,2 % de la largeur, la tablette à 93,5 % de la
+   hauteur. Les bornes verticales, elles, tiennent la zone dans la bande
+   que le rognage laisse toujours voir. */
+.p3d-scene {
+  position: absolute;
+  left: 22%; right: 14%; top: 30%; bottom: 30%;
+  z-index: 1;
+}
+/* `display` n'est pas déclaré ci-dessus, donc `[hidden]` suffirait ; la
+   règle reste écrite parce que la précédente version a coûté une demi-
+   heure : une règle d'auteur `display: flex` l'emporte sur le `[hidden]`
+   de la feuille du navigateur, et la vue « cachée » restait dans le flux. */
+.p3d-scene[hidden] { display: none; }
+.p3d-scene:focus-visible { outline: 2px solid var(--p3d-accent); outline-offset: 4px; }
+
+/* Écran très large : le rognage vertical mord davantage, la zone se
+   resserre pour rester entière. */
+@media (min-aspect-ratio: 12/5) {
+  .p3d-scene { top: 36%; bottom: 36%; }
+}
+/* Écran étroit : c'est la largeur qui est rognée. */
+@media (max-aspect-ratio: 4/5) {
+  .p3d-scene { left: 26%; right: 26%; }
+}
+
+.p3d-panneau { position: absolute; inset: 0; }
+
+/* LA FACE EST TRANSPARENTE : le mur, c'est la photo. Elle ne sert plus
+   qu'à deux choses — recevoir le clic, et donner aux objets posés un
+   repère en pourcentages. */
+.p3d-face {
+  position: absolute; inset: 0;
+  cursor: crosshair;
+}
+.p3d-face::before {
+  content: ''; position: absolute; inset: 0;
+  border: 1px dashed rgba(42, 33, 25, .22);
+  border-radius: 4px;
+  opacity: 0; transition: opacity .2s ease;
+  pointer-events: none;
+}
+/* La zone ne se montre qu'au survol, et seulement quand un matériel est
+   pris : afficher en permanence un cadre en pointillés sur une photo
+   soignée la gâcherait pour ne rien dire. */
+.p3d.p3d-arme .p3d-face:hover::before { opacity: 1; }
+
+/* ─── Le titre ────────────────────────────────────────────────────────── */
+.p3d-enseigne {
+  position: absolute; z-index: 4;
+  top: 1.5rem; left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100% - 2rem));
+  text-align: center;
+  pointer-events: none;
+}
+.p3d-enseigne h1, .p3d-enseigne h2 {
+  margin: 0;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(1.5rem, 3.4vw, 2.6rem);
+  font-weight: 500;
+  letter-spacing: .34em;
+  text-indent: .34em;        /* rattrape l'interlettrage du dernier signe */
+  color: #3a2d20;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .55);
+}
+.p3d-enseigne p {
+  margin: .4rem 0 0;
+  font-size: .82rem;
+  color: #5d4c3a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
+}
+@media (max-width: 900px) {
+  .p3d-enseigne p { display: none; }
+}
+
+/* ─── La barre de réglages, posée en bas ──────────────────────────────── */
+/* LE PIED : l'astuce, puis la barre. Voir le commentaire du gabarit — deux
+   blocs ancrés séparément au bas du cadre finissaient par se recouvrir. */
+.p3d-pied {
+  position: absolute; z-index: 4;
+  left: 50%; bottom: 1rem; transform: translateX(-50%);
+  max-width: calc(100% - 2rem);
+  display: flex; flex-direction: column; align-items: center; gap: .45rem;
+}
 .p3d-barre {
-  display: flex; align-items: flex-end; gap: .9rem; flex-wrap: wrap;
-  background: rgba(255, 255, 255, .72);
-  border: 1px solid var(--p3d-trait);
-  border-bottom: 0;
-  border-radius: 14px 14px 0 0;
-  padding: .7rem .9rem;
+  max-width: 100%;
+  display: flex; align-items: flex-end; gap: .85rem; flex-wrap: wrap;
+  justify-content: center;
+  padding: .6rem .85rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .24);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, .5);
+  box-shadow: 0 12px 34px rgba(42, 33, 25, .16);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .p3d-barre { background: rgba(255, 255, 255, .9); }
 }
 .p3d-champ { display: flex; flex-direction: column; gap: .15rem; font-size: .74rem; }
 .p3d-champ > span { color: var(--p3d-encre-douce); font-weight: 600; }
 .p3d-champ select, .p3d-champ textarea {
   border: 1px solid var(--p3d-trait); border-radius: 8px;
-  padding: .32rem .5rem; font-size: .84rem; background: #fff;
+  padding: .32rem .5rem; font-size: .84rem;
+  background: rgba(255, 255, 255, .85);
   color: var(--p3d-encre);
 }
-.p3d-champ-bloc { display: block; margin: .9rem 0 .6rem; }
+.p3d-champ-bloc { display: block; margin: .7rem 0 .5rem; }
 .p3d-champ-bloc textarea { width: 100%; resize: vertical; }
-.p3d-boutons { margin-left: auto; display: flex; gap: .35rem; }
+.p3d-boutons { display: flex; gap: .35rem; }
 
 .p3d-btn {
   display: inline-flex; align-items: center; gap: .35rem;
-  border: 1px solid var(--p3d-trait); background: #fff; color: var(--p3d-encre);
+  border: 1px solid var(--p3d-trait);
+  background: rgba(255, 255, 255, .85); color: var(--p3d-encre);
   border-radius: 9px; padding: .34rem .62rem; font-size: .8rem; cursor: pointer;
 }
-.p3d-btn:hover { background: #f1f5fa; }
+.p3d-btn:hover { background: #fff; }
 .p3d-btn.actif {
   background: var(--p3d-encre); color: #fff; border-color: var(--p3d-encre);
 }
 .p3d-btn-primary {
-  background: var(--p3d-accent); border-color: var(--p3d-accent); color: #16243a;
+  background: var(--p3d-accent); border-color: var(--p3d-accent); color: #2a2119;
   font-weight: 600;
 }
 .p3d-btn-primary:hover:not(:disabled) { background: var(--p3d-accent-sombre); }
 .p3d-btn:disabled { opacity: .5; cursor: not-allowed; }
-.p3d-btn-large { width: 100%; padding: .6rem; font-size: .9rem; }
-
-/* ─── Le cadre qui porte les deux vues et le catalogue ────────────────── */
-.p3d-cadre {
-  position: relative;
-  border: 1px solid var(--p3d-trait);
-  border-radius: 0 0 14px 14px;
-  overflow: hidden;
-  background: #eef2f8;
-}
-
-/* ─── La scène et le pan de mur ───────────────────────────────────────── */
-/* `perspective` donne la profondeur. Une valeur courte exagère la fuite et
-   déforme le mur ; 1700 px sur un pan de 700 px laisse les plaques
-   rectangulaires, ce qui est la condition pour juger une finition. */
-.p3d-scene {
-  position: relative;
-  height: clamp(440px, 60vh, 660px);
-  display: flex; align-items: center; justify-content: center;
-  perspective: 1700px;
-  background:
-    radial-gradient(900px 520px at 50% 8%, #ffffff 0%, #eef2f8 70%, #e4e9f2 100%);
-  cursor: grab;
-  overflow: hidden;
-  touch-action: none;       /* sinon le glissement fait défiler la page */
-}
-/* `display: flex` CI-DESSUS BAT L'ATTRIBUT `hidden`. La règle du
-   navigateur, « [hidden] { display: none } », a une spécificité de (0,1,0)
-   face à la classe : masquer la scène par `hidden` ne faisait donc rien, et
-   la vue éclatée s'ouvrait SOUS le mur au lieu de le remplacer. Un défaut
-   qui ne se voit qu'en regardant la page, jamais dans le script — qui, lui,
-   faisait exactement ce qu'on lui demandait. */
-.p3d-scene[hidden] { display: none; }
-.p3d-scene.p3d-glisse { cursor: grabbing; }
-.p3d-scene:focus-visible { outline: 2px solid var(--p3d-accent); outline-offset: -2px; }
-
-/* LE PAN. Il porte la face, sa plinthe et son retour de côté. L'angle est
-   VOLONTAIREMENT FAIBLE : au-delà d'une quinzaine de degrés, une plaque
-   carrée devient un losange et la finition ne se juge plus. Le glissement
-   permet d'en sortir un peu, pour sentir le relief, jamais de basculer. */
-.p3d-panneau {
-  position: relative;
-  transform-style: preserve-3d;
-  transform: rotateX(var(--p3d-rx, 2deg)) rotateY(var(--p3d-ry, -9deg));
-  transition: transform .18s ease-out;
-}
-.p3d-panneau.p3d-sans-transition { transition: none; }
-
-.p3d-face {
-  position: relative;
-  width: calc(var(--p3d-face-l) * var(--p3d-echelle) * 1px);
-  height: calc(var(--p3d-face-h) * var(--p3d-echelle) * 1px);
-  /* PAS DE `transform-style: preserve-3d` ICI. Les objets posés sont à plat
-     DANS le plan du mur, pas en relief au-dessus : leur donner un contexte
-     3D propre ne changerait rien au rendu et désactiverait la suppression
-     des faces arrière du retour de mur. */
-  background:
-    /* LE GRAIN DU CRÉPI. Trois trames croisées très pâles : un aplat pur
-       fait écran d'ordinateur, pas mur peint, et c'est justement sur un
-       mur peint que le client doit se projeter. */
-    repeating-linear-gradient(68deg, rgba(0, 0, 0, .022) 0 1px, transparent 1px 4px),
-    repeating-linear-gradient(-54deg, rgba(0, 0, 0, .018) 0 1px, transparent 1px 5px),
-    repeating-linear-gradient(12deg, rgba(255, 255, 255, .35) 0 1px, transparent 1px 7px),
-    linear-gradient(180deg, rgba(0, 0, 0, .05), rgba(0, 0, 0, 0) 34%,
-                            rgba(0, 0, 0, .04) 100%),
-    var(--p3d-mur-couleur);
-  box-shadow:
-    inset 0 0 0 1px rgba(22, 36, 58, .10),
-    0 24px 50px rgba(22, 36, 58, .16);
-}
-
-/* Le plafond et le sol ne sont pas des murs : ils se reconnaissent à leur
-   matière, sinon le visiteur ne sait pas sur quelle surface il travaille. */
-.p3d-face.p3d-est-plafond {
-  background:
-    radial-gradient(60% 60% at 50% 40%, rgba(255, 255, 255, .9), transparent),
-    #fbfaf8;
-}
-.p3d-face.p3d-est-sol {
-  background:
-    repeating-linear-gradient(90deg, rgba(120, 90, 60, .14) 0 2px,
-                              transparent 2px 46px),
-    linear-gradient(180deg, #d9c3a5, #c9ad8a);
-}
-
-/* LA PLINTHE DONNE LE BAS DU MUR. Sans elle, une prise posée à 25 cm du sol
-   flotte au milieu de rien, et l'échelle du dessin est perdue. */
-.p3d-plinthe {
-  position: absolute; left: 0; right: 0; top: 100%;
-  height: calc(90 * var(--p3d-echelle) * 1px);
-  min-height: 7px;
-  background: linear-gradient(180deg, #ffffff, #e7e3dc);
-  box-shadow: inset 0 0 0 1px rgba(22, 36, 58, .12);
-}
-
-/* LE RETOUR DE MUR. Un rectangle pivoté sur le côté droit : il suffit à
-   dire « ceci est un mur dans une pièce » plutôt qu'un rectangle posé à
-   plat. Masqué dès qu'on le voit par le dos. */
-.p3d-cote {
-  position: absolute; top: 0; right: 0;
-  width: calc(340 * var(--p3d-echelle) * 1px);
-  height: 100%;
-  transform-origin: left center;
-  transform: rotateY(-78deg);
-  backface-visibility: hidden;
-  background: linear-gradient(90deg, rgba(0, 0, 0, .22), rgba(0, 0, 0, .06)),
-              var(--p3d-mur-couleur);
-  pointer-events: none;      /* on ne pose rien sur un retour décoratif */
-}
-
-/* La cote imprimée sous le pan : elle dit en toutes lettres la largeur
-   réelle de la surface, ce qu'aucun dessin ne peut faire seul. */
-.p3d-mesure {
-  position: absolute; left: 50%; transform: translateX(-50%);
-  bottom: .9rem;
-  font-size: .72rem; color: var(--p3d-encre-douce);
-  background: rgba(255, 255, 255, .78);
-  padding: .18rem .55rem; border-radius: 999px;
-  pointer-events: none;
-}
+.p3d-btn-large { width: 100%; justify-content: center; padding: .6rem; font-size: .88rem; }
 
 /* ─── Le catalogue, posé sur le mur ───────────────────────────────────── */
 /* PRESQUE TRANSPARENT, ET CE N'EST PAS QU'UNE QUESTION DE GOÛT. En colonne
@@ -247,15 +271,15 @@
      `none` : le panneau débordait donc sous le mur, en passant par-dessus
      la suite de la page. Deux ancrages opposés le bornent sans dépendre
      d'une hauteur que personne n'écrit. */
-  position: absolute; top: 1rem; left: 1rem; bottom: 1rem; z-index: 3;
-  width: 268px; max-width: calc(100% - 2rem);
+  position: absolute; top: 7rem; left: 1rem; bottom: 5.4rem; z-index: 3;
+  width: 272px; max-width: calc(100% - 2rem);
   display: flex; flex-direction: column;
   padding: .75rem;
-  background: rgba(255, 255, 255, .22);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-  backdrop-filter: blur(16px) saturate(1.2);
-  border: 1px solid rgba(255, 255, 255, .55);
-  box-shadow: 0 14px 38px rgba(22, 36, 58, .14);
+  background: rgba(255, 255, 255, .20);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, .5);
+  box-shadow: 0 14px 38px rgba(42, 33, 25, .16);
   border-radius: 16px;
 }
 /* Un navigateur sans `backdrop-filter` n'a pas de flou pour tenir le
@@ -263,11 +287,22 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .p3d-catalogue { background: rgba(255, 255, 255, .88); }
 }
-@media (max-width: 760px) {
-  .p3d-catalogue {
-    position: static; width: auto; max-width: none;
-    margin: .75rem; max-height: 320px;
+/* MOBILE : RIEN NE REDESCEND DANS LE FLUX. Le cadre a une hauteur fixe et
+   `overflow: hidden` ; un panneau repassé en `position: static` y serait
+   simplement coupé. Les trois panneaux restent donc posés sur la photo, et
+   c'est leur emprise qui change. */
+@media (max-width: 900px) {
+  .p3d-catalogue { top: 5.6rem; left: .6rem; bottom: 42%; width: 50vw; }
+  .p3d-pied {
+    left: .6rem; right: .6rem; transform: none;
+    bottom: auto; top: 3.4rem; max-width: none;
   }
+  .p3d-barre {
+    width: 100%;
+    flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start;
+    padding: .45rem .6rem;
+  }
+  .p3d-barre .p3d-champ, .p3d-barre .p3d-boutons { flex: 0 0 auto; }
 }
 
 .p3d-catalogue-tete {
@@ -400,16 +435,16 @@
    RÉELLE, et pas l'ordre du document. Sans `preserve-3d`, les cinq pièces
    s'empileraient à plat dans l'ordre où elles sont écrites. */
 .p3d-eclate {
-  position: relative;
-  min-height: clamp(440px, 60vh, 660px);
+  position: absolute; inset: 0; z-index: 2;
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
-  padding: 1.5rem 1rem 1rem;
-  background:
-    repeating-linear-gradient(68deg, rgba(0, 0, 0, .022) 0 1px, transparent 1px 4px),
-    repeating-linear-gradient(-54deg, rgba(0, 0, 0, .018) 0 1px, transparent 1px 5px),
-    radial-gradient(70% 70% at 60% 35%, rgba(255, 255, 255, .55), transparent),
-    var(--p3d-mur-couleur);
+  padding: 6.5rem 1rem 5.5rem;
+  /* UNE FEUILLE TRANSLUCIDE, PAS UN APLAT. La photo reste perceptible
+     derrière : on comprend qu'on regarde le même mur de plus près, et non
+     qu'on a changé d'écran. */
+  background: rgba(247, 242, 233, .74);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: blur(10px) saturate(1.1);
 }
 /* `display: flex` ci-dessus l'emporte sur le `[hidden]` de la feuille du
    navigateur : sans cette ligne, la vue eclatee reste dans le flux en vue
@@ -580,24 +615,47 @@
 }
 
 .p3d-astuce {
-  position: absolute; bottom: .6rem; left: 50%; transform: translateX(-50%);
   margin: 0; font-size: .74rem; color: var(--p3d-encre-douce);
   background: rgba(255, 255, 255, .82); padding: .22rem .6rem; border-radius: 999px;
   pointer-events: none; transition: opacity .3s;
 }
+@media (max-width: 900px) { .p3d-astuce { display: none; } }
 .p3d-astuce.p3d-efface { opacity: 0; }
 
 /* ─── Le récapitulatif ────────────────────────────────────────────────── */
+/* À DROITE, ET DE LA MÊME MATIÈRE QUE LE CATALOGUE. Les deux panneaux
+   encadrent la photo sans la rogner ; mettre celui-ci en colonne opaque
+   aurait repris au mur la largeur qu'on venait de lui rendre. */
 .p3d-recap {
-  position: sticky; top: 1rem;
-  background: #fff; border: 1px solid var(--p3d-trait); border-radius: 14px;
-  padding: .9rem 1rem 1.1rem;
+  position: absolute; z-index: 3;
+  top: 7rem; right: 1rem; bottom: 5.4rem;
+  width: 290px; max-width: calc(100% - 2rem);
+  display: flex; flex-direction: column;
+  padding: .8rem .9rem 1rem;
+  background: rgba(255, 255, 255, .20);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, .5);
+  box-shadow: 0 14px 38px rgba(42, 33, 25, .16);
+  border-radius: 16px;
+  overflow-y: auto;
 }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .p3d-recap { background: rgba(255, 255, 255, .9); }
+}
+@media (max-width: 900px) {
+  .p3d-recap {
+    top: auto; left: .6rem; right: .6rem; bottom: .6rem;
+    width: auto; max-height: 38%;
+  }
+}
+.p3d-recap h3 i { margin-right: .35rem; }
 .p3d-recap h3 { font-size: .92rem; margin: 0 0 .6rem; }
-.p3d-liste { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.p3d-liste { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .p3d-ligne {
-  display: flex; align-items: center; gap: .5rem;
-  padding: .35rem 0; border-bottom: 1px solid #f0f3f8; font-size: .8rem;
+  display: flex; align-items: center; gap: .45rem;
+  padding: .35rem 0; border-bottom: 1px solid rgba(42, 33, 25, .10);
+  font-size: .8rem;
 }
 .p3d-ligne:last-child { border-bottom: 0; }
 .p3d-ligne-puce {
@@ -607,7 +665,20 @@
 .p3d-ligne-texte { flex: 1; min-width: 0; }
 .p3d-ligne-nom { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p3d-ligne-sous { display: block; font-size: .68rem; color: var(--p3d-encre-douce); }
-.p3d-ligne-qte { font-weight: 600; }
+/* AJOUTER OU RETIRER SANS RETOURNER SUR LE MUR. Le « − » enlève le dernier
+   posé du lot, le « + » en repose un à côté : c'est le geste qu'on fait
+   quand on compte des prises, et il ne demande pas de viser au pixel. */
+.p3d-compteur { display: flex; align-items: center; gap: .18rem; flex-shrink: 0; }
+.p3d-ligne-qte { font-weight: 700; min-width: 1.6rem; text-align: center; }
+.p3d-pas {
+  width: 20px; height: 20px; padding: 0; line-height: 1;
+  border: 1px solid var(--p3d-trait); border-radius: 6px;
+  background: rgba(255, 255, 255, .8); color: var(--p3d-encre);
+  cursor: pointer; font-size: .82rem; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.p3d-pas:hover { background: #fff; }
+.p3d-pas:disabled { opacity: .4; cursor: not-allowed; }
 .p3d-liste-vide { font-size: .8rem; color: var(--p3d-encre-douce); margin: .3rem 0 0; }
 
 .p3d-total {
@@ -636,24 +707,11 @@
 /* Un plan se montre à un artisan. Sans cette règle la page s'imprimait avec
    la colonne de gauche et sans la pièce, qui sortait du cadre. */
 @media print {
-  .p3d-catalogue, .p3d-barre, .p3d-astuce, .p3d-btn,
-  .p3d-objet-retirer { display: none !important; }
-  .p3d-atelier { grid-template-columns: minmax(0, 1fr) 260px; }
-  .p3d-scene { height: 420px; page-break-inside: avoid; }
-}
-
-/* ─── Le titre de la page dédiée ──────────────────────────────────────── */
-/* L'atelier n'ouvre qu'un h2 : sur l'accueil, le h1 appartient à la bande
-   de campagne, et deux h1 dans une page désorientent un lecteur d'écran
-   autant qu'un moteur de recherche. La page dédiée, elle, n'a pas de
-   bande de campagne — ce bloc lui rend son titre de premier niveau. */
-.p3d-tete-page {
-  max-width: 1480px;
-  margin: 1.6rem auto -0.6rem;
-  padding: 0 1.1rem;
-}
-.p3d-tete-page h1 {
-  margin: 0;
-  font-size: clamp(1.5rem, 3vw, 2.1rem);
-  color: var(--p3d-encre, #16243a);
+  .p3d-catalogue, .p3d-pied, .p3d-btn, .p3d-enseigne p,
+  .p3d-objet-retirer, .p3d-pas { display: none !important; }
+  .p3d-cadre { height: 520px; page-break-inside: avoid; }
+  .p3d-recap {
+    position: static; width: auto; max-width: none; margin: 1rem 0 0;
+    background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
 }

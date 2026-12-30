@@ -2,7 +2,7 @@
 {% load static i18n %}
 
 {% block extra_css %}
-<link href="{% static 'css/sites/plan3d.css' %}?v=2" rel="stylesheet">
+<link href="{% static 'css/sites/plan3d.css' %}?v=3" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
@@ -47,7 +47,7 @@
     {% endcomment %}
     <div class="sp-hero__actions">
       <a href="{% url 'public_websites:electricite_plan3d' site.public_slug %}" class="sp-btn sp-btn--or">
-        <i class="bi bi-badge-3d" aria-hidden="true"></i>{% trans "Composer mon installation en 3D" %}
+        <i class="bi bi-badge-3d" aria-hidden="true"></i>{% trans "Ouvrir le configurateur" %}
         <i class="bi bi-arrow-right" aria-hidden="true"></i>
       </a>
       <a href="{% url 'public_websites:electricite_wizard_start' site.public_slug %}" class="sp-btn sp-btn--clair">
@@ -219,5 +219,5 @@
   section n'est pas dans la page, donc il ne coute rien quand le catalogue
   est vide et que l'atelier n'a pas ete rendu.
 {% endcomment %}
-<script src="{% static 'js/sites/plan3d.js' %}?v=2" defer></script>
+<script src="{% static 'js/sites/plan3d.js' %}?v=3" defer></script>
 {% endblock %}

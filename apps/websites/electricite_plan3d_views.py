@@ -160,7 +160,7 @@ def contexte_du_plan(site):
 
 @ensure_csrf_cookie
 def plan3d(request, site_slug):
-    """L'écran : catalogue à gauche, pièce au centre.
+    """L'écran : la photographie du mur en pleine page.
 
     `ensure_csrf_cookie` N'EST PAS DÉCORATIF. Cette page ne contient aucun
     `<form>`, donc Django n'a aucune raison de poser le témoin `csrftoken` ;
@@ -171,8 +171,12 @@ def plan3d(request, site_slug):
     ctx = _wizard_context(site)
     ctx.update(contexte_du_plan(site))
     ctx.update({
-        'page_title': 'Plan 3D de votre installation',
+        'page_title': 'Configurateur',
         'page_courante': 'plan3d',
+        # LE PLEIN ÉCRAN NE VAUT QUE SUR CETTE PAGE. Le même composant est
+        # inclus par l'accueil, où une section de 100 vh avalerait toute la
+        # page d'accueil et masquerait ce qui la suit.
+        'plein_ecran': True,
     })
     return render(request, 'websites/public/electricite/plan3d.html', ctx)
 

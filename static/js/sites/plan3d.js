@@ -1,12 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════════════════
- * Plan 3D — poser du matériel sur un pan de mur.
+ * Configurateur — poser du matériel sur une photographie de mur.
  * ═══════════════════════════════════════════════════════════════════════════
  *
- * ON TRAVAILLE UNE SURFACE À LA FOIS. La première version dessinait la
- * pièce entière : deux murs sur quatre étaient vus de biais, et une plaque
- * de 80 mm y devenait un trait. Or la finition est exactement ce que le
- * visiteur est venu regarder. Le pan est donc presque de face, et le
- * sélecteur de surface remplace la rotation.
+ * LE MUR EST UNE PHOTO, PAS UN DESSIN. Il n'y a donc plus de perspective à
+ * calculer, plus d'inclinaison à régler : la zone posable est un rectangle
+ * relevé SUR l'image, et un clic y tombe directement en coordonnées de mur.
+ * Tout le code de rotation a disparu avec le pan dessiné qu'il servait.
+ *
+ * ON TRAVAILLE UNE SURFACE À LA FOIS. Les sélecteurs de pièce et de surface
+ * ne changent pas la photo — ils changent le JEU D'OBJETS affiché. Chaque
+ * mur de chaque pièce garde les siens, et le récapitulatif les compte tous.
  *
  * RIEN N'EST PERDU EN CHANGEANT DE SURFACE. Les objets posés ailleurs
  * restent dans `etat.objets` avec leur pièce et leur surface ; ils ne sont
@@ -55,8 +58,7 @@
   var selecteurGamme = document.getElementById('p3dGamme');
   var teintes = document.getElementById('p3dTeintes');
   var teinteLibre = document.getElementById('p3dTeinteLibre');
-  var plinthe = document.getElementById('p3dPlinthe');
-  var cote = document.getElementById('p3dCote');
+  var voile = document.getElementById('p3dVoile');
 
   var vueMur = document.getElementById('p3dVueMur');
   var vueDetail = document.getElementById('p3dVueDetail');
@@ -88,126 +90,68 @@
     mur: 'nord',
     produit: null,
     finition: null,
-    objets: [],        // {cle, produit, finition, piece, surface, mur, x, y}
-    rx: 2,
-    ry: -11
+    objets: []         // {cle, produit, finition, piece, surface, mur, x, y}
   };
   var compteur = 0;
 
-  /* ── Quelle face, et de quelle taille ───────────────────────────────── */
+  /* ── L'échelle de la photographie ───────────────────────────────────── */
+  /* CE N'EST PLUS LA PIÈCE QUI DONNE L'ÉCHELLE, C'EST L'IMAGE.
+   *
+   * Sur un mur dessiné, la face valait les 5,00 m du salon et une plaque
+   * de 80 mm y faisait 1,6 % de large. Sur la photographie, la zone
+   * posable ne montre qu'environ 1,60 m de mur : y appliquer l'ancienne
+   * règle aurait donné des prises de six pixels à côté d'un vase qui, lui,
+   * fait 60 cm à l'écran. Les deux dimensions sont lues dans la feuille de
+   * style (`--p3d-zone-l`, `--p3d-zone-h`), là où le cadrage est décrit.
+   *
+   * Les dimensions de la pièce restent utilisées AILLEURS : le serveur en
+   * a besoin pour chiffrer, et le sélecteur de surface continue de séparer
+   * les objets mur par mur. */
+  var ZONE_DEFAUT = { l: 1600, h: 1000 };
+
   function dimensionsDeLaFace() {
-    var d = PIECES[etat.piece];
-    if (!d) { return { l: 5000, h: 2500 }; }
-    if (etat.surface === 'mur') {
-      // LES MURS LATÉRAUX FONT LA PROFONDEUR DE LARGE, pas la largeur.
-      // Les confondre donnait une salle de bain aussi large que longue.
-      var lateral = (etat.mur === 'est' || etat.mur === 'ouest');
-      return { l: lateral ? d.profondeur_mm : d.largeur_mm, h: d.hauteur_mm };
-    }
-    // Le plafond et le sol se regardent à plat : largeur × profondeur.
-    return { l: d.largeur_mm, h: d.profondeur_mm };
+    var style = getComputedStyle(racine);
+    var l = parseFloat(style.getPropertyValue('--p3d-zone-l'));
+    var h = parseFloat(style.getPropertyValue('--p3d-zone-h'));
+    return {
+      l: (isFinite(l) && l > 0) ? l : ZONE_DEFAUT.l,
+      h: (isFinite(h) && h > 0) ? h : ZONE_DEFAUT.h
+    };
   }
 
-  var mesure = null;
-
   function appliquerLaSurface() {
-    var dim = dimensionsDeLaFace();
-    racine.style.setProperty('--p3d-face-l', dim.l);
-    racine.style.setProperty('--p3d-face-h', dim.h);
-
-    // L'ÉCHELLE S'ADAPTE À LA SURFACE. Fixe, un mur de garage de 6 m
-    // débordait de la scène pendant qu'une salle de bain y flottait.
-    var cadre = scene.getBoundingClientRect();
-    var placeL = Math.max(320, (cadre.width || 900) - 190);
-    var placeH = Math.max(200, (cadre.height || 520) - 150);
-    var echelle = Math.min(placeL / dim.l, placeH / dim.h);
-    racine.style.setProperty('--p3d-echelle', echelle.toFixed(5));
-
     face.dataset.surface = etat.surface;
     face.dataset.mur = (etat.surface === 'mur') ? etat.mur : '';
-    face.classList.toggle('p3d-est-plafond', etat.surface === 'plafond');
-    face.classList.toggle('p3d-est-sol', etat.surface === 'sol');
-
-    // Plinthe et retour de mur n'ont de sens que sur un MUR : au plafond
-    // ils raconteraient une géométrie qui n'existe pas.
-    var surUnMur = (etat.surface === 'mur');
-    if (plinthe) { plinthe.hidden = !surUnMur; }
-    if (cote) { cote.hidden = !surUnMur; }
-
-    if (!mesure) {
-      mesure = document.createElement('p');
-      mesure.className = 'p3d-mesure';
-      scene.appendChild(mesure);
-    }
-    mesure.textContent = (dim.l / 1000).toFixed(2).replace('.', ',') + ' m × '
-                       + (dim.h / 1000).toFixed(2).replace('.', ',') + ' m';
-
     redessinerLesObjets();
   }
 
-  function appliquerLInclinaison(sansTransition) {
-    panneau.classList.toggle('p3d-sans-transition', !!sansTransition);
-    racine.style.setProperty('--p3d-rx', etat.rx + 'deg');
-    racine.style.setProperty('--p3d-ry', etat.ry + 'deg');
-  }
-
-  /* ── Incliner un peu, jamais basculer ───────────────────────────────── */
+  /* IL N'Y A PLUS RIEN À FAIRE GLISSER. Le mur est une photographie prise
+   * de face : l'incliner reviendrait à déformer l'image. Les quelque
+   * soixante lignes de rotation, de bornes d'angle et de capture de
+   * pointeur qui vivaient ici ont été retirées avec le pan dessiné
+   * qu'elles servaient — un réglage sans effet visible est pire qu'absent.
+   * `glisse` reste déclaré à faux : la pose le consulte pour ne pas poser
+   * un objet à la fin d'un geste. */
   var glisse = null;
 
-  scene.addEventListener('pointerdown', function (ev) {
-    if (ev.target.closest('.p3d-objet')) { return; }
-    glisse = { x: ev.clientX, y: ev.clientY, rx: etat.rx, ry: etat.ry,
-               bouge: false };
-    scene.classList.add('p3d-glisse');
-    scene.setPointerCapture(ev.pointerId);
-  });
-
-  scene.addEventListener('pointermove', function (ev) {
-    if (!glisse) { return; }
-    var dx = ev.clientX - glisse.x;
-    var dy = ev.clientY - glisse.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) { glisse.bouge = true; }
-    // ON BORNE SERRÉ. Au-delà d'une vingtaine de degrés une plaque carrée
-    // devient un losange : le visiteur ne peut plus juger la finition,
-    // qui est la seule raison d'être de cet écran.
-    etat.ry = Math.max(-26, Math.min(26, glisse.ry + dx * 0.16));
-    etat.rx = Math.max(-14, Math.min(14, glisse.rx + dy * 0.12));
-    appliquerLInclinaison(true);
-  });
-
-  function finDeGlisse(ev) {
-    if (!glisse) { return; }
-    if (glisse.bouge && astuce) { astuce.classList.add('p3d-efface'); }
-    glisse = null;
-    scene.classList.remove('p3d-glisse');
-    if (ev && ev.pointerId !== undefined) {
-      try { scene.releasePointerCapture(ev.pointerId); } catch (e) { /* relâché */ }
-    }
-  }
-  scene.addEventListener('pointerup', finDeGlisse);
-  scene.addEventListener('pointercancel', finDeGlisse);
-  scene.addEventListener('pointerleave', finDeGlisse);
-
-  scene.addEventListener('keydown', function (ev) {
-    var pas = ev.shiftKey ? 8 : 3;
-    if (ev.key === 'ArrowLeft') { etat.ry = Math.max(-26, etat.ry - pas); }
-    else if (ev.key === 'ArrowRight') { etat.ry = Math.min(26, etat.ry + pas); }
-    else if (ev.key === 'ArrowUp') { etat.rx = Math.min(14, etat.rx + pas); }
-    else if (ev.key === 'ArrowDown') { etat.rx = Math.max(-14, etat.rx - pas); }
-    else { return; }
-    ev.preventDefault();
-    appliquerLInclinaison(false);
-  });
-
   /* ── La couleur du mur ──────────────────────────────────────────────── */
+  /* UNE PASTILLE SANS TEINTE REND SA COULEUR À LA PHOTO. Sans elle, le
+   * visiteur qui essayait « terracotta » ne pouvait plus revenir au mur
+   * d'origine : il n'existait aucune valeur signifiant « pas de voile ».
+   * C'est `--p3d-teinte-force` qui décide, pas la couleur elle-même. */
   function poserLaTeinte(couleur, pastille) {
-    racine.style.setProperty('--p3d-mur-couleur', couleur);
+    var nue = !couleur;
+    racine.style.setProperty('--p3d-teinte-force', nue ? '0' : '.62');
+    if (!nue) { racine.style.setProperty('--p3d-mur-couleur', couleur); }
+    if (voile) { voile.hidden = false; }
     if (teintes) {
       teintes.querySelectorAll('.p3d-teinte').forEach(function (b) {
         b.classList.toggle('actif', b === pastille);
       });
     }
-    if (teinteLibre && pastille !== teinteLibre) { teinteLibre.value = couleur; }
+    if (teinteLibre && pastille !== teinteLibre && couleur) {
+      teinteLibre.value = couleur;
+    }
   }
 
   if (teintes) {
@@ -249,6 +193,10 @@
 
     consigne.textContent = messageDePose(produit, etat.finition);
     blocFinitions.hidden = false;
+    // Le liseré de la zone posable n'apparaît QUE lorsqu'un matériel est
+    // pris : un cadre en pointillés permanent abîmerait la photographie
+    // pour ne rien apprendre à personne.
+    racine.classList.add('p3d-arme');
   }
 
   function pastilleDeFinition(f, idActif, auClic) {
@@ -302,6 +250,7 @@
   boutonAnnuler.addEventListener('click', function () {
     etat.produit = null; etat.finition = null;
     blocFinitions.hidden = true;
+    racine.classList.remove('p3d-arme');
     document.querySelectorAll('.p3d-article.actif')
       .forEach(function (b) { b.classList.remove('actif'); });
   });
@@ -446,6 +395,48 @@
     rafraichirLeRecap();
   }
 
+  /* ── Ajouter ou retirer un poste sans retourner sur le mur ─────────── */
+  /* POURQUOI CES DEUX BOUTONS. Compter des prises, c'est « encore une,
+   * encore une » — pas viser un point précis sur une photo. Le « + »
+   * repose le même produit dans la même finition, décalé d'une largeur et
+   * demie pour qu'il ne se superpose pas au précédent ; `borner` ramène le
+   * doublon dans le mur quand on arrive au bord. */
+  function ajouterUn(lot) {
+    var modele = lot.objets[lot.objets.length - 1];
+    var dim = dimensionsDeLaFace();
+    var pas = (lot.produit.largeur_mm / dim.l) * 150;
+    compteur += 1;
+    var pose = borner(modele.x + pas, modele.y, lot.produit);
+    // Au bord, le décalage est annulé : on redescend alors d'une hauteur
+    // et demie plutôt que d'empiler deux objets au même endroit.
+    if (Math.abs(pose.x - modele.x) < 0.3) {
+      pose = borner(modele.x - pas, modele.y, lot.produit);
+    }
+    etat.objets.push({
+      cle: 'o' + compteur,
+      produit: modele.produit,
+      finition: modele.finition,
+      piece: modele.piece,
+      surface: modele.surface,
+      mur: modele.mur,
+      x: pose.x,
+      y: pose.y
+    });
+    redessinerLesObjets();
+    rafraichirLeRecap();
+  }
+
+  function boutonDePas(signe, titre, auClic) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'p3d-pas';
+    b.textContent = signe;
+    b.title = titre;
+    b.setAttribute('aria-label', titre);
+    b.addEventListener('click', auClic);
+    return b;
+  }
+
   /* ── Regrouper : le récapitulatif et la vue détaillée en vivent ─────── */
   function groupes() {
     var par = {};
@@ -486,13 +477,28 @@
           '<span class="p3d-ligne-nom"></span>' +
           '<span class="p3d-ligne-sous"></span>' +
         '</span>' +
-        '<span class="p3d-ligne-qte"></span>';
+        '<span class="p3d-compteur">' +
+          '<span class="p3d-ligne-qte"></span>' +
+        '</span>';
       // textContent et non innerHTML : le nom vient du catalogue, donc de
       // l'exploitant, mais rien ne justifie de lui laisser poser du HTML
       // dans une page publique.
       li.querySelector('.p3d-ligne-nom').textContent = g.produit.nom;
       li.querySelector('.p3d-ligne-sous').textContent = g.finition.nom;
-      li.querySelector('.p3d-ligne-qte').textContent = '×' + g.objets.length;
+      li.querySelector('.p3d-ligne-qte').textContent = g.objets.length;
+
+      var lot = g;
+      var compteurLigne = li.querySelector('.p3d-compteur');
+      compteurLigne.insertBefore(
+        boutonDePas('\u2212', 'Retirer un ' + g.produit.nom, function () {
+          retirerUn(lot.objets[lot.objets.length - 1].cle);
+        }),
+        compteurLigne.firstChild);
+      compteurLigne.appendChild(
+        boutonDePas('+', 'Ajouter un ' + g.produit.nom, function () {
+          ajouterUn(lot);
+        }));
+
       listeRecap.appendChild(li);
     });
 
@@ -731,7 +737,6 @@
   /* ── Démarrage ──────────────────────────────────────────────────────── */
   if (selecteurSurface) { lireLaSurfaceChoisie(); }
   appliquerLaSurface();
-  appliquerLInclinaison(true);
   peindreLesVignettes();
   rafraichirLeRecap();
 })();

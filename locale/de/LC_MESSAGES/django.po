@@ -1601,3 +1601,22 @@ msgstr "Olivgrün"
 
 msgid "Vue éclatée"
 msgstr "Explosionsansicht"
+
+msgid "CONFIGURATEUR"
+msgstr "KONFIGURATOR"
+
+msgid "Configurateur"
+msgstr "Konfigurator"
+
+msgid "La couleur de la photo"
+msgstr "Die Farbe des Fotos"
+
+msgid "Ouvrir le configurateur"
+msgstr "Konfigurator öffnen"
+
+msgid ""
+"Posez votre appareillage sur le mur, ajoutez ou retirez des postes, et "
+"recevez le devis correspondant."
+msgstr ""
+"Platzieren Sie Ihre Geräte an der Wand, fügen Sie Posten hinzu oder "
+"entfernen Sie sie, und erhalten Sie das passende Angebot."
