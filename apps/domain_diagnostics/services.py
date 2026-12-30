@@ -225,6 +225,164 @@ def check_nginx(run):
     return result
 
 
+def check_cloudflare_tunnel(run):
+    """Le tunnel qui porte réellement le trafic.
+
+    POURQUOI CE CONTRÔLE EXISTE
+
+    Les cinq autres vérifient la zone, l'enregistrement DNS, le mode SSL, la
+    réponse HTTP et nginx. Sur cette installation, nginx n'est PAS sur le
+    chemin : un tunnel cloudflared parle directement à gunicorn. Quand un
+    site ne répondait plus, la zone était verte, le DNS juste, le SSL
+    correct — et le diagnostic s'arrêtait exactement avant la cause. Trois
+    pannes vécues, toutes diagnostiquées à la main : un tunnel éteint, un
+    nom d'hôte sans règle d'ingress, et une règle reprise d'un autre site
+    qui menait vers le mauvais service.
+
+    COMMENT ON RELIE UN DOMAINE À SON TUNNEL
+
+    Par le CNAME, et uniquement par lui : un nom servi par un tunnel pointe
+    vers « <uuid>.cfargotunnel.com ». Ce lien n'existe nulle part ailleurs
+    dans l'API. Un domaine sans ce CNAME n'est pas servi par un tunnel, et
+    le contrôle se retire sans rien dire — il ne doit pas transformer une
+    architecture différente en problème.
+
+    AUCUNE RÉPARATION AUTOMATIQUE
+
+    Réécrire la configuration d'ingress remplace la LISTE ENTIÈRE des règles
+    du tunnel, donc celles de tous les autres domaines qu'il sert. Un bouton
+    « réparer » qui peut couper quatre sites pour en rétablir un n'est pas
+    une réparation. Le diagnostic dit précisément quoi changer ; le geste
+    reste humain.
+    """
+    target = run.target
+    result = {'ok': False, 'skipped': False, 'tunnel_id': '', 'nom': '',
+              'etat': '', 'connecteurs': 0, 'service': '', 'error': ''}
+
+    try:
+        client = CloudflareClient()
+        zone_id = _resolve_zone_id(client, target)
+
+        # Tous les enregistrements du nom, sans filtrer sur le type : le
+        # type attendu de la cible vaut « A » par défaut, et un domaine de
+        # tunnel porte un CNAME. Filtrer aurait rendu ce contrôle muet
+        # précisément là où il sert.
+        enregistrements = client.list_dns_records(zone_id=zone_id,
+                                                  name=target.domain)
+        tunnel_id = None
+        for enregistrement in enregistrements or []:
+            tunnel_id = client.tunnel_id_depuis_cname(
+                enregistrement.get('content'))
+            if tunnel_id:
+                break
+
+        if not tunnel_id:
+            result.update(ok=True, skipped=True,
+                          error='Ce domaine n\'est pas servi par un tunnel.')
+            return result
+
+        result['tunnel_id'] = tunnel_id
+
+        account_id = client.premier_compte_id()
+        if not account_id:
+            result['error'] = ('Aucun compte Cloudflare lisible avec ce '
+                               'jeton.')
+            _create_issue(
+                run, 'tunnel_non_verifie', 'warning',
+                'Tunnel non vérifié : compte Cloudflare illisible',
+                'Le domaine passe par le tunnel ' + tunnel_id + ', mais le '
+                'jeton ne permet pas de lister les comptes. Lire un tunnel '
+                'demande la permission « Cloudflare Tunnel: Read » au niveau '
+                'du COMPTE, pas de la zone.')
+            return result
+
+        tunnel = client.get_tunnel(account_id, tunnel_id)
+        if not tunnel:
+            _create_issue(
+                run, 'tunnel_introuvable', 'critical',
+                'Le tunnel désigné par le DNS n\'existe pas',
+                target.domain + ' pointe vers ' + tunnel_id +
+                '.cfargotunnel.com, mais ce tunnel est inconnu de ce compte '
+                'Cloudflare. Un tunnel supprimé et recréé change '
+                'd\'identifiant : l\'ancien CNAME continue de résoudre et '
+                'ne mène plus nulle part.')
+            return result
+
+        result['nom'] = tunnel.get('name') or ''
+        etat = (tunnel.get('status') or '').lower()
+        result['etat'] = etat
+
+        connecteurs = client.list_tunnel_connections(account_id, tunnel_id)
+        result['connecteurs'] = len(connecteurs or [])
+
+        # « inactive » et « down » ne veulent pas dire la même chose, et la
+        # différence change ce qu'il faut aller faire : la première est une
+        # configuration jamais terminée, la seconde est une panne.
+        if etat == 'inactive':
+            _create_issue(
+                run, 'tunnel_hors_service', 'critical',
+                'Le tunnel n\'a jamais été connecté',
+                'Le tunnel « ' + result['nom'] + ' » existe chez Cloudflare '
+                'mais aucun connecteur ne s\'est jamais présenté. Le service '
+                'cloudflared n\'a donc jamais démarré avec ce jeton de '
+                'tunnel sur le serveur.')
+        elif etat == 'down' or result['connecteurs'] == 0:
+            _create_issue(
+                run, 'tunnel_hors_service', 'critical',
+                'Le tunnel ne répond plus',
+                'Le tunnel « ' + result['nom'] + ' » est déclaré « ' + etat +
+                ' » et compte ' + str(result['connecteurs']) + ' connecteur(s) '
+                'actif(s). Cloudflare reçoit les requêtes et n\'a personne à '
+                'qui les passer : le visiteur voit une erreur 1033 ou 502. '
+                'Vérifiez le service cloudflared sur le serveur.')
+        elif etat == 'degraded':
+            _create_issue(
+                run, 'tunnel_degrade', 'warning',
+                'Le tunnel est dégradé',
+                'Le tunnel « ' + result['nom'] + ' » répond encore, avec ' +
+                str(result['connecteurs']) + ' connecteur(s). Une partie des '
+                'liaisons est tombée : le service tient, sans marge.')
+
+        # ── La règle d'ingress : ce domaine mène-t-il où l'on croit ? ──
+        regle = client.regle_d_ingress(account_id, tunnel_id, target.domain)
+        if regle is None:
+            _create_issue(
+                run, 'tunnel_ingress_manquant', 'critical',
+                'Aucune règle d\'ingress pour ce domaine',
+                'Le tunnel « ' + result['nom'] + ' » est en bonne santé, mais '
+                'aucune de ses règles ne nomme ' + target.domain + '. La '
+                'requête tombe sur la règle attrape-tout, qui renvoie '
+                'généralement une erreur 404 ou 1016. C\'est le cas qui '
+                'ressemble le plus à « le DNS est bon et le site ne répond '
+                'pas ».')
+            return result
+
+        result['service'] = regle.get('service') or ''
+        attendu = (target.expected_tunnel_service or '').strip()
+        if attendu and result['service'] != attendu:
+            _create_issue(
+                run, 'tunnel_ingress_inattendu', 'warning',
+                'La règle d\'ingress mène ailleurs',
+                target.domain + ' est routé vers ' + result['service'] +
+                ' alors que ' + attendu + ' est attendu. Une règle reprise '
+                'd\'un autre site donne un domaine qui résout, un tunnel '
+                'vert, et une page qui ne vient pas du bon endroit.')
+
+        result['ok'] = not run.issues.filter(
+            status='open', issue_type__startswith='tunnel_').exists()
+        return result
+
+    except CloudflareAPIError as exc:
+        result['error'] = str(exc)
+        _create_issue(
+            run, 'tunnel_non_verifie', 'warning',
+            'Impossible de vérifier le tunnel', str(exc) +
+            ' — lire un tunnel demande la permission « Cloudflare Tunnel: '
+            'Read » au niveau du COMPTE. Un jeton taillé pour les zones '
+            'seules échoue ici.')
+        return result
+
+
 # ── Orchestrateur ────────────────────────────────────────────────────────────
 
 def run_domain_diagnostic(target, user=None):
@@ -243,6 +401,12 @@ def run_domain_diagnostic(target, user=None):
         'local_dns':      check_local_dns(run),
         'cloudflare_dns': check_cloudflare_dns(run),
         'cloudflare_ssl': check_cloudflare_ssl(run),
+        # AVANT le contrôle HTTP, et ce n'est pas cosmétique : quand le
+        # tunnel est à terre, le HTTP échoue forcément, et lire « erreur
+        # HTTP » puis « tunnel hors service » laisse croire à deux
+        # problèmes. Dans l'ordre inverse, la cause se lit avant sa
+        # conséquence.
+        'cloudflare_tunnel': check_cloudflare_tunnel(run),
         'http':           check_http(run),
         'nginx':          check_nginx(run),
     }

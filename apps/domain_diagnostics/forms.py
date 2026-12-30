@@ -22,6 +22,7 @@ class DomainDiagnosticTargetForm(forms.ModelForm):
             'website', 'cloudflare_zone', 'domain', 'brand_key', 'target_type',
             'expected_origin_ip', 'expected_record_type', 'expected_record_content',
             'expected_proxy', 'expected_ssl_mode', 'expected_https_status',
+            'expected_tunnel_service',
             'is_active', 'auto_repair_enabled',
         ]
         widgets = {
@@ -36,6 +37,7 @@ class DomainDiagnosticTargetForm(forms.ModelForm):
             'expected_proxy':           forms.Select(attrs={'class': 'orion-select'}),
             'expected_ssl_mode':        forms.TextInput(attrs={'class': 'orion-input', 'placeholder': 'strict'}),
             'expected_https_status':    forms.NumberInput(attrs={'class': 'orion-input'}),
+            'expected_tunnel_service':  forms.TextInput(attrs={'class': 'orion-input', 'placeholder': 'http://127.0.0.1:9000 — laisser vide pour ne pas juger'}),
             'is_active':                forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'auto_repair_enabled':      forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }

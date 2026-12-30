@@ -307,15 +307,28 @@
             <input type="hidden" name="numero_de_serie"
                    value="{{ d.numero_de_serie|default:d.wwn }}">
             <div class="d-flex flex-column">
+              {% comment %}
+                « Nom du volume » ne disait pas CE QUE LE NOM DEVIENT. Il
+                devient un dossier — /mnt/orion-<nom> — et c'est sous ce
+                dossier que le volume apparaîtra ensuite dans « Déplacer
+                vers ». Sans cela, on ne sait ni quoi écrire, ni où le
+                disque atterrira. L'aperçu se met à jour pendant la frappe :
+                c'est plus court à lire qu'une phrase d'explication.
+              {% endcomment %}
               <label class="form-label small mb-0"
-                     for="etiquette-{{ forloop.counter }}">Nom du volume
-                <span class="text-muted">(minuscules)</span></label>
+                     for="etiquette-{{ forloop.counter }}">Nom du volume</label>
               <input type="text" id="etiquette-{{ forloop.counter }}"
                      name="etiquette" class="form-control form-control-sm"
-                     style="max-width:150px" value="{{ etiquette_proposee }}"
+                     style="max-width:170px" value="{{ etiquette_proposee }}"
                      pattern="[a-z0-9][a-z0-9-]{0,23}" required
+                     data-apercu-montage="montage-{{ forloop.counter }}"
+                     title="Minuscules, chiffres et tirets, 24 caractères au plus."
                      autocapitalize="none" spellcheck="false"
                      autocomplete="off">
+              <span class="text-muted" style="font-size:.72rem">
+                sera monté sur
+                <code id="montage-{{ forloop.counter }}">/mnt/orion-{{ etiquette_proposee }}</code>
+              </span>
             </div>
             <div class="d-flex flex-column">
               <label class="form-label small mb-0"
@@ -358,15 +371,19 @@
                 que le bouton ne marchait pas.
               {% endcomment %}
               <label class="form-label small mb-0"
-                     for="etiquette-{{ forloop.counter }}">Nom du volume
-                <span class="text-muted">(minuscules)</span></label>
+                     for="etiquette-{{ forloop.counter }}">Nom du volume</label>
               <input type="text" id="etiquette-{{ forloop.counter }}"
                      name="etiquette" class="form-control form-control-sm"
-                     style="max-width:150px" value="{{ etiquette_proposee }}"
+                     style="max-width:170px" value="{{ etiquette_proposee }}"
                      pattern="[a-z0-9][a-z0-9-]{0,23}"
+                     data-apercu-montage="montage-v-{{ forloop.counter }}"
                      title="Minuscules, chiffres et tirets, 24 caractères au plus."
                      autocapitalize="none" spellcheck="false"
                      autocomplete="off">
+              <span class="text-muted" style="font-size:.72rem">
+                sera monté sur
+                <code id="montage-v-{{ forloop.counter }}">/mnt/orion-{{ etiquette_proposee }}</code>
+              </span>
             </div>
             <button class="orion-btn sm primary" type="submit">
               <i class="bi bi-hdd me-1"></i>Préparer ce disque
@@ -735,6 +752,28 @@
 {% endblock %}
 
 {% block extra_js %}
+<script>
+// L'aperçu du point de montage, mis à jour pendant la frappe.
+//
+// « Nom du volume » ne disait pas ce que le nom devient. Il devient un
+// dossier — /mnt/orion-<nom> — et c'est sous ce dossier que le volume
+// apparaîtra ensuite dans « Déplacer vers ». Montrer le chemin coûte une
+// ligne et évite d'avoir à l'expliquer.
+//
+// Le motif HTML du champ refuse les majuscules, et son refus est MUET :
+// l'aperçu les met en minuscules sous les yeux de l'utilisateur, pour que
+// la règle se voie avant de bloquer l'envoi.
+(function () {
+  document.querySelectorAll('[data-apercu-montage]').forEach(function (champ) {
+    var cible = document.getElementById(champ.dataset.apercuMontage);
+    if (!cible) { return; }
+    champ.addEventListener('input', function () {
+      var nom = champ.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+      cible.textContent = nom ? '/mnt/orion-' + nom : '/mnt/orion-…';
+    });
+  });
+})();
+</script>
 <script>
 // Le recensement des fichiers, demandé APRÈS l'affichage.
 //

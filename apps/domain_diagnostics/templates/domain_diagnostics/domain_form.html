@@ -77,6 +77,26 @@
           {{ form.expected_https_status }}
         </div>
 
+        {% comment %}
+          Ce gabarit nomme ses champs UN PAR UN : un champ ajouté au
+          formulaire et oublié ici n'apparaît jamais à l'écran, sans la
+          moindre erreur pour le signaler. Un test garde ce point.
+        {% endcomment %}
+        <div class="col-md-8">
+          <label class="form-label fw-semibold" for="{{ form.expected_tunnel_service.id_for_label }}">
+            Service attendu derrière le tunnel
+          </label>
+          {{ form.expected_tunnel_service }}
+          <div class="form-text">
+            Laissez vide pour ne pas juger : le diagnostic rapportera alors
+            vers quoi la règle d'ingress mène, sans le signaler comme un
+            problème. Renseigné, un écart devient un avertissement — c'est
+            le cas d'une règle reprise d'un autre site, qui donne un domaine
+            qui résout, un tunnel vert, et une page qui vient d'ailleurs.
+          </div>
+          {% if form.expected_tunnel_service.errors %}<div class="text-danger small mt-1">{{ form.expected_tunnel_service.errors }}</div>{% endif %}
+        </div>
+
         <div class="col-12 d-flex gap-4">
           <div class="form-check">
             {{ form.is_active }}
