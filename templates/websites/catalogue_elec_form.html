@@ -11,7 +11,13 @@
 
 
 {% block content %}
-<form method="post" novalidate>
+{% comment %}
+  `enctype="multipart/form-data"` N'EST PAS DÉCORATIF. Sans lui le
+  navigateur poste les champs en texte et n'envoie AUCUN fichier : la fiche
+  s'enregistre, le message de succès s'affiche, et l'image n'existe nulle
+  part. Un défaut qui ne se voit que sur la page publique, plus tard.
+{% endcomment %}
+<form method="post" enctype="multipart/form-data" novalidate>
   {% csrf_token %}
 
   {% if form.errors or formset.non_form_errors %}
@@ -52,6 +58,22 @@
             <div class="col-12">
               <label class="form-label form-label-sm">{% trans "Description courte" %}</label>{{ form.description }}
             </div>
+            <div class="col-12">
+              <label class="form-label form-label-sm">{% trans "Image du produit" %}</label>
+              <div class="d-flex align-items-start gap-3">
+                {% if produit.image %}
+                <img src="{{ produit.image.url }}" alt=""
+                     class="border rounded bg-body-tertiary p-1"
+                     style="width:76px;height:76px;object-fit:contain;flex:0 0 auto">
+                {% endif %}
+                <div class="flex-grow-1">
+                  {{ form.image }}
+                  <div class="form-text">
+                    {% trans "C'est cette image que le visiteur voit apparaître sur le mur du configurateur. Un PNG détouré, vu de face, donne le meilleur résultat. Sans image, le matériel est dessiné à partir des couleurs de sa finition." %}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -78,7 +100,7 @@
             </div>
             <div class="col-md-6">
               <label class="form-label form-label-sm">{% trans "Icône" %}</label>{{ form.icon }}
-              <div class="form-text">{% trans "Un nom d'icône Bootstrap, par exemple bi-outlet." %}</div>
+              <div class="form-text">{% trans "Un nom d'icône Bootstrap, par exemple bi-outlet. Utilisée seulement si aucune image n'est fournie." %}</div>
             </div>
             <div class="col-md-3">
               <label class="form-label form-label-sm">{% trans "Ordre" %}</label>{{ form.position }}
@@ -102,6 +124,7 @@
         <div class="orion-card-body">
           <p class="small text-muted">
             {% trans "Au moins une finition est nécessaire : sans elle, le matériel n'apparaît pas sur le plan, car rien ne dit de quelle couleur le dessiner. La première couleur est la plaque, la seconde le mécanisme." %}
+            {% trans "Une image par finition est facultative : à défaut, celle du produit est utilisée." %}
           </p>
           {{ formset.management_form }}
           {% for f in formset.forms %}
@@ -110,6 +133,17 @@
             <div class="row g-2 align-items-end">
               <div class="col-12">
                 <label class="form-label form-label-sm mb-0">{% trans "Nom" %}</label>{{ f.name }}
+              </div>
+              <div class="col-12">
+                <label class="form-label form-label-sm mb-0">{% trans "Image de cette finition" %}</label>
+                <div class="d-flex align-items-center gap-2">
+                  {% if f.instance.image %}
+                  <img src="{{ f.instance.image.url }}" alt=""
+                       class="border rounded bg-body-tertiary"
+                       style="width:38px;height:38px;object-fit:contain;flex:0 0 auto">
+                  {% endif %}
+                  <div class="flex-grow-1">{{ f.image }}</div>
+                </div>
               </div>
               <div class="col-3">
                 <label class="form-label form-label-sm mb-0">{% trans "Plaque" %}</label>{{ f.color_hex }}
