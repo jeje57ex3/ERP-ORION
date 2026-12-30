@@ -13,6 +13,53 @@
   --dashboard-radius:    0.875rem;
   --dashboard-shadow:    0 2px 12px rgba(33, 45, 68, 0.08);
   --dashboard-shadow-lg: 0 8px 30px rgba(33, 45, 68, 0.14);
+  /* Le filet des en-tetes, pieds et separateurs de liste, et le fond
+     legerement creuse des pieds de widget. Ces deux teintes etaient
+     ecrites EN DUR -- quatre filets et deux fonds. Une couleur en dur
+     ne suit aucun theme, et
+     c'est par la que le mode sombre fuyait meme une fois la palette
+     corrigee. Valeurs inchangees en mode clair. */
+  --dashboard-hairline:  rgba(206, 215, 229, 0.5);
+  --dashboard-sunken:    rgba(240, 244, 249, 0.4);
+}
+
+/* ─── Mode sombre ─────────────────────────────────────────────────────────
+ *
+ * LE DEFAUT CORRIGE (30/12/2026) : « probleme mode sombre sur les widgets ».
+ * Les cartes restaient BLANCHES sur une page sombre -- mesure sur capture.
+ *
+ * La cause n'est pas le vol de variables decrit dans `orion-neo.css` : c'est
+ * une ABSENCE. Cette feuille declare sa PROPRE palette (`--dashboard-*`),
+ * que personne d'autre ne definit, et elle n'avait aucun bloc sombre. Les
+ * widgets se peignaient donc en clair quel que soit le theme, pendant que la
+ * barre laterale, l'en-tete et le fond de page suivaient `orion-neo.css`.
+ *
+ * CE BLOC DOIT RESTER APRES `:root`. `:root` et `[data-theme="dark"]` ont
+ * EXACTEMENT la meme specificite -- pseudo-classe contre selecteur
+ * d'attribut, (0,1,0) -- donc seul l'ORDRE tranche. Remonte au-dessus, ce
+ * bloc ne s'appliquerait jamais, et la regle aurait pourtant l'air juste.
+ * `tests/test_mode_sombre_widgets.py` garde cet ordre.
+ *
+ * Les teintes reprennent les jetons de `orion-neo.css` pour que les widgets
+ * appartiennent au meme dessin que le reste de l'ecran.
+ */
+[data-theme="dark"] {
+  /* `--dashboard-primary` sert d'ENCRE FORTE (valeur d'un KPI, survol d'une
+     ligne) : en sombre elle doit donc s'eclaircir. Elle servait aussi de
+     depart au degrade d'accueil, qui est traite a part plus bas -- sans
+     quoi ce degrade irait du blanc au noir. */
+  --dashboard-primary:   #E4EAF2;
+  --dashboard-secondary: #27C0DD;
+  --dashboard-accent:    #58D6EF;
+  --dashboard-bg:        rgba(26, 32, 42, 0.60);
+  --dashboard-surface:   rgba(44, 53, 67, 0.55);
+  --dashboard-border:    rgba(255, 255, 255, 0.10);
+  --dashboard-text:      #E4EAF2;
+  --dashboard-muted:     #A0ABBD;
+  --dashboard-shadow:    0 2px 12px rgba(0, 0, 0, 0.45);
+  --dashboard-shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.55);
+  --dashboard-hairline:  rgba(255, 255, 255, 0.08);
+  --dashboard-sunken:    rgba(26, 32, 42, 0.45);
 }
 
 /* ─── Layout ─────────────────────────────────────────────── */
@@ -47,7 +94,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 1rem 1.25rem 0.75rem;
-  border-bottom: 1px solid rgba(206, 215, 229, 0.5);
+  border-bottom: 1px solid var(--dashboard-hairline);
   gap: 0.75rem;
 }
 
@@ -130,8 +177,8 @@
 
 .dashboard-widget-footer {
   padding: 0.6rem 1.25rem;
-  border-top: 1px solid rgba(206, 215, 229, 0.5);
-  background: rgba(240, 244, 249, 0.4);
+  border-top: 1px solid var(--dashboard-hairline);
+  background: var(--dashboard-sunken);
 }
 
 /* ─── Raccourcis ─────────────────────────────────────────── */
@@ -248,7 +295,7 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.65rem 0;
-  border-bottom: 1px solid rgba(206, 215, 229, 0.4);
+  border-bottom: 1px solid var(--dashboard-hairline);
   text-decoration: none;
   color: var(--dashboard-text);
   transition: background 0.15s;
@@ -476,4 +523,114 @@
     font-size: 0.78rem;
     padding: 0.35rem 0.75rem;
   }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * MODE SOMBRE — LES TROIS CHOSES QUE LA PALETTE NE RATTRAPE PAS
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+
+/* ── 1. Le bandeau d'accueil ─────────────────────────────────────────────
+   Son degrade part de `--dashboard-primary`, devenue une encre CLAIRE en
+   mode sombre : tel quel, il irait du blanc au noir. Il est donc redonne
+   ici en dur, et reste le seul bloc volontairement fonce des deux themes. */
+[data-theme="dark"] .dashboard-welcome {
+  background: linear-gradient(135deg, #202733, #0A1320);
+  border: 1px solid var(--dashboard-border);
+}
+
+/* ── 2. Les priorites ────────────────────────────────────────────────────
+   Trois couleurs choisies pour du texte sur BLANC. Sur un fond sombre,
+   #DC2626 tombe sous le seuil de lisibilite ; on remonte les trois d'un
+   cran plutot que de changer de teinte, pour que le code couleur reste
+   celui que l'utilisateur connait. */
+[data-theme="dark"] .priority-urgent { color: #F87171; }
+[data-theme="dark"] .priority-high   { color: #FBBF24; }
+[data-theme="dark"] .priority-low    { color: #9BA6B7; }
+
+/* ── 3. Les fonds pastel ecrits dans l'attribut `style` ──────────────────
+ *
+ * Quatre-vingt-dix environ, repartis dans 34 gabarits de widgets :
+ * « background:#FEE2E2 » pour une alerte, « #DCFCE7 » pour un succes, et
+ * ainsi de suite. UN STYLE EN LIGNE BAT TOUTE FEUILLE : seul `!important`
+ * peut les atteindre. Meme procede que la section 14e de `orion-neo.css`,
+ * et pour la meme raison.
+ *
+ * ON NE LE FAIT QU'EN MODE SOMBRE : en clair ces pastilles sont justes et
+ * font partie du dessin. Et on ne change QUE LE FOND -- la couleur du
+ * texte et de l'icone posee a cote reste celle du gabarit, qui porte le
+ * code couleur (rouge pour un retard, vert pour un succes).
+ *
+ * Les selecteurs citent la valeur litterale, avec le drapeau `i` : les
+ * gabarits ecrivent la meme teinte tantot en majuscules tantot en
+ * minuscules (`#DCFCE7` et `#dcfce7`), et une seule regle couvre alors les
+ * deux. Ils sont portes par `.dashboard-widget` pour ne jamais deborder
+ * hors d'un widget.
+ *
+ * POURQUOI PAS CORRIGER LES 34 GABARITS : il faudrait y introduire une
+ * classe par teinte, donc relire 90 emplacements dont chacun peut casser
+ * le mode CLAIR, qui lui fonctionne. Le cout n'est pas du bon cote.
+ * Ajouter une pastille ici reste une ligne.
+ */
+[data-theme="dark"] .dashboard-widget [style*="background:#fee2e2" i],
+[data-theme="dark"] .dashboard-widget [style*="background-color:#fee2e2" i] {
+  background: rgba(239, 68, 68, 0.18) !important;
+}
+[data-theme="dark"] .dashboard-widget [style*="background:#fef3c7" i],
+[data-theme="dark"] .dashboard-widget [style*="background-color:#fef3c7" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#fef9c3" i] {
+  background: rgba(245, 158, 11, 0.18) !important;
+}
+[data-theme="dark"] .dashboard-widget [style*="background:#dcfce7" i],
+[data-theme="dark"] .dashboard-widget [style*="background-color:#dcfce7" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#f0fdf4" i] {
+  background: rgba(34, 197, 94, 0.18) !important;
+}
+[data-theme="dark"] .dashboard-widget [style*="background:#e0f2fe" i],
+[data-theme="dark"] .dashboard-widget [style*="background-color:#e0f2fe" i] {
+  background: rgba(14, 165, 233, 0.18) !important;
+}
+[data-theme="dark"] .dashboard-widget [style*="background:#f5f3ff" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#e0e7ff" i] {
+  background: rgba(129, 140, 248, 0.18) !important;
+}
+/* Les gris : ils n'ont pas de code couleur a preserver, donc ils prennent
+   simplement la surface creusee du theme. */
+[data-theme="dark"] .dashboard-widget [style*="background:#f0f4f9" i],
+[data-theme="dark"] .dashboard-widget [style*="background-color:#f0f4f9" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#f3f6fa" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#f3f4f6" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#f7f9fc" i],
+[data-theme="dark"] .dashboard-widget [style*="background:#f8f9fa" i] {
+  background: var(--dashboard-sunken) !important;
+}
+
+/* ── 4. Les couleurs de widget, mesurees sur fond sombre ─────────────────
+ *
+ * Chaque widget porte SA couleur (`DashboardWidget.color`), ecrite dans
+ * l'attribut `style` de sa pastille d'en-tete. Treize teintes en tout,
+ * choisies pour du texte sur BLANC. Mesure du contraste de chacune contre
+ * la surface sombre (#242C38) : CINQ passent sous 3:1, dont le rouge des
+ * alertes (2,91) et le violet des documents (2,47). Elles portent pourtant
+ * un code couleur que l'utilisateur lit d'un coup d'oeil -- les remplacer
+ * par une teinte neutre reviendrait a l'effacer.
+ *
+ * `brightness()` eclaircit sans changer la teinte : le rouge reste rouge.
+ * A 1,35 les douze teintes utiles repassent au-dessus de 3:1 (calcule, pas
+ * estime). Le filtre porte sur la pastille entiere -- fond ET glyphe --
+ * ce qui est voulu : les deux derivent de la meme couleur.
+ */
+[data-theme="dark"] .dashboard-widget-title .widget-icon,
+[data-theme="dark"] .dashboard-widget .widget-header i {
+  filter: brightness(1.35) saturate(1.05);
+}
+
+/* L'ARDOISE EST LE SEUL CAS QU'AUCUN FACTEUR NE SAUVE. `#212D44` est
+   l'encre de marque posee par la migration 0003 : quasi noire, elle reste
+   sous 1,6:1 meme eclaircie de moitie, parce qu'elle appartient a la
+   famille du FOND en mode sombre. Sur un fond clair elle dit « neutre » ;
+   sur un fond sombre, « neutre » s'ecrit avec l'encre du theme. */
+[data-theme="dark"] .dashboard-widget [style*="color:#212d44" i] {
+  color: var(--dashboard-text) !important;
 }
