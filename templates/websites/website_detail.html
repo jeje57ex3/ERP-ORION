@@ -13,7 +13,7 @@
       <div class="detail-meta">
         <span class="badge-status badge-{% if website.status == 'published' %}paid{% elif website.status == 'draft' %}pending{% elif website.status == 'archived' %}cancelled{% else %}info{% endif %}">{{ website.get_status_display }}</span>
         <span class="badge-status badge-info">{{ website.get_site_type_display }}</span>
-        {% if website.domain %}<span><i class="bi bi-globe me-1"></i>{{ website.domain }}</span>{% endif %}
+        {% if website.domaine_affiche %}<span><i class="bi bi-globe me-1"></i>{{ website.domaine_affiche }}</span>{% endif %}
         <span>{{ website.get_language_display }}</span>
       </div>
     </div>
@@ -165,8 +165,15 @@
       </div>
       {% endif %}
 
+      {% comment %}
+        `domaine_affiche` et non `website.domain` : le CharField hérité est
+        vide dès que le domaine a été créé par l'écran des domaines, et la
+        fiche d'un site LIVE s'affichait alors sans aucune adresse. La vue
+        pose ici ce que le serveur sert vraiment — voir
+        `poser_les_domaines`.
+      {% endcomment %}
       {# ── Domaine personnalisé ── #}
-      {% if website.domain %}
+      {% if website.domaine_affiche %}
       <div class="col-12 col-md-6">
         <div class="d-flex align-items-center gap-2 rounded p-2 border bg-light">
           <div class="flex-shrink-0">
@@ -175,15 +182,15 @@
           <div class="flex-grow-1 overflow-hidden">
             <div class="small text-muted fw-semibold mb-0" style="font-size:.68rem;letter-spacing:.08em;text-transform:uppercase">{% trans "Domaine personnalisé" %}</div>
             <div class="d-flex align-items-center gap-1">
-              <code class="small text-truncate d-block" style="font-size:.78rem;max-width:260px">https://{{ website.domain }}/</code>
+              <code class="small text-truncate d-block" style="font-size:.78rem;max-width:260px">https://{{ website.domaine_affiche }}/</code>
               <button class="btn btn-link orion-btn sm p-0 text-muted flex-shrink-0"
                       title="{% trans 'Copier' %}"
-                      onclick="navigator.clipboard.writeText('https://{{ website.domain }}/');this.innerHTML='<i class=\'bi bi-check-lg text-success\'></i>';setTimeout(()=>this.innerHTML='<i class=\'bi bi-clipboard\'></i>',2000)">
+                      onclick="navigator.clipboard.writeText('https://{{ website.domaine_affiche }}/');this.innerHTML='<i class=\'bi bi-check-lg text-success\'></i>';setTimeout(()=>this.innerHTML='<i class=\'bi bi-clipboard\'></i>',2000)">
                 <i class="bi bi-clipboard"></i>
               </button>
             </div>
           </div>
-          <a href="https://{{ website.domain }}/" target="_blank" class="btn btn-outline-secondary orion-btn sm flex-shrink-0">
+          <a href="https://{{ website.domaine_affiche }}/" target="_blank" class="btn btn-outline-secondary orion-btn sm flex-shrink-0">
             <i class="bi bi-box-arrow-up-right"></i>
           </a>
         </div>
@@ -294,7 +301,17 @@
     <div class="erp-card">
       <div class="orion-orion-card-header"><h6 class="card-title mb-0"><i class="bi bi-info-circle me-1 text-primary"></i>{% trans "Informations" %}</h6></div>
       <div class="info-grid">
-        <div class="info-item"><label>{% trans "Domaine" %}</label><div class="value {% if not website.domain %}empty{% endif %}">{{ website.domain|default:"—" }}</div></div>
+        <div class="info-item"><label>{% trans "Domaine" %}</label><div class="value {% if not website.domaine_affiche %}empty{% endif %}">{{ website.domaine_affiche|default:"—" }}</div></div>
+        {% if website.domaines_en_attente %}
+        <div class="info-item">
+          <label>{% trans "En attente de propagation" %}</label>
+          <div class="value">
+            {% for d in website.domaines_en_attente %}{{ d.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            — <a href="{% url 'websites:domain_settings' website.pk %}"
+                 class="text-decoration-none">{% trans "propager" %}</a>
+          </div>
+        </div>
+        {% endif %}
         {% if website.subdomain %}<div class="info-item"><label>{% trans "Sous-domaine" %}</label><div class="value">{{ website.subdomain }}</div></div>{% endif %}
         <div class="info-item"><label>{% trans "Email contact" %}</label><div class="value {% if not website.contact_email %}empty{% endif %}">{{ website.contact_email|default:"—" }}</div></div>
         <div class="info-item"><label>{% trans "Téléphone" %}</label><div class="value {% if not website.contact_phone %}empty{% endif %}">{{ website.contact_phone|default:"—" }}</div></div>

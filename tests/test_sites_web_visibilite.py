@@ -189,3 +189,124 @@ def test_les_compteurs_suivent_la_portee_affichee(deux_entreprises):
 
     assert restreint.context['ecommerce_count'] == 0
     assert elargi.context['ecommerce_count'] == 1
+
+
+# ── 4. Le domaine réel, et non l'ancien champ texte ──────────────────────────
+#
+# « Le site s-peace.com tourne et est actif, fais-le apparaître dans les sites
+# web sur l'ERP. » (30/12/2026)
+#
+# Il apparaissait — SANS SON ADRESSE. La carte ne lisait que `Website.domain`,
+# un CharField hérité, alors que les domaines créés par l'écran des domaines
+# vivent dans la table `WebsiteDomain`. Celui de s-peace.com y était, et le
+# champ texte du site était vide : un site qui répondait 200 s'affichait donc
+# sans aucun domaine, et le seul lien proposé était « /sites/<slug>/ » — que
+# le commentaire du gabarit décrit lui-même comme faux pour un site livré en
+# fichiers.
+
+
+def _domaine(site, nom, **extra):
+    from apps.websites.models import WebsiteDomain
+
+    valeurs = {
+        'website': site, 'company': site.company, 'domain': nom,
+        'domain_type': 'root', 'target_type': 'website',
+        'status': 'active', 'dns_verified': True,
+    }
+    valeurs.update(extra)
+    return WebsiteDomain.objects.create(**valeurs)
+
+
+@pytest.mark.django_db
+def test_le_domaine_de_la_table_apparait_meme_si_le_champ_texte_est_vide(
+        deux_entreprises):
+    """LE DÉFAUT RAPPORTÉ, reproduit tel quel."""
+    site = deux_entreprises['local']
+    assert site.domain == '', 'la situation testee suppose le champ vide'
+    _domaine(site, 's-peace.com')
+    deux_entreprises['connecter']('patron', super_admin=True)
+
+    reponse = deux_entreprises['client'].get(reverse('websites:website_list'))
+    contenu = reponse.content.decode()
+
+    assert 's-peace.com' in contenu, (
+        "le site repond sur ce domaine et l'ecran ne le nomme pas")
+    assert 'https://s-peace.com/' in contenu, 'le domaine doit etre cliquable'
+
+
+@pytest.mark.django_db
+def test_un_domaine_que_le_serveur_ne_sert_pas_n_est_pas_offert_en_lien(
+        deux_entreprises):
+    """LA RETENUE QUI COMPTE.
+
+    Afficher une adresse qui répond 400 est PIRE que de n'en afficher
+    aucune : on la clique, on obtient une erreur, et on cherche la panne
+    dans le site alors qu'elle est dans la propagation du domaine. Le
+    critère est donc exactement celui de `DomaineVitrineMiddleware` —
+    `status='active'` OU `dns_verified` — et rien de plus large.
+    """
+    site = deux_entreprises['local']
+    _domaine(site, 'pas-encore-propage.fr', status='pending',
+             dns_verified=False)
+    deux_entreprises['connecter']('patron', super_admin=True)
+
+    reponse = deux_entreprises['client'].get(reverse('websites:website_list'))
+    contenu = reponse.content.decode()
+
+    vu = reponse.context['websites'][0]
+    assert vu.domaines_servis == []
+    assert [d.domain for d in vu.domaines_en_attente] == [
+        'pas-encore-propage.fr']
+    assert 'https://pas-encore-propage.fr/' not in contenu, (
+        'un domaine non propage ne doit pas etre offert en lien')
+    # Mais il est NOMMÉ, et l'écran dit quoi en faire : « en attente » se
+    # corrige d'un bouton, « aucun domaine » ne se corrige pas.
+    assert 'pas-encore-propage.fr' in contenu
+    assert 'propager' in contenu.lower()
+
+
+@pytest.mark.django_db
+def test_l_ancien_champ_texte_reste_affiche_quand_il_est_seul(
+        deux_entreprises):
+    """Des sites plus anciens n'ont que lui : le faire disparaître les
+    priverait de leur adresse."""
+    site = deux_entreprises['local']
+    site.domain = 'ancien-site.fr'
+    site.save(update_fields=['domain'])
+    deux_entreprises['connecter']('patron', super_admin=True)
+
+    contenu = deux_entreprises['client'].get(
+        reverse('websites:website_list')).content.decode()
+
+    assert 'ancien-site.fr' in contenu
+
+
+@pytest.mark.django_db
+def test_le_domaine_principal_passe_devant(deux_entreprises):
+    """Deux domaines servis, et l'un est le principal : c'est lui qu'on
+    attend en tête, pas l'ordre d'insertion."""
+    site = deux_entreprises['local']
+    _domaine(site, 'zzz-alias.fr')
+    _domaine(site, 'aaa-principal.fr', is_primary=True)
+    deux_entreprises['connecter']('patron', super_admin=True)
+
+    reponse = deux_entreprises['client'].get(reverse('websites:website_list'))
+
+    vu = reponse.context['websites'][0]
+    assert [d.domain for d in vu.domaines_servis] == ['aaa-principal.fr',
+                                                      'zzz-alias.fr']
+
+
+@pytest.mark.django_db
+def test_le_domaine_d_un_site_ne_fuit_pas_chez_une_autre_entreprise(
+        deux_entreprises):
+    """La cloison vaut aussi pour les domaines : ils arrivent par une
+    requête de plus (`prefetch_related`), donc par un chemin qui pourrait
+    contourner le filtre de la liste."""
+    _domaine(deux_entreprises['siecle'], 'siecle.shop')
+    deux_entreprises['connecter']('employe', super_admin=False)
+
+    contenu = deux_entreprises['client'].get(
+        reverse('websites:website_list')).content.decode()
+
+    assert 'siecle.shop' not in contenu

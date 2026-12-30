@@ -916,6 +916,14 @@ def _hote_autorise(hote):
     cache.clear()
     avant = list(settings.ALLOWED_HOSTS)
     try:
+        # ON RETIRE L'HOTE AVANT DE MESURER. `ALLOWED_HOSTS` est un etat
+        # GLOBAL que le middleware lui-meme alimente : tout test anterieur
+        # ayant ouvert une page sur cet hote l'y a laisse, et sans ce
+        # nettoyage cette fonction rendrait True sans que le middleware ait
+        # rien autorise. Mesure : lancee seule la suite passait, lancee
+        # apres `test_site_siecle_shop.py` deux tests echouaient -- la
+        # sonde mesurait la trace du voisin.
+        settings.ALLOWED_HOSTS[:] = [h for h in avant if h != hote]
         requete = _requete(hote)
         HotesDesSitesMiddleware(lambda r: None).process_request(requete)
         return hote in settings.ALLOWED_HOSTS
