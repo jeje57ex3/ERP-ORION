@@ -33,6 +33,10 @@ urlpatterns = [
     # simple rafraichissement de page.
     path(_P + 'disques/preparer/', views.stockage_preparer_disque,
          name='stockage_preparer_disque'),
+    path(_P + 'disques/repartition/', views.stockage_repartition,
+         name='stockage_repartition'),
+    path(_P + 'disques/demonter/', views.stockage_demonter,
+         name='stockage_demonter'),
     path(_P + 'disques/deplacer/', views.stockage_deplacer,
          name='stockage_deplacer'),
     path(_P + 'disques/operation/<int:pk>/liberer/',

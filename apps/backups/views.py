@@ -19,6 +19,7 @@ from .services import (
     create_database_backup, create_media_backup, create_full_backup,
     verify_backup_integrity, restore_backup, get_backup_stats,
     create_portable_backup, import_portable_backup,
+    EspaceDisqueInsuffisant,
 )
 
 
@@ -198,7 +199,16 @@ def backup_import(request):
     if request.method == 'POST':
         form = BackupImportForm(request.POST, request.FILES)
         if form.is_valid():
-            log = import_portable_backup(form.cleaned_data['file'], created_by=request.user)
+            # Le refus pour disque plein arrive AVANT qu'une ligne de
+            # suivi existe : l'import ecrit l'archive telechargee en premier,
+            # donc rien n'est encore en base a marquer en echec. On le
+            # rattrape ici pour que l'ecran dise pourquoi, au lieu d'un 500.
+            try:
+                log = import_portable_backup(form.cleaned_data['file'], created_by=request.user)
+            except EspaceDisqueInsuffisant as manque:
+                messages.error(request, str(manque))
+                return redirect('backups:import')
+
             if log.status == 'success':
                 messages.success(
                     request,

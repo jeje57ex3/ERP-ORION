@@ -47,6 +47,141 @@ def _find_executable(name, fallback_paths):
     return name  # laisse subprocess échouer avec un message clair
 
 
+# ─── La place libre, avant d'écrire ──────────────────────────────────────────
+#
+# LE DÉFAUT CORRIGÉ. Ce module n'a jamais regardé l'espace restant. Le
+# 12/12/2026 la racine de la VM est tombée à ZÉRO octet libre : 130 Go de
+# sauvegardes dans storage/backups, plus 2,1 Go dans un dossier nommé
+# « D:\SAUVEGARDE-ERP » créé par une destination saisie avec un chemin
+# Windows. Avec zéro octet, Django ne peut plus écrire une session, Redis ne
+# peut plus écrire son journal, et TOUTE l'application répond 500 — y compris
+# la page de connexion, donc y compris l'écran de santé qui aurait montré le
+# problème.
+#
+# La sauvegarde a donc pris le serveur avec elle. Une sauvegarde doit pouvoir
+# ÉCHOUER ; elle ne doit jamais empêcher le reste de fonctionner.
+#
+# OÙ EST LE PLANCHER. Pas dans un nouveau réglage : dans le seuil
+# `disk_free_gb` que l'écran /orion-admin/sante-systeme/seuils/ permet déjà
+# de modifier. Un exploitant qui descend ce seuil le descend pour les deux
+# usages à la fois — l'alerte et le refus d'écrire — ce qui est le
+# comportement attendu quand on n'a qu'un bouton.
+
+PLANCHER_LIBRE_GO_PAR_DEFAUT = 5.0
+
+# Une archive compressée ne fait pas la taille de sa source, et un dump SQL
+# ne fait pas la taille de la base. On ne cherche pas la justesse : on
+# cherche à ne pas commencer une écriture qu'on ne peut pas finir. D'où une
+# estimation volontairement prudente, tirée de la dernière sauvegarde
+# réussie du même périmètre.
+MARGE_D_ESTIMATION = 1.25
+
+
+class EspaceDisqueInsuffisant(Exception):
+    """Lève quand écrire la sauvegarde mettrait le disque sous le plancher."""
+
+
+def plancher_libre_go():
+    """Le plancher en Go, lu dans le seuil réglable depuis l'interface.
+
+    Ordre : le seuil `disk_free_gb` de l'écran des seuils, puis le réglage
+    BACKUP_MIN_FREE_GB, puis 5 Go. Le seuil d'alerte vaut « attention » ;
+    c'est bien lui qu'on veut comme plancher d'écriture, pas le seuil
+    critique : refuser d'écrire AU MOMENT où l'alerte se déclenche laisse
+    encore de la marge pour agir.
+    """
+    try:
+        from apps.system_health.models import AlertThreshold
+        seuil = AlertThreshold.objects.filter(
+            sensor_type='disk_free_gb', enabled=True).first()
+        if seuil is not None and seuil.warning_threshold:
+            return float(seuil.warning_threshold)
+    except Exception:
+        # L'app de santé peut être absente d'une installation réduite, et
+        # sa table peut ne pas exister pendant une migration. Un plancher
+        # par défaut vaut mieux qu'une sauvegarde qui plante.
+        pass
+    return float(getattr(settings, 'BACKUP_MIN_FREE_GB',
+                         PLANCHER_LIBRE_GO_PAR_DEFAUT))
+
+
+def place_libre_go(chemin) -> float:
+    """Les Go libres sur le volume qui porte ce chemin."""
+    cible = Path(chemin)
+    while not cible.exists() and cible != cible.parent:
+        cible = cible.parent
+    return shutil.disk_usage(str(cible)).free / 1e9
+
+
+def taille_estimee_go(scope, company=None) -> float:
+    """Ce que pèsera sans doute cette sauvegarde, d'après la précédente.
+
+    Zéro si on n'a aucun précédent : on ne bloque pas une première
+    sauvegarde sur une estimation qu'on n'a pas. Le plancher, lui,
+    s'applique toujours.
+    """
+    try:
+        from apps.backups.models import BackupJob
+        precedente = (BackupJob.objects
+                      .filter(scope=scope, company=company, status='success',
+                              file_size__gt=0)
+                      .order_by('-created_at')
+                      .values_list('file_size', flat=True)
+                      .first())
+    except Exception:
+        return 0.0
+    if not precedente:
+        return 0.0
+    return (precedente / 1e9) * MARGE_D_ESTIMATION
+
+
+def verifier_la_place(chemin, taille_attendue_go=0.0):
+    """Lève EspaceDisqueInsuffisant si l'écriture passerait sous le plancher.
+
+    Le message est écrit pour être lu dans l'interface par quelqu'un qui ne
+    connaît pas la machine : il dit ce qu'il y a, ce qu'il faudrait, et où
+    aller.
+    """
+    plancher = plancher_libre_go()
+    libre = place_libre_go(chemin)
+    reste = libre - taille_attendue_go
+
+    if reste >= plancher:
+        return
+
+    if taille_attendue_go:
+        detail = (f'{libre:.1f} Go libres, cette sauvegarde en demande '
+                  f'environ {taille_attendue_go:.1f} Go')
+    else:
+        detail = f'{libre:.1f} Go libres'
+
+    raise EspaceDisqueInsuffisant(
+        f'Sauvegarde refusée faute de place : {detail}, et il faut garder '
+        f'au moins {plancher:.1f} Go libres pour que l\'application '
+        f'continue de fonctionner. Libérez de l\'espace depuis '
+        f'Santé système › Disques, ou baissez le seuil « Espace disque '
+        f'libre » dans Santé système › Seuils.')
+
+
+def _refuser_si_le_disque_est_plein(job, chemin, taille_attendue_go=0.0):
+    """Garde commune aux créations : marque le job en échec et le renvoie.
+
+    On renvoie un BackupJob en échec plutôt que de laisser remonter
+    l'exception : l'écran du Centre sauvegardes montre alors la ligne et sa
+    raison, ce qui est le seul endroit où l'exploitant regarde.
+    """
+    try:
+        verifier_la_place(chemin, taille_attendue_go)
+    except EspaceDisqueInsuffisant as manque:
+        job.status = 'failed'
+        job.error_message = str(manque)
+        job.finished_at = timezone.now()
+        job.duration_seconds = 0
+        job.save()
+        return job
+    return None
+
+
 def get_backup_storage_path(company=None, scope='database') -> Path:
     base = Path(settings.BASE_DIR) / 'storage' / 'backups'
     if scope == 'core':
@@ -175,6 +310,11 @@ def create_database_backup(company=None, scope='company_database', created_by=No
         created_by=created_by,
     )
 
+    refus = _refuser_si_le_disque_est_plein(
+        job, path, taille_estimee_go(scope, company))
+    if refus is not None:
+        return refus
+
     t0 = time.time()
     try:
         success, err = _run_mysqldump(db_name, file_path)
@@ -201,6 +341,11 @@ def create_media_backup(company=None, created_by=None):
         started_at=timezone.now(),
         created_by=created_by,
     )
+
+    refus = _refuser_si_le_disque_est_plein(
+        job, path, taille_estimee_go('media_files', company))
+    if refus is not None:
+        return refus
 
     t0 = time.time()
     try:
@@ -350,6 +495,11 @@ def create_portable_backup(created_by=None, include_mobile_builds=False):
         created_by=created_by,
     )
 
+    refus = _refuser_si_le_disque_est_plein(
+        job, path, taille_estimee_go('portable_export', None))
+    if refus is not None:
+        return refus
+
     t0 = time.time()
     try:
         db_cfg = _get_db_config()
@@ -412,6 +562,13 @@ def import_portable_backup(uploaded_file, created_by=None):
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
     path = get_backup_storage_path(scope='portable')
     file_path = str(path / f'import_{ts}_{uploaded_file.name}')
+
+    # Le seul chemin ou la taille est connue AVANT d'ecrire : le fichier est
+    # deja la, cote client. On compte double, parce que l'archive est ecrite
+    # PUIS decompressee a cote. C'est cet import qui a laisse un fichier de
+    # 556 Mo sur le disque de production, jamais purge depuis le 11/10.
+    octets = getattr(uploaded_file, 'size', 0) or 0
+    verifier_la_place(path, (octets * 2) / 1e9)
 
     with open(file_path, 'wb') as f:
         for chunk in uploaded_file.chunks():

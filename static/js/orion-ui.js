@@ -504,9 +504,55 @@ function convertDjangoMessages() {
     debug:   'info'
   };
 
-  document.querySelectorAll('.erp-alert, .alert').forEach(el => {
+  /* CE SÉLECTEUR ÉTAIT « .erp-alert, .alert », ET C'ÉTAIT UN DÉFAUT GRAVE.
+   *
+   * Cette fonction s'appelle convertDjangoMessages : elle est faite pour
+   * les bandeaux éphémères du framework (« Enregistré », « Accès
+   * refusé »), qu'elle transforme en notification volante avant de les
+   * retirer. Mais elle prenait TOUTE alerte Bootstrap de la page —
+   * y compris les encadrés explicatifs qui font partie de l'écran et qui
+   * doivent rester.
+   *
+   * Mesuré sur /orion-admin/sante-systeme/disques/ : la carte « Les
+   * disques de la machine » arrivait complète dans le HTML servi et
+   * ressortait VIDE du DOM. Sans JavaScript : 3 201 caractères et deux
+   * alertes. Avec : rien. Deux conséquences, l'une plus grave que
+   * l'autre :
+   *
+   *   — l'explication « l'assistant de partitionnement n'est pas installé »
+   *     disparaissait, laissant un titre sans corps ;
+   *   — surtout, le formulaire de préparation d'un disque CONTENANT des
+   *     données est écrit DANS une .alert-danger (c'est l'encadré rouge
+   *     qui prévient que le formatage efface tout). Le bouton de formatage
+   *     était donc supprimé avec elle.
+   *
+   * C'est ce qui se voyait comme « impossible de gérer de nouveaux disques »
+   * et « toujours pas de bouton de formatage ».
+   *
+   * DEUX GARDES, pas une. La portée au conteneur des messages
+   * (erp_base.html pose `.messages-container`) suffirait aujourd'hui ;
+   * le refus de toucher une alerte INTERACTIVE protège les écrans à venir,
+   * où personne ne se souviendra de cette règle. Une alerte qui contient
+   * un formulaire, un bouton ou un lien n'est pas un message : c'est une
+   * partie de la page.
+   */
+  const INTERACTIF = 'form, button, input, select, textarea, a[href]';
+
+  document.querySelectorAll('.messages-container .erp-alert, ' +
+                            '.messages-container .alert, ' +
+                            '.erp-alert[data-toast], .alert[data-toast]')
+          .forEach(el => {
     const text = el.textContent.trim();
     if (!text) { el.remove(); return; }
+    /* La garde « interactive » NE S'APPLIQUE PAS aux messages du
+     * framework : erp_base.html leur pose un `<button class="btn-close">`,
+     * si bien qu'une règle naïve les aurait TOUS écartés et supprimé
+     * d'un coup toutes les notifications de l'ERP. Elle ne protège donc
+     * que les alertes marquées `data-toast`, qui vivent dans le corps
+     * d'une page et peuvent porter autre chose que du texte. */
+    if (!el.closest('.messages-container') && el.querySelector(INTERACTIF)) {
+      return;
+    }
 
     let type = 'info';
     for (const [cls, toastType] of Object.entries(typeMap)) {

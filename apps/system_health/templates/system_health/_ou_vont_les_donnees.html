@@ -1,0 +1,87 @@
+{% comment %}
+  Le recensement des fichiers, sorti du rendu de la page.
+
+  POURQUOI. Mesurer la taille réelle de chaque emplacement parcourt des
+  dizaines de milliers de fichiers. Mesuré sur une machine de
+  développement : TRENTE SECONDES avant le premier pixel, pour un tableau
+  qu'on ne regarde pas en arrivant. Pendant ce temps l'écran des disques —
+  le seul endroit d'où l'on peut agir quand un disque se remplit — restait
+  inutilisable.
+
+  Le résultat est mis en cache cinq minutes côté service ; c'est le PREMIER
+  appel après expiration qui coûte. Le sortir du rendu rend ce coût
+  invisible : la page s'affiche tout de suite avec ses actions, et ce
+  tableau arrive quand il est prêt.
+{% endcomment %}
+<!-- Répartition des données par emplacement -->
+{% if breakdown.rows %}
+<div class="orion-card mt-3">
+  <div class="d-flex justify-content-between align-items-center mb-1">
+    <h2 class="h6 mb-0"><i class="bi bi-folder2-open me-2"></i>Où vont les données</h2>
+    <span class="text-muted small">{{ breakdown.total_gb }} Go analysés</span>
+  </div>
+  <p class="text-muted small mb-3">
+    Taille réelle de chaque emplacement et politique de purge associée.
+    {% if breakdown.never_purged_gb %}
+    <strong class="text-warning">{{ breakdown.never_purged_gb }} Go</strong>
+    occupent des emplacements qui ne se vident jamais d'eux-mêmes.
+    {% endif %}
+  </p>
+
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead class="small text-muted">
+        <tr>
+          <th>Emplacement</th>
+          <th style="width:16%">Disque</th>
+          <th class="text-end" style="width:100px">Taille</th>
+          <th style="width:22%">Part</th>
+          <th style="width:26%">Purge</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in breakdown.rows %}
+        <tr>
+          <td>
+            <div class="fw-600">
+              {% if r.never_purged %}<i class="bi bi-exclamation-circle text-warning me-1"
+                 title="Cet emplacement ne se vide jamais automatiquement"></i>{% endif %}
+              {{ r.label }}
+            </div>
+            <div class="text-muted store-path text-truncate" title="{{ r.path }}">{{ r.path }}</div>
+          </td>
+          <td>
+            {% if r.mountpoint %}
+              <code class="small">{{ r.mountpoint }}</code>
+              <div class="text-muted small">{{ r.volume_free_gb }} Go libres</div>
+            {% else %}<span class="text-muted small">—</span>{% endif %}
+          </td>
+          <td class="text-end">
+            {% if r.gb >= 1 %}<span class="fw-600">{{ r.gb }} Go</span>
+            {% else %}{{ r.mb }} Mo{% endif %}
+          </td>
+          <td>
+            <div class="store-bar">
+              <div class="store-bar-fill {% if r.never_purged %}never{% endif %}"
+                   style="width:{{ r.percent }}%"></div>
+            </div>
+            <span class="text-muted small">{{ r.percent }}%</span>
+          </td>
+          <td class="small {% if r.never_purged %}text-warning{% else %}text-muted{% endif %}">
+            {{ r.purge }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="text-muted small mb-0 mt-3">
+    Les sauvegardes lancées à la main et les exports portables ne sont jamais
+    purgés automatiquement : seules celles rattachées à une planification active
+    le sont. Supprimez-les depuis
+    <a href="{% url 'backups:dashboard' %}">Sauvegardes</a> plutôt qu'au niveau
+    du système, afin que la base reste cohérente.
+  </p>
+</div>
+{% endif %}
