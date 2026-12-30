@@ -131,16 +131,59 @@
         d'interface, et le script root la refuserait de toute façon.
       {% endcomment %}
       {% if assistant_disponible and '/mnt/orion-' in d.mountpoint %}
+      {% comment %}
+        LES DOSSIERS QUI PEUVENT VENIR ICI, proposés depuis le disque et non
+        depuis le tableau plus bas. « Mettre les différents dossiers sur ce
+        disque » se pense en regardant le disque : il fallait jusqu'ici
+        descendre dans un tableau, trouver la ligne de la catégorie, puis
+        rechoisir ce volume dans une liste déroulante.
+
+        « Copier » et non « basculer » : c'est le geste attendu quand on
+        désigne un disque — emmener ce qui est déjà là. Le basculement sans
+        copie reste disponible dans « Placement des fichiers », plus bas.
+      {% endcomment %}
+      <div class="mt-2 pt-2 border-top">
+        <div class="text-muted" style="font-size:.72rem">Mettre sur ce disque :</div>
+        <div class="d-flex flex-wrap gap-1 mt-1">
+          {% for placement in placements %}
+            {% if placement.deplacable %}
+              {% if placement.volume.point_de_montage != d.mountpoint %}
+              <form method="post"
+                    action="{% url 'system_health:stockage_deplacer' %}"
+                    class="d-inline"
+                    onsubmit="return confirm('Copier « {{ placement.nom|escapejs }} » vers {{ d.mountpoint|escapejs }} ? Chaque fichier sera relu pour contrôle, et l\'ancien emplacement conservé jusqu\'à ce que vous demandiez sa suppression.')">
+                {% csrf_token %}
+                <input type="hidden" name="categorie" value="{{ placement.cle }}">
+                <input type="hidden" name="volume" value="{{ d.mountpoint }}">
+                <input type="hidden" name="mode" value="copier_basculer">
+                <button type="submit" class="orion-btn sm btn-outline-primary"
+                        {% if operation_en_cours %}disabled title="Une opération de stockage est déjà en cours."{% endif %}>
+                  <i class="bi bi-box-arrow-in-down me-1"></i>{{ placement.nom }}
+                </button>
+              </form>
+              {% else %}
+              <span class="orion-badge success" title="Déjà sur ce disque">
+                <i class="bi bi-check2 me-1"></i>{{ placement.nom }}
+              </span>
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+
+      {% comment %}
+        DÉMONTER EN UN CLIC. Il fallait recopier le point de montage à la
+        main. La vue refuse déjà de démonter un volume qui porte des données
+        de l'ERP — c'est cette garde-là qui protège, pas la recopie — et la
+        fenêtre du navigateur nomme le volume.
+      {% endcomment %}
       <form method="post"
             action="{% url 'system_health:stockage_demonter' %}"
-            class="mt-2 d-flex gap-2 align-items-center"
-            onsubmit="return this.confirmation.value === this.point_de_montage.value
-                      || (alert('Recopiez le point de montage pour confirmer.'), false);">
+            class="mt-2"
+            onsubmit="return confirm('Démonter {{ d.mountpoint|escapejs }} ? Aucune donnée n\'est effacée. Le disque restera inscrit dans /etc/fstab et reviendra au prochain démarrage.')">
         {% csrf_token %}
         <input type="hidden" name="point_de_montage" value="{{ d.mountpoint }}">
-        <input type="text" name="confirmation" class="form-control form-control-sm"
-               placeholder="{{ d.mountpoint }}" autocomplete="off"
-               spellcheck="false" aria-label="Recopiez le point de montage">
+        <input type="hidden" name="confirmation" value="{{ d.mountpoint }}">
         <button type="submit" class="orion-btn btn-sm text-nowrap">
           <i class="bi bi-eject me-1"></i>Démonter
         </button>
@@ -291,106 +334,55 @@
           restee ouverte pendant qu'on branche un autre disque proposerait
           sinon un raccourci sur un disque devenu plein.
         {% endcomment %}
-        {% if d.contient_des_donnees %}
-        <div class="alert alert-danger small mt-2 mb-0">
-          <div class="mb-2">
-            <strong>Ce disque contient déjà des données</strong>
-            ({{ d.systemes_de_fichiers|join:", " }}). Le préparer les efface
-            sans retour possible. Pour confirmer, recopiez
-            <code>{{ d.peripherique }}</code>.
+        {% comment %}
+          UN SEUL BOUTON, PLUS RIEN A RECOPIER.
+
+          Il y avait deux champs : le NOM DU VOLUME a saisir, et pour un
+          disque contenant des donnees, « /dev/sdb » a recopier au
+          caractere pres. Le premier refusait les majuscules en SILENCE
+          (motif HTML) : un nom corrige en « Donnees » bloquait l'envoi
+          sans rien expliquer, et faisait conclure que le bouton ne
+          marchait pas.
+
+          Le nom du volume est maintenant CALCULE par le serveur, et
+          l'intention d'effacer est portee par le bouton lui-meme
+          (« effacer=oui »). Ce champ n'est pas une friction -- l'utilisateur
+          ne le voit pas -- mais une requete qui ne le porte pas n'a pas ete
+          envoyee par ce bouton : un POST reemis ou un onglet reste ouvert
+          sur un disque qui a change ne peut donc pas effacer.
+
+          LE SERVEUR DECIDE de la couleur du bouton comme du texte de la
+          confirmation : il redemande l'inventaire a l'assistant root avant
+          d'agir, et refuse si le numero de serie a change.
+        {% endcomment %}
+        <form method="post"
+              action="{% url 'system_health:stockage_preparer_disque' %}"
+              class="mt-2"
+              onsubmit="return confirm({% if d.contient_des_donnees %}'EFFACER {{ d.peripherique|escapejs }} ({{ d.taille_octets|filesizeformat|escapejs }}{% if d.modele %} — {{ d.modele|escapejs }}{% endif %}) ?\n\nCe disque contient : {{ d.systemes_de_fichiers|join:", "|escapejs }}.\nTout sera perdu, sans retour possible.\n\nIl sera ensuite formaté en ext4 et monté sur /mnt/orion-{{ etiquette_proposee|escapejs }}.'{% else %}'Formater {{ d.peripherique|escapejs }} ({{ d.taille_octets|filesizeformat|escapejs }}) et le monter sur /mnt/orion-{{ etiquette_proposee|escapejs }} ?\n\nCe disque est vierge : aucune donnée ne sera perdue.'{% endif %})">
+          {% csrf_token %}
+          <input type="hidden" name="peripherique" value="{{ d.peripherique }}">
+          <input type="hidden" name="numero_de_serie"
+                 value="{{ d.numero_de_serie|default:d.wwn }}">
+          {% if d.contient_des_donnees %}
+          <input type="hidden" name="effacer" value="oui">
+          <button class="orion-btn sm danger" type="submit">
+            <i class="bi bi-exclamation-octagon me-1"></i>Effacer, formater et monter
+          </button>
+          <div class="text-muted mt-1" style="font-size:.72rem">
+            Contient {{ d.systemes_de_fichiers|join:", " }} — tout sera perdu.
+            Sera monté sur <code>/mnt/orion-{{ etiquette_proposee }}</code>.
           </div>
-          <form method="post"
-                action="{% url 'system_health:stockage_preparer_disque' %}"
-                class="d-flex gap-2 align-items-end flex-wrap">
-            {% csrf_token %}
-            <input type="hidden" name="peripherique" value="{{ d.peripherique }}">
-            <input type="hidden" name="numero_de_serie"
-                   value="{{ d.numero_de_serie|default:d.wwn }}">
-            <div class="d-flex flex-column">
-              {% comment %}
-                « Nom du volume » ne disait pas CE QUE LE NOM DEVIENT. Il
-                devient un dossier — /mnt/orion-<nom> — et c'est sous ce
-                dossier que le volume apparaîtra ensuite dans « Déplacer
-                vers ». Sans cela, on ne sait ni quoi écrire, ni où le
-                disque atterrira. L'aperçu se met à jour pendant la frappe :
-                c'est plus court à lire qu'une phrase d'explication.
-              {% endcomment %}
-              <label class="form-label small mb-0"
-                     for="etiquette-{{ forloop.counter }}">Nom du volume</label>
-              <input type="text" id="etiquette-{{ forloop.counter }}"
-                     name="etiquette" class="form-control form-control-sm"
-                     style="max-width:170px" value="{{ etiquette_proposee }}"
-                     pattern="[a-z0-9][a-z0-9-]{0,23}" required
-                     data-apercu-montage="montage-{{ forloop.counter }}"
-                     title="Minuscules, chiffres et tirets, 24 caractères au plus."
-                     autocapitalize="none" spellcheck="false"
-                     autocomplete="off">
-              <span class="text-muted" style="font-size:.72rem">
-                sera monté sur
-                <code id="montage-{{ forloop.counter }}">/mnt/orion-{{ etiquette_proposee }}</code>
-              </span>
-            </div>
-            <div class="d-flex flex-column">
-              <label class="form-label small mb-0"
-                     for="confirmation-{{ forloop.counter }}">Recopiez
-                <code>{{ d.peripherique }}</code></label>
-              <input type="text" id="confirmation-{{ forloop.counter }}"
-                     name="confirmation" class="form-control form-control-sm"
-                     style="max-width:170px" placeholder="à recopier ici"
-                     autocapitalize="none" spellcheck="false"
-                     autocomplete="off" required>
-            </div>
-            <button class="orion-btn sm btn-outline-danger" type="submit">
-              Effacer et préparer
-            </button>
-          </form>
-        </div>
-        {% else %}
-        <div class="alert alert-light border small mt-2 mb-0">
-          <div class="mb-2">
-            <i class="bi bi-check-circle text-success me-1"></i>
-            Ce disque est <strong>vierge</strong> : aucune partition, aucun
-            système de fichiers. Le préparer crée une partition unique en
-            ext4, montée sur
-            <code>/mnt/orion-{{ etiquette_proposee }}</code>.
+          {% else %}
+          <button class="orion-btn sm primary" type="submit">
+            <i class="bi bi-hdd me-1"></i>Formater et monter
+          </button>
+          <div class="text-muted mt-1" style="font-size:.72rem">
+            Disque vierge. Partition unique ext4, montée sur
+            <code>/mnt/orion-{{ etiquette_proposee }}</code>, inscrite dans
+            <code>/etc/fstab</code> avec <code>nofail</code>.
           </div>
-          <form method="post"
-                action="{% url 'system_health:stockage_preparer_disque' %}"
-                class="d-flex gap-2 align-items-end flex-wrap"
-                onsubmit="return confirm('Préparer {{ d.peripherique|escapejs }} ({{ d.taille_octets|filesizeformat|escapejs }}) ? Le disque sera partitionné, formaté et monté.')">
-            {% csrf_token %}
-            <input type="hidden" name="peripherique" value="{{ d.peripherique }}">
-            <input type="hidden" name="numero_de_serie"
-                   value="{{ d.numero_de_serie|default:d.wwn }}">
-            <div class="d-flex flex-column">
-              {% comment %}
-                « (minuscules) » ici aussi, et pas seulement sur l'autre
-                branche : le motif HTML refuse les majuscules, et son refus
-                est MUET. Un nom modifié en « Donnees » bloquerait l'envoi
-                sans rien expliquer — le défaut exact qui faisait croire
-                que le bouton ne marchait pas.
-              {% endcomment %}
-              <label class="form-label small mb-0"
-                     for="etiquette-{{ forloop.counter }}">Nom du volume</label>
-              <input type="text" id="etiquette-{{ forloop.counter }}"
-                     name="etiquette" class="form-control form-control-sm"
-                     style="max-width:170px" value="{{ etiquette_proposee }}"
-                     pattern="[a-z0-9][a-z0-9-]{0,23}"
-                     data-apercu-montage="montage-v-{{ forloop.counter }}"
-                     title="Minuscules, chiffres et tirets, 24 caractères au plus."
-                     autocapitalize="none" spellcheck="false"
-                     autocomplete="off">
-              <span class="text-muted" style="font-size:.72rem">
-                sera monté sur
-                <code id="montage-v-{{ forloop.counter }}">/mnt/orion-{{ etiquette_proposee }}</code>
-              </span>
-            </div>
-            <button class="orion-btn sm primary" type="submit">
-              <i class="bi bi-hdd me-1"></i>Préparer ce disque
-            </button>
-          </form>
-        </div>
-        {% endif %}
+          {% endif %}
+        </form>
       {% endif %}
     </div>
     {% endfor %}
@@ -399,12 +391,19 @@
 
 <!-- Allocations : agencement physique du disque -->
 {% if allocations %}
-<div class="orion-card mt-3">
-  <div class="d-flex justify-content-between align-items-center mb-1">
-    <h2 class="h6 mb-0"><i class="bi bi-hdd-stack me-2"></i>Allocations du disque</h2>
+{% comment %}
+  REPLIÉ PAR DÉFAUT. Cette section n'est jamais une ACTION : elle décrit
+  l'agencement physique des disques, utile une fois sur vingt — après un
+  agrandissement côté hyperviseur. Dépliée, elle occupait un écran entier
+  entre les disques et les emplacements, c'est-à-dire entre les deux
+  endroits où l'on vient faire quelque chose.
+{% endcomment %}
+<details class="orion-card mt-3">
+  <summary class="d-flex justify-content-between align-items-center" style="cursor:pointer;list-style:revert">
+    <h2 class="h6 mb-0 d-inline"><i class="bi bi-hdd-stack me-2"></i>Agencement physique des disques</h2>
     <span class="text-muted small">partitions et espace non alloué</span>
-  </div>
-  <p class="text-muted small mb-3">
+  </summary>
+  <p class="text-muted small mb-3 mt-2">
     Les volumes ci-dessus ne montrent que les points <em>montés</em>. Ici figure
     l'agencement réel du disque, y compris l'espace libre en fin de disque après
     un agrandissement côté hyperviseur.
@@ -460,7 +459,7 @@
     {% endif %}
   </div>
   {% endfor %}
-</div>
+</details>
 {% endif %}
 
 <!-- Répartition des données : chargée APRÈS l'affichage (voir le fragment) -->
@@ -479,17 +478,12 @@
     <h2 class="h6 mb-0"><i class="bi bi-hdd-stack me-2"></i>Placement des fichiers</h2>
     <span class="text-muted small">{{ volumes|length }} volume(s) disponible(s)</span>
   </div>
-  <p class="text-muted small mb-1">
-    Chaque catégorie vit à un chemin fixe, qui devient un lien vers le disque
-    choisi. Déplacer revient donc à copier puis repointer le lien : aucun
-    réglage à modifier, aucun service à relancer.
-  </p>
   <p class="text-muted small mb-3">
-    <strong>Basculer</strong> est immédiat et ne touche à aucun fichier existant :
-    les nouveaux vont sur le disque choisi, les anciens restent. <strong>Copier
-    puis basculer</strong> emmène tout, relit chaque fichier écrit pour le
-    contrôler, et <em>conserve</em> l'ancien emplacement — sa suppression
-    reste une action à part, que vous demandez après vérification.
+    Le plus simple est d'utiliser les boutons « Mettre sur ce disque » des
+    cartes ci-dessus. Ce tableau sert aux deux cas qu'ils ne couvrent pas :
+    voir où sont les fichiers, et <strong>basculer</strong> sans copier —
+    immédiat, les nouveaux fichiers vont sur le disque choisi, les anciens
+    restent où ils sont.
   </p>
 
   <div class="table-responsive">
@@ -626,36 +620,16 @@
   </div>
 </div>
 
-<!-- Plan de migration, rédigé et non exécuté -->
-{% if plan %}
-<div class="orion-card mt-3">
-  <h2 class="h6 mb-1">
-    <i class="bi bi-terminal me-2"></i>Déplacer « {{ plan.categorie.nom }} »
-    vers {{ plan.destination }}
-  </h2>
-  <p class="text-muted small mb-3">
-    À exécuter en SSH sur le serveur, dans cet ordre. L'ordre est volontaire :
-    on copie d'abord (l'ERP continue de servir l'ancien emplacement), on
-    bascule le réglage ensuite, et on ne supprime l'ancien dossier qu'après
-    vérification — jamais dans la même commande.
-  </p>
+{% comment %}
+  LE PLAN DE COMMANDES SSH A ÉTÉ RETIRÉ. Il affichait la suite de commandes
+  à taper sur le serveur pour déplacer une catégorie — utile quand l'ERP ne
+  savait que GUIDER. Les vues les EXÉCUTENT depuis le 27/10 : laisser les
+  deux côte à côte proposait un terminal là où un bouton suffit, et cette
+  machine n'a de toute façon pas d'accès shell.
 
-  {% for etape in plan.etapes %}
-  <div class="mb-3">
-    <div class="fw-600 small">{{ forloop.counter }}. {{ etape.titre }}</div>
-    <p class="text-muted small mb-1">{{ etape.commentaire }}</p>
-    <pre class="bg-dark text-light p-2 rounded small mb-0"><code>{% for c in etape.commandes %}{{ c }}
-{% endfor %}</code></pre>
-  </div>
-  {% endfor %}
-
-  <p class="text-muted small mb-0">
-    Source : <code>{{ plan.source }}</code> — destination :
-    <code>{{ plan.destination }}</code>. Gardez l'ancien dossier quelques
-    jours : c'est votre filet si quelque chose manque.
-  </p>
-</div>
-{% endif %}
+  `storage_service.commandes_de_migration` reste en place : ses tests la
+  couvrent, et elle sert de référence écrite de la marche à suivre.
+{% endcomment %}
 
 <!-- Opérations de stockage : ce qui tourne, et ce qui attend votre décision -->
 {% if operations %}
@@ -752,28 +726,15 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
-// L'aperçu du point de montage, mis à jour pendant la frappe.
-//
-// « Nom du volume » ne disait pas ce que le nom devient. Il devient un
-// dossier — /mnt/orion-<nom> — et c'est sous ce dossier que le volume
-// apparaîtra ensuite dans « Déplacer vers ». Montrer le chemin coûte une
-// ligne et évite d'avoir à l'expliquer.
-//
-// Le motif HTML du champ refuse les majuscules, et son refus est MUET :
-// l'aperçu les met en minuscules sous les yeux de l'utilisateur, pour que
-// la règle se voie avant de bloquer l'envoi.
-(function () {
-  document.querySelectorAll('[data-apercu-montage]').forEach(function (champ) {
-    var cible = document.getElementById(champ.dataset.apercuMontage);
-    if (!cible) { return; }
-    champ.addEventListener('input', function () {
-      var nom = champ.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-      cible.textContent = nom ? '/mnt/orion-' + nom : '/mnt/orion-…';
-    });
-  });
-})();
-</script>
+{% comment %}
+  L'APERCU DU POINT DE MONTAGE A ETE RETIRE AVEC SON CHAMP.
+
+  Il mettait a jour « /mnt/orion-<nom> » pendant la frappe du nom du
+  volume. Ce nom n'est plus saisi : le serveur le calcule
+  (`etiquette_proposee`) et la page l'imprime deja, en clair, sous le
+  bouton. Un script qui ne trouve plus sa cible ne leve rien et ne dit
+  rien -- il reste, et on croit qu'il travaille encore.
+{% endcomment %}
 <script>
 // Le recensement des fichiers, demandé APRÈS l'affichage.
 //
