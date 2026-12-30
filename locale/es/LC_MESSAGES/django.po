@@ -15155,3 +15155,22 @@ msgstr "Verde oliva"
 
 msgid "Vue éclatée"
 msgstr "Vista despiezada"
+
+msgid "CONFIGURATEUR"
+msgstr "CONFIGURADOR"
+
+msgid "Configurateur"
+msgstr "Configurador"
+
+msgid "La couleur de la photo"
+msgstr "El color de la fotografía"
+
+msgid "Ouvrir le configurateur"
+msgstr "Abrir el configurador"
+
+msgid ""
+"Posez votre appareillage sur le mur, ajoutez ou retirez des postes, et "
+"recevez le devis correspondant."
+msgstr ""
+"Coloque sus mecanismos en la pared, añada o quite partidas y reciba el "
+"presupuesto correspondiente."

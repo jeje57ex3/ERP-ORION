@@ -15002,3 +15002,22 @@ msgstr "Olive green"
 
 msgid "Vue éclatée"
 msgstr "Exploded view"
+
+msgid "CONFIGURATEUR"
+msgstr "CONFIGURATOR"
+
+msgid "Configurateur"
+msgstr "Configurator"
+
+msgid "La couleur de la photo"
+msgstr "The colour of the photograph"
+
+msgid "Ouvrir le configurateur"
+msgstr "Open the configurator"
+
+msgid ""
+"Posez votre appareillage sur le mur, ajoutez ou retirez des postes, et "
+"recevez le devis correspondant."
+msgstr ""
+"Place your fittings on the wall, add or remove items, and get the matching "
+"quote."

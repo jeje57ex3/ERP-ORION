@@ -1,34 +1,35 @@
 {% load static i18n %}
 {% comment %}
-  L'ATELIER DU PLAN 3D, PARTAGÉ ENTRE DEUX PAGES.
+  LE CONFIGURATEUR, PARTAGÉ ENTRE DEUX PAGES.
 
-  Il est inclus par la page « Plan 3D » et par l'ACCUEIL, où il est la pièce
-  maîtresse. Un seul exemplaire du balisage, parce que les identifiants
-  qu'il porte (p3dScene, p3dFace, p3dListe…) sont lus par un script unique :
-  deux copies divergentes auraient donné une page où le plan fonctionne et
-  une autre où il ne répond pas, sans message.
+  Il est inclus par la page « Configurateur » et par l'ACCUEIL. Un seul
+  exemplaire du balisage, parce que les identifiants qu'il porte (p3dScene,
+  p3dFace, p3dListe…) sont lus par un script unique : deux copies
+  divergentes auraient donné une page où le plan fonctionne et une autre où
+  il ne répond pas, sans message.
 
   COROLLAIRE À NE PAS OUBLIER : il ne peut donc pas être inclus DEUX FOIS
   dans la même page. Les identifiants y seraient en double et le script ne
   piloterait que le premier.
 
-  LA DISPOSITION. Le mur occupe toute la zone ; le catalogue est POSÉ
-  DESSUS, à gauche, en panneau translucide. Ce n'est pas une colonne du
-  gabarit : une troisième colonne rétrécissait le mur d'un tiers, et c'est
-  le mur qu'on est venu regarder.
+  LA DISPOSITION. Une PHOTOGRAPHIE de mur occupe tout l'écran ; tout le
+  reste est posé dessus en panneaux translucides — le catalogue à gauche,
+  le récapitulatif à droite, les réglages en bandeau. Ce n'est pas une
+  grille : une colonne de catalogue rognait un tiers de la photo, et c'est
+  la photo qu'on est venu regarder.
+
+  POURQUOI LA PHOTO PLUTÔT QU'UN MUR DESSINÉ. Un aplat avec trois trames de
+  crépi ressemble à un écran d'ordinateur. Le client doit se projeter dans
+  SA pièce : il lui faut une vraie lumière, de vraies ombres portées et une
+  vraie matière, et aucun dégradé CSS n'imite cela.
 
   Ce fragment attend du contexte : « familles », « pieces », « murs »,
-  « room_choices », « gammes_choices », « catalogue_vide ».
+  « room_choices », « gammes_choices », « catalogue_vide », et
+  « plein_ecran » (vrai sur la page dédiée, faux sur l'accueil).
 {% endcomment %}
-<section class="p3d" data-site-slug="{{ site.slug }}"
+<section class="p3d{% if plein_ecran %} p3d--plein{% endif %}"
+         data-site-slug="{{ site.slug }}"
          data-url-devis="{% url 'public_websites:electricite_plan3d_devis' site_slug=site.slug %}">
-
-  <div class="p3d-intro">
-    <h2>{% trans "Composez votre installation" %}</h2>
-    <p>
-      {% trans "Choisissez une pièce, prenez un matériel dans le catalogue et cliquez sur le mur pour le poser. La vue éclatée montre l'appareillage pièce par pièce, dans la finition choisie." %}
-    </p>
-  </div>
 
   {% if catalogue_vide %}
   {% comment %}
@@ -45,9 +46,63 @@
   {% else %}
 
   <div class="p3d-atelier">
+    <div class="p3d-cadre">
 
-    {# ── Le mur, et le catalogue posé dessus ──────────────────────────── #}
-    <div class="p3d-vue">
+      {% comment %}
+        LA PHOTO, ET LE REPÈRE QUI EN DÉPEND.
+
+        « .p3d-photo » est un carré qui recouvre le cadre : c'est le
+        `cover` d'une image de fond, écrit en boîte pour qu'on puisse
+        accrocher des éléments dessus. « .p3d-scene » est posée DEDANS, en
+        pourcentages : elle tombe donc toujours au même endroit de la
+        photographie, quelle que soit la taille de l'écran. Un vrai
+        `background-size: cover` ne l'aurait pas permis — rien, en CSS, ne
+        dit où une image de fond a été rognée.
+      {% endcomment %}
+      <div class="p3d-decor">
+        <div class="p3d-photo">
+          {% comment %}
+            LE VOILE DE COULEUR s'arrête sur le montant de bois et sur la
+            tablette : ses deux bords tombent exactement sur une séparation
+            déjà présente dans la photographie, donc aucun bord inventé ne
+            se voit. `mix-blend-mode: color` ne remplace que la teinte et
+            laisse le grain du crépi et les ombres portées.
+          {% endcomment %}
+          <span class="p3d-voile" id="p3dVoile" aria-hidden="true"></span>
+
+          <div class="p3d-scene" id="p3dScene" tabindex="0"
+               aria-label="{% trans 'Pan de mur. Cliquez pour poser le matériel sélectionné.' %}">
+            <div class="p3d-panneau" id="p3dPanneau">
+              <div class="p3d-face p3d-mur" id="p3dFace"
+                   data-surface="mur" data-mur="nord"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {# ── Le titre, posé sur la photo ─────────────────────────────────── #}
+      <div class="p3d-enseigne">
+        {% if plein_ecran %}
+        <h1>{% trans "CONFIGURATEUR" %}</h1>
+        {% else %}
+        <h2>{% trans "CONFIGURATEUR" %}</h2>
+        {% endif %}
+        <p>{% trans "Posez votre appareillage sur le mur, ajoutez ou retirez des postes, et recevez le devis correspondant." %}</p>
+      </div>
+
+      {% comment %}
+        L'ASTUCE ET LES RÉGLAGES SONT EMPILÉS DANS UN MÊME PIED, et ce
+        n'est pas de la mise en forme gratuite : ancrés tous deux au bas
+        du cadre par un `bottom` en dur, ils se chevauchaient dès que la
+        barre passait sur deux lignes — ce qui arrive sur l'accueil, où le
+        cadre est moins large. Une colonne flex les tient l'un sur l'autre
+        sans qu'aucune hauteur n'ait à être devinée.
+      {% endcomment %}
+      <div class="p3d-pied">
+      <p class="p3d-astuce" id="p3dAstuce">
+        <i class="bi bi-hand-index"></i>
+        {% trans "Cliquez sur le mur pour poser le matériel choisi." %}
+      </p>
 
       <div class="p3d-barre">
         <label class="p3d-champ">
@@ -84,16 +139,20 @@
           une finition se voit. Une plaque blanche sur un mur blanc n'a
           aucun contraste : le visiteur ne peut pas juger « titane ou
           anthracite » tant qu'il ne pose pas le matériel sur SA couleur.
+
+          La première pastille ne porte pas de teinte : elle rend à la
+          photographie sa propre couleur. Sans elle, on ne pouvait plus
+          revenir au mur d'origine une fois une teinte posée.
         {% endcomment %}
         <div class="p3d-champ p3d-champ-couleur">
           <span>{% trans "Couleur du mur" %}</span>
           <div class="p3d-teintes" id="p3dTeintes">
-            <button type="button" class="p3d-teinte actif" data-teinte="#F1EEE9"
+            <button type="button" class="p3d-teinte actif" data-teinte=""
+                    style="--teinte:#E4D5BC" title="{% trans 'La couleur de la photo' %}"
+                    aria-label="{% trans 'La couleur de la photo' %}"></button>
+            <button type="button" class="p3d-teinte" data-teinte="#F1EEE9"
                     style="--teinte:#F1EEE9" title="{% trans 'Blanc cassé' %}"
                     aria-label="{% trans 'Blanc cassé' %}"></button>
-            <button type="button" class="p3d-teinte" data-teinte="#FFFFFF"
-                    style="--teinte:#FFFFFF" title="{% trans 'Blanc pur' %}"
-                    aria-label="{% trans 'Blanc pur' %}"></button>
             <button type="button" class="p3d-teinte" data-teinte="#DCD6CB"
                     style="--teinte:#DCD6CB" title="{% trans 'Lin' %}"
                     aria-label="{% trans 'Lin' %}"></button>
@@ -126,140 +185,117 @@
           </button>
         </div>
       </div>
+      </div>
 
-      {# Les deux vues partagent le même cadre, et la même couleur de mur. #}
-      <div class="p3d-cadre">
+      {% comment %}
+        LA VUE ÉCLATÉE. Sur le mur, un interrupteur occupe quelques pour
+        cent de la largeur : la finition s'y devine plus qu'elle ne s'y
+        voit. Ici l'appareillage est démonté dans l'axe — boîte
+        d'encastrement, griffes, mécanisme, cadre, enjoliveur — à la taille
+        d'une main. C'est là qu'on choisit entre titane et anthracite, et
+        c'est aussi ce qui montre au client ce qu'il achète réellement.
 
-        <div class="p3d-scene" id="p3dScene" tabindex="0"
-             aria-label="{% trans 'Pan de mur. Cliquez pour poser le matériel sélectionné.' %}">
-          <div class="p3d-panneau" id="p3dPanneau">
-            <div class="p3d-face p3d-mur" id="p3dFace"
-                 data-surface="mur" data-mur="nord"></div>
-            {% comment %}
-              LA PLINTHE N'EST PAS DÉCORATIVE : sans elle, rien ne dit où
-              est le bas du mur, et une prise posée à 25 cm du sol a l'air
-              de flotter au milieu de nulle part.
-            {% endcomment %}
-            <div class="p3d-plinthe" id="p3dPlinthe" aria-hidden="true"></div>
-            <div class="p3d-cote" id="p3dCote" aria-hidden="true"></div>
+        Le contenu est construit par le script à partir du matériel
+        sélectionné : écrire les cinq couches dans le gabarit aurait obligé
+        à les réécrire pour chaque finition.
+      {% endcomment %}
+      <div class="p3d-eclate" id="p3dEclate" hidden>
+        <div class="p3d-eclate-scene" id="p3dEclateScene"></div>
+        <div class="p3d-eclate-pied" id="p3dEclatePied"></div>
+        <p class="p3d-eclate-vide" id="p3dEclateVide">
+          {% trans "Choisissez un matériel dans le catalogue pour le voir démonté, pièce par pièce." %}
+        </p>
+      </div>
+
+      {# ── À gauche de l'écran : le catalogue, en transparence ─────────── #}
+      <aside class="p3d-catalogue" id="p3dCatalogue">
+        <div class="p3d-catalogue-tete">
+          <span>{% trans "Produits électriques" %}</span>
+          <button type="button" class="p3d-catalogue-replier" id="p3dReplier"
+                  aria-expanded="true" aria-controls="p3dCatalogueCorps"
+                  aria-label="{% trans 'Replier le catalogue' %}">
+            <i class="bi bi-chevron-up"></i>
+          </button>
+        </div>
+
+        <input type="search" id="p3dRecherche" class="p3d-recherche"
+               placeholder="{% trans 'Rechercher…' %}"
+               aria-label="{% trans 'Rechercher un matériel' %}">
+
+        <div class="p3d-catalogue-corps" id="p3dCatalogueCorps">
+          {% for famille, produits in familles.items %}
+          <div class="p3d-famille" data-famille="{{ famille }}">
+            <h3>{{ famille }}</h3>
+            <div class="p3d-tuiles">
+              {% for p in produits %}
+              {% comment %}
+                LA TUILE DESSINE LE PRODUIT, elle ne l'énumère pas. Une
+                ligne de texte ne dit pas à quoi ressemble une plaque ;
+                la vignette, elle, porte déjà la finition par défaut.
+                Le script la repeint quand on change de finition.
+              {% endcomment %}
+              <button type="button" class="p3d-article p3d-tuile"
+                      data-produit="{{ p.id }}"
+                      data-recherche="{{ p.nom|lower }} {{ p.marque|lower }} {{ famille|lower }}"
+                      title="{{ p.nom }}{% if p.marque %} — {{ p.marque }}{% endif %}">
+                <span class="p3d-tuile-vue" data-vignette="{{ p.id }}"></span>
+                <span class="p3d-tuile-nom">{{ p.nom }}</span>
+                <span class="p3d-tuile-prix">{{ p.prix_ht|floatformat:0 }} €</span>
+              </button>
+              {% endfor %}
+            </div>
           </div>
-          <p class="p3d-astuce" id="p3dAstuce">
-            <i class="bi bi-hand-index"></i>
-            {% trans "Cliquez sur le mur pour poser le matériel choisi." %}
-          </p>
+          {% endfor %}
+          <p class="p3d-aucun-resultat" hidden>{% trans "Aucun matériel ne correspond." %}</p>
         </div>
 
         {% comment %}
-          LA VUE ÉCLATÉE. Sur le mur, un interrupteur occupe 1,6 % de la
-          largeur : la finition s'y devine plus qu'elle ne s'y voit. Ici
-          l'appareillage est démonté dans l'axe — boîte d'encastrement,
-          griffes, mécanisme, cadre, enjoliveur — à la taille d'une main.
-          C'est là qu'on choisit entre titane et anthracite, et c'est aussi
-          ce qui montre au client ce qu'il achète réellement.
-
-          Le contenu est construit par le script à partir du matériel
-          sélectionné : écrire les cinq couches dans le gabarit aurait
-          obligé à les réécrire pour chaque finition.
+          La finition du matériel sélectionné. Vide tant que rien n'est
+          pris : montrer des pastilles sans objet laisserait croire
+          qu'elles s'appliquent à la pièce entière.
         {% endcomment %}
-        <div class="p3d-eclate" id="p3dEclate" hidden>
-          <div class="p3d-eclate-scene" id="p3dEclateScene"></div>
-          <div class="p3d-eclate-pied" id="p3dEclatePied"></div>
-          <p class="p3d-eclate-vide" id="p3dEclateVide">
-            {% trans "Choisissez un matériel dans le catalogue pour le voir démonté, pièce par pièce." %}
-          </p>
-        </div>
-
-        {# ── Le catalogue, POSÉ SUR le mur ──────────────────────────── #}
-        <aside class="p3d-catalogue" id="p3dCatalogue">
-          <div class="p3d-catalogue-tete">
-            <span>{% trans "Produits électriques" %}</span>
-            <button type="button" class="p3d-catalogue-replier" id="p3dReplier"
-                    aria-expanded="true" aria-controls="p3dCatalogueCorps"
-                    aria-label="{% trans 'Replier le catalogue' %}">
-              <i class="bi bi-chevron-up"></i>
+        <div class="p3d-finitions" id="p3dFinitions" hidden>
+          <div class="p3d-finitions-tete">
+            <span id="p3dFinitionsTitre"></span>
+            <button type="button" class="p3d-lien" id="p3dAnnulerSelection">
+              {% trans "Annuler" %}
             </button>
           </div>
+          <div class="p3d-pastilles" id="p3dPastilles"></div>
+          <p class="p3d-consigne" id="p3dConsigne"></p>
+        </div>
+      </aside>
 
-          <input type="search" id="p3dRecherche" class="p3d-recherche"
-                 placeholder="{% trans 'Rechercher…' %}"
-                 aria-label="{% trans 'Rechercher un matériel' %}">
+      {# ── À droite : ce qui est posé, ce qu'on ajoute ou retire ───────── #}
+      <aside class="p3d-recap" id="p3dRecap">
+        <h3><i class="bi bi-list-check"></i>{% trans "Votre installation" %}</h3>
+        <ul class="p3d-liste" id="p3dListe"></ul>
+        <p class="p3d-liste-vide" id="p3dListeVide">
+          {% trans "Rien de posé pour l'instant." %}
+        </p>
 
-          <div class="p3d-catalogue-corps" id="p3dCatalogueCorps">
-            {% for famille, produits in familles.items %}
-            <div class="p3d-famille" data-famille="{{ famille }}">
-              <h3>{{ famille }}</h3>
-              <div class="p3d-tuiles">
-                {% for p in produits %}
-                {% comment %}
-                  LA TUILE DESSINE LE PRODUIT, elle ne l'énumère pas. Une
-                  ligne de texte ne dit pas à quoi ressemble une plaque ;
-                  la vignette, elle, porte déjà la finition par défaut.
-                  Le script la repeint quand on change de finition.
-                {% endcomment %}
-                <button type="button" class="p3d-article p3d-tuile"
-                        data-produit="{{ p.id }}"
-                        data-recherche="{{ p.nom|lower }} {{ p.marque|lower }} {{ famille|lower }}"
-                        title="{{ p.nom }}{% if p.marque %} — {{ p.marque }}{% endif %}">
-                  <span class="p3d-tuile-vue" data-vignette="{{ p.id }}"></span>
-                  <span class="p3d-tuile-nom">{{ p.nom }}</span>
-                  <span class="p3d-tuile-prix">{{ p.prix_ht|floatformat:0 }} €</span>
-                </button>
-                {% endfor %}
-              </div>
-            </div>
-            {% endfor %}
-            <p class="p3d-aucun-resultat" hidden>{% trans "Aucun matériel ne correspond." %}</p>
-          </div>
+        <div class="p3d-total">
+          <span>{% trans "Matériel posé, HT" %}</span>
+          <strong id="p3dTotal">0 €</strong>
+        </div>
+        <p class="p3d-mention">
+          {% trans "Estimation du matériel seul. La main-d'œuvre et les sujétions du chantier sont chiffrées à l'étape suivante." %}
+        </p>
 
-          {% comment %}
-            La finition du matériel sélectionné. Vide tant que rien n'est
-            pris : montrer des pastilles sans objet laisserait croire
-            qu'elles s'appliquent à la pièce entière.
-          {% endcomment %}
-          <div class="p3d-finitions" id="p3dFinitions" hidden>
-            <div class="p3d-finitions-tete">
-              <span id="p3dFinitionsTitre"></span>
-              <button type="button" class="p3d-lien" id="p3dAnnulerSelection">
-                {% trans "Annuler" %}
-              </button>
-            </div>
-            <div class="p3d-pastilles" id="p3dPastilles"></div>
-            <p class="p3d-consigne" id="p3dConsigne"></p>
-          </div>
-        </aside>
+        <label class="p3d-champ p3d-champ-bloc">
+          <span>{% trans "Précisions (facultatif)" %}</span>
+          <textarea id="p3dCommentaire" rows="2"
+                    placeholder="{% trans 'Contraintes, délais, accès…' %}"></textarea>
+        </label>
 
-      </div>
+        <button type="button" class="p3d-btn p3d-btn-primary p3d-btn-large"
+                id="p3dEnvoyer" disabled>
+          <i class="bi bi-file-earmark-text"></i>{% trans "Demander un devis avec ce plan" %}
+        </button>
+        <p class="p3d-erreur" id="p3dErreur" hidden></p>
+      </aside>
+
     </div>
-
-    {# ── Droite : ce qui est posé, et ce que ça coûte ──────────────────── #}
-    <aside class="p3d-recap">
-      <h3><i class="bi bi-list-check me-1"></i>{% trans "Votre installation" %}</h3>
-      <ul class="p3d-liste" id="p3dListe"></ul>
-      <p class="p3d-liste-vide" id="p3dListeVide">
-        {% trans "Rien de posé pour l'instant." %}
-      </p>
-
-      <div class="p3d-total">
-        <span>{% trans "Matériel posé, HT" %}</span>
-        <strong id="p3dTotal">0 €</strong>
-      </div>
-      <p class="p3d-mention">
-        {% trans "Estimation du matériel seul. La main-d'œuvre et les sujétions du chantier sont chiffrées à l'étape suivante." %}
-      </p>
-
-      <label class="p3d-champ p3d-champ-bloc">
-        <span>{% trans "Précisions (facultatif)" %}</span>
-        <textarea id="p3dCommentaire" rows="3"
-                  placeholder="{% trans 'Contraintes, délais, accès…' %}"></textarea>
-      </label>
-
-      <button type="button" class="p3d-btn p3d-btn-primary p3d-btn-large"
-              id="p3dEnvoyer" disabled>
-        <i class="bi bi-file-earmark-text me-1"></i>{% trans "Demander un devis avec ce plan" %}
-      </button>
-      <p class="p3d-erreur" id="p3dErreur" hidden></p>
-    </aside>
-
   </div>
   {% endif %}
 </section>
