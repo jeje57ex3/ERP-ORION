@@ -106,12 +106,29 @@ class ElecProduct(models.Model):
     mounting = models.CharField('Support', max_length=12, choices=SUPPORTS,
                                 default='mur')
 
-    # L'ICÔNE PLUTÔT QU'UNE IMAGE. Une photo par référence et par finition
-    # ferait quarante fichiers à fournir avant que l'écran ne montre quoi que
-    # ce soit. L'icône habille la liste de gauche ; sur le mur, c'est la
-    # finition qui dessine.
+    # L'IMAGE PASSE AVANT TOUT LE RESTE, ET LE RESTE SURVIT.
+    #
+    # Une photographie détourée du produit est ce qui montre réellement à
+    # quoi ressemble un appareillage : aucun dessin en CSS ne distingue un
+    # va-et-vient d'un variateur. Mais elle est FACULTATIVE à dessein — un
+    # catalogue de quarante références ne peut pas rester invisible tant
+    # que quarante fichiers n'ont pas été fournis. Sans image, l'écran
+    # retombe sur la plaque dessinée dans la finition choisie, comme avant.
+    #
+    # `websites/` est déjà un préfixe PUBLIC de la politique d'accès aux
+    # médias (apps/core/media_access.py) : ces images sont faites pour être
+    # vues par les visiteurs anonymes de la vitrine, c'est leur fonction.
+    image = models.ImageField(
+        'Image du produit', upload_to='websites/catalogue_elec/',
+        blank=True, null=True,
+        help_text='Photo détourée sur fond transparent (PNG), vue de face. '
+                  'Facultatif : sans image, le matériel est dessiné.')
+
+    # L'ICÔNE SERT ENCORE, et elle est le dernier recours : elle habille la
+    # liste de gauche quand aucune image n'a été fournie.
     icon = models.CharField('Icône', max_length=60, default='bi-outlet',
-                            help_text='Classe Bootstrap Icons, ex. bi-outlet.')
+                            help_text='Classe Bootstrap Icons, ex. bi-outlet. '
+                                      'Utilisée seulement sans image.')
 
     width_mm = models.PositiveIntegerField(
         'Largeur (mm)', default=80,
@@ -174,6 +191,15 @@ class ElecProductFinish(models.Model):
         'Couleur de la plaque', max_length=7, default='#F2F2F0')
     accent_hex = models.CharField(
         'Couleur du mécanisme', max_length=7, default='#D8D8D4')
+
+    # UNE FINITION EST UN AUTRE OBJET À L'ŒIL. Un interrupteur anthracite
+    # ne se devine pas depuis la photo du blanc : quand l'image existe pour
+    # la finition, c'est elle qu'on montre ; sinon celle du produit ; sinon
+    # le dessin. Trois niveaux, et chacun se remplit quand on en a le temps.
+    image = models.ImageField(
+        'Image de cette finition', upload_to='websites/catalogue_elec/',
+        blank=True, null=True,
+        help_text='Facultatif. À défaut, l’image du produit est utilisée.')
 
     price_supplement_ht = models.DecimalField(
         'Supplément HT', max_digits=8, decimal_places=2, default=0)

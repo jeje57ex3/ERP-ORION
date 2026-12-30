@@ -637,3 +637,196 @@ def test_l_ecran_du_catalogue_offre_le_bouton_de_creation(exploitant, vitrine):
 
     assert reverse('websites:catalogue_elec_create') in contenu
     assert 'Catalogue électricité' in contenu
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# LES IMAGES DU CATALOGUE
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _catalogue_du_navigateur(contenu):
+    """La charge JSON que le script lira, telle qu'elle part dans la page.
+
+    Lue sur le HTML RENDU et non sur la vue : c'est ce que le navigateur
+    reçoit qui décide de ce qu'il affiche, et `json_script` échappe les
+    signes qu'on détourne ici.
+    """
+    brut = re.search(r'<script id="p3d-catalogue-data"[^>]*>(.*?)</script>',
+                     contenu, re.S).group(1)
+    return json.loads(brut.replace('\\u0022', '"')
+                      .replace('&lt;', '<').replace('&gt;', '>')
+                      .replace('&amp;', '&'))
+
+
+def _tous_les_produits(catalogue):
+    return [p for produits in catalogue.values() for p in produits]
+
+
+def _png_minuscule(nom='prise.png'):
+    """Un PNG 1×1 valide, assez pour qu'`ImageField` l'accepte.
+
+    `ImageField.clean` OUVRE le fichier avec Pillow : un `SimpleUploadedFile`
+    contenant « du texte » est refusé avec « Téléversez une image valide ».
+    Ces 70 octets sont donc le plus petit fichier qui passe réellement la
+    validation, et c'est ce qu'il faut pour que le test mesure le
+    téléversement plutôt que le message d'erreur.
+    """
+    import base64
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    octets = base64.b64decode(
+        b'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nG'
+        b'P8//8/AwgwgUkGBgYAMAYDAQGHVfcAAAAASUVORK5CYII=')
+    return SimpleUploadedFile(nom, octets, content_type='image/png')
+
+
+@pytest.mark.django_db
+def test_l_image_du_produit_arrive_au_navigateur(client, vitrine):
+    """CE QUE LE VISITEUR VOIT SUR LE MUR VIENT DE L'ERP.
+
+    L'image est le seul élément qui distingue un va-et-vient d'un
+    variateur : deux plaques de 80 mm de la même finition, que le dessin
+    rend identiques. Si son adresse ne traverse pas la vue, l'écran
+    retombe sur le dessin sans rien dire — exactement le genre de panne
+    silencieuse qu'un test doit porter.
+    """
+    prise = vitrine['prise']
+    prise.image = _png_minuscule()
+    prise.save()
+
+    contenu = client.get(_url_plan(vitrine['site'])).content.decode('utf-8')
+    charge = _catalogue_du_navigateur(contenu)
+    fiche = [p for p in _tous_les_produits(charge)
+             if p['nom'] == 'Prise 2P+T'][0]
+
+    assert fiche['image'], "l'adresse de l'image n'est pas partie"
+    assert 'websites/catalogue_elec/' in fiche['image']
+    # LA FINITION PORTE LA MÊME, parce que le script ne consulte qu'elle :
+    # choisir entre deux adresses dans le navigateur aurait dupliqué, en
+    # JavaScript, un repli que le serveur sait faire une fois pour toutes.
+    for finition in fiche['finitions']:
+        assert finition['image'] == fiche['image']
+
+
+@pytest.mark.django_db
+def test_un_produit_sans_image_ne_fait_pas_tomber_la_page(client, vitrine):
+    """LE PIÈGE EST DANS DJANGO, PAS DANS LE GABARIT.
+
+    `ImageField.url` LÈVE `ValueError` quand le champ est vide — il ne rend
+    pas une chaîne vide. Une seule référence sans photo aurait donc rendu
+    un 500 pour TOUT le catalogue, sur une page publique. Le catalogue de
+    cette fixture n'a aucune image : la page doit se rendre quand même, et
+    envoyer une adresse vide plutôt qu'aucune clé.
+    """
+    reponse = client.get(_url_plan(vitrine['site']))
+    assert reponse.status_code == 200
+
+    charge = _catalogue_du_navigateur(reponse.content.decode('utf-8'))
+    produits = _tous_les_produits(charge)
+    assert produits
+    for fiche in produits:
+        assert fiche['image'] == ''
+        for finition in fiche['finitions']:
+            assert finition['image'] == ''
+
+
+@pytest.mark.django_db
+def test_l_image_d_une_finition_l_emporte_sur_celle_du_produit(client,
+                                                               vitrine):
+    """UNE FINITION EST UN AUTRE OBJET À L'ŒIL.
+
+    Un interrupteur anthracite ne se devine pas depuis la photo du blanc.
+    Quand la finition a la sienne, c'est elle qu'on montre ; les autres
+    finitions du même produit gardent la photo du produit.
+    """
+    prise = vitrine['prise']
+    prise.image = _png_minuscule('produit.png')
+    prise.save()
+    titane = vitrine['titane']
+    titane.image = _png_minuscule('titane.png')
+    titane.save()
+
+    contenu = client.get(_url_plan(vitrine['site'])).content.decode('utf-8')
+    fiche = [p for p in _tous_les_produits(_catalogue_du_navigateur(contenu))
+             if p['nom'] == 'Prise 2P+T'][0]
+
+    par_nom = {f['nom']: f['image'] for f in fiche['finitions']}
+    assert 'titane' in par_nom['Titane']
+    assert 'produit' in par_nom['Blanc']
+    assert par_nom['Titane'] != par_nom['Blanc']
+
+
+@pytest.mark.django_db
+def test_l_image_se_televerse_depuis_l_erp(exploitant, vitrine, settings,
+                                           tmp_path):
+    """LE FORMULAIRE DOIT ÊTRE MULTIPART, ET CELA NE SE VOIT PAS À L'ŒIL.
+
+    Sans `enctype="multipart/form-data"` sur le gabarit ni `request.FILES`
+    dans la vue, la fiche s'enregistre, le message de succès s'affiche, et
+    AUCUN octet n'est écrit. Le défaut ne se constate que plus tard, sur la
+    page publique. Ce test poste un vrai fichier et vérifie qu'il atterrit
+    sous le préfixe public de la politique d'accès aux médias.
+    """
+    settings.MEDIA_ROOT = str(tmp_path)
+
+    reponse = exploitant.post(
+        reverse('websites:catalogue_elec_create'),
+        {
+            'name': 'Interrupteur photographié',
+            'brand': 'Legrand', 'reference': 'X1',
+            'category': 'prise_interrupteur', 'mounting': 'mur',
+            'description': '', 'icon': 'bi-toggle-on',
+            'width_mm': 80, 'height_mm': 80, 'unit_price_ht': '34.00',
+            'position': 0, 'is_active': 'on',
+            'image': _png_minuscule('interrupteur.png'),
+            'finishes-TOTAL_FORMS': '3', 'finishes-INITIAL_FORMS': '0',
+            'finishes-MIN_NUM_FORMS': '0', 'finishes-MAX_NUM_FORMS': '1000',
+            'finishes-0-name': 'Blanc',
+            'finishes-0-color_hex': '#FFFFFF',
+            'finishes-0-accent_hex': '#EEEEEE',
+            'finishes-0-price_supplement_ht': '0',
+            'finishes-0-is_default': 'on', 'finishes-0-position': '0',
+            'finishes-1-name': '', 'finishes-1-color_hex': '#000000',
+            'finishes-1-accent_hex': '#000000',
+            'finishes-1-price_supplement_ht': '0', 'finishes-1-position': '0',
+            'finishes-2-name': '', 'finishes-2-color_hex': '#000000',
+            'finishes-2-accent_hex': '#000000',
+            'finishes-2-price_supplement_ht': '0', 'finishes-2-position': '0',
+        })
+
+    assert reponse.status_code == 302, reponse.content.decode('utf-8')[:3000]
+
+    from apps.websites.models_catalogue_elec import ElecProduct
+
+    cree = ElecProduct.objects.get(company=vitrine['maison'],
+                                   name='Interrupteur photographié')
+    assert cree.image, "aucun octet n'a ete enregistre"
+    assert cree.image.name.startswith('websites/catalogue_elec/')
+
+
+def test_le_prefixe_des_images_est_public():
+    """SINON LES IMAGES NE S'AFFICHENT NULLE PART, ET SANS MESSAGE.
+
+    `apps/core/media_access.py` refuse par défaut : un `upload_to` qui n'a
+    pas reçu de décision rend 404. Ces images-ci sont faites pour des
+    visiteurs ANONYMES d'une vitrine — c'est leur fonction, et c'est ce que
+    le niveau public veut dire.
+    """
+    from apps.core.media_access import niveau_requis
+
+    assert niveau_requis('websites/catalogue_elec/') == 'public'
+
+
+@pytest.mark.django_db
+def test_le_gabarit_de_la_fiche_est_multipart(exploitant):
+    """La moitié visible du test précédent, pour que l'échec soit lisible.
+
+    Si quelqu'un retire l'`enctype`, c'est ici que ça se dira — et non
+    dans un test de téléversement dont le message parlerait d'octets
+    manquants sans en donner la cause.
+    """
+    contenu = exploitant.get(
+        reverse('websites:catalogue_elec_create')).content.decode('utf-8')
+    assert 'enctype="multipart/form-data"' in contenu
+    assert 'name="image"' in contenu

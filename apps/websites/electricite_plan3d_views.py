@@ -89,6 +89,16 @@ def _catalogue(site):
                 .filter(company=site.company, is_active=True)
                 .prefetch_related('finishes'))
 
+    def url_de(fichier):
+        """L'adresse d'une image, ou rien — jamais une exception.
+
+        `ImageField.url` LÈVE `ValueError` QUAND LE CHAMP EST VIDE, au lieu
+        de rendre une chaîne vide. Sur une page publique, un seul produit
+        sans photo aurait donc rendu un 500 pour tout le catalogue. Le
+        `bool()` est ce qui empêche cela, et il n'est pas superflu.
+        """
+        return fichier.url if fichier else ''
+
     familles = {}
     for produit in produits:
         finitions = list(produit.finishes.all())
@@ -103,6 +113,9 @@ def _catalogue(site):
             'marque': produit.brand,
             'reference': produit.reference,
             'description': produit.description,
+            # L'IMAGE EST LA PREMIÈRE CHOSE QUE LE SCRIPT REGARDE ; l'icône
+            # ne sert que si elle manque, et le dessin si les deux manquent.
+            'image': url_de(produit.image),
             'icone': produit.icon,
             'support': produit.mounting,
             'support_libelle': SURFACES_POSABLES.get(produit.mounting, ''),
@@ -115,6 +128,10 @@ def _catalogue(site):
                 'nom': f.name,
                 'plaque': f.color_hex,
                 'mecanisme': f.accent_hex,
+                # L'image propre à la finition ; à défaut celle du produit,
+                # choisie ici plutôt que dans le navigateur pour que le
+                # script n'ait jamais qu'une seule adresse à consulter.
+                'image': url_de(f.image) or url_de(produit.image),
                 'supplement_ht': float(f.price_supplement_ht),
                 'defaut': f.is_default,
             } for f in finitions],

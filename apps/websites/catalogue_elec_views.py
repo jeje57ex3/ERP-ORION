@@ -36,7 +36,7 @@ class ElecProductForm(forms.ModelForm):
     class Meta:
         model = ElecProduct
         fields = ['name', 'brand', 'reference', 'category', 'mounting',
-                  'description', 'icon', 'width_mm', 'height_mm',
+                  'description', 'image', 'icon', 'width_mm', 'height_mm',
                   'unit_price_ht', 'position', 'is_active']
         widgets = {
             'name': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
@@ -45,6 +45,9 @@ class ElecProductForm(forms.ModelForm):
             'category': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'mounting': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'description': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
+            'image': forms.ClearableFileInput(
+                attrs={'class': 'form-control form-control-sm',
+                       'accept': 'image/*'}),
             'icon': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
             'width_mm': forms.NumberInput(attrs={'class': 'form-control form-control-sm'}),
             'height_mm': forms.NumberInput(attrs={'class': 'form-control form-control-sm'}),
@@ -74,10 +77,13 @@ class ElecProductFinishForm(forms.ModelForm):
 
     class Meta:
         model = ElecProductFinish
-        fields = ['name', 'color_hex', 'accent_hex', 'price_supplement_ht',
-                  'is_default', 'position']
+        fields = ['name', 'image', 'color_hex', 'accent_hex',
+                  'price_supplement_ht', 'is_default', 'position']
         widgets = {
             'name': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
+            'image': forms.ClearableFileInput(
+                attrs={'class': 'form-control form-control-sm',
+                       'accept': 'image/*'}),
             # UN SÉLECTEUR DE COULEUR NE PEUT PAS ÊTRE VIDE : il renvoie
             # toujours une valeur, « #000000 » par défaut. Les deux champs
             # portent donc un `initial` lisible plutôt que du noir, qui
@@ -131,8 +137,13 @@ def catalogue_elec_list(request):
 def _enregistrer(request, produit, titre):
     company = request.current_company
     if request.method == 'POST':
-        form = ElecProductForm(request.POST, instance=produit)
-        formset = FinitionFormSet(request.POST, instance=produit)
+        # `request.FILES` DOIT ÊTRE PASSÉ AUX DEUX. Sans lui, un
+        # formulaire multipart valide silencieusement sans enregistrer
+        # aucun fichier : la page revient avec un message de succès et
+        # l'image n'existe nulle part.
+        form = ElecProductForm(request.POST, request.FILES, instance=produit)
+        formset = FinitionFormSet(request.POST, request.FILES,
+                                  instance=produit)
         if form.is_valid() and formset.is_valid():
             produit = form.save(commit=False)
             produit.company = company

@@ -218,9 +218,10 @@
   }
 
   function messageDePose(produit, finition) {
-    var ou = { mur: 'un mur', plafond: 'le plafond', sol: 'le sol',
-               exterieur: 'un mur' }[produit.support] || 'un mur';
-    return 'Finition ' + finition.nom + ' — cliquez sur ' + ou + ' pour poser.';
+    var ou = { mur: 'le mur', plafond: 'le plafond', sol: 'le sol',
+               exterieur: 'le mur' }[produit.support] || 'le mur';
+    return 'Finition ' + finition.nom + ' — posé au centre. Cliquez sur '
+         + ou + ' pour en ajouter un autre.';
   }
 
   document.querySelectorAll('.p3d-article').forEach(function (bouton) {
@@ -230,6 +231,8 @@
       // s'entendre dire « ça se pose au plafond » sans y être emmené
       // laissait le visiteur chercher le bon réglage dans la barre.
       allerSurLaSurfaceDe(PRODUITS[bouton.dataset.produit]);
+      poserAuCentre(PRODUITS[bouton.dataset.produit]);
+      peindreLesVignettes();
       if (eclate && !eclate.hidden) { rafraichirLEclate(); }
     });
   });
@@ -337,6 +340,71 @@
     };
   }
 
+  /* ── Se poser tout seul, au milieu du mur ──────────────────────────── */
+  /* POURQUOI LE MATÉRIEL SE POSE SANS QU'ON CLIQUE SUR LE MUR.
+   *
+   * Prendre une référence dans le catalogue puis devoir viser la
+   * photographie demandait au visiteur de faire confiance à une vignette
+   * de 46 px avant de voir quoi que ce soit. Désormais le premier
+   * exemplaire apparaît immédiatement au centre, à sa taille réelle et
+   * dans sa finition : on voit CE QU'ON PREND. Le clic sur le mur reste
+   * là pour en poser d'autres où l'on veut, et le « − » du
+   * récapitulatif pour défaire en un geste.
+   *
+   * LE CENTRE N'EST PAS TOUJOURS LIBRE. Deux références posées
+   * automatiquement l'une sur l'autre se seraient masquées, et le
+   * visiteur aurait conclu que la seconde n'avait pas marché. On
+   * s'écarte donc du centre, alternativement à droite puis à gauche,
+   * d'une largeur et demie à chaque fois, puis d'une rangée. */
+  function placeLibre(produit) {
+    var dim = dimensionsDeLaFace();
+    var pasX = (produit.largeur_mm / dim.l) * 130;
+    var pasY = (produit.hauteur_mm / dim.h) * 160;
+    var occupes = etat.objets.filter(surCetteSurface);
+
+    function libre(x, y) {
+      return !occupes.some(function (o) {
+        return Math.abs(o.x - x) < pasX * 0.7
+            && Math.abs(o.y - y) < pasY * 0.7;
+      });
+    }
+
+    for (var rangee = 0; rangee < 6; rangee += 1) {
+      for (var k = 0; k < 9; k += 1) {
+        var dx = Math.ceil(k / 2) * pasX * ((k % 2) ? 1 : -1);
+        var place = borner(50 + dx, 50 - rangee * pasY, produit);
+        if (libre(place.x, place.y)) { return place; }
+      }
+    }
+    return borner(50, 50, produit);
+  }
+
+  function poserAuCentre(produit) {
+    if (!produit || !etat.finition) { return; }
+    // La surface a déjà été ajustée par `allerSurLaSurfaceDe` ; si elle ne
+    // correspond toujours pas — un spot alors que le plafond n'est pas
+    // proposé — on ne pose rien plutôt que de poser au mauvais endroit.
+    var attendu = (produit.support === 'exterieur') ? 'mur' : produit.support;
+    if (etat.surface !== attendu) { return; }
+
+    var place = placeLibre(produit);
+    compteur += 1;
+    etat.objets.push({
+      cle: 'o' + compteur,
+      produit: produit.id,
+      finition: etat.finition.id,
+      piece: etat.piece,
+      surface: etat.surface,
+      mur: (etat.surface === 'mur') ? etat.mur : '',
+      x: place.x,
+      y: place.y
+    });
+    effacerErreur();
+    if (astuce) { astuce.classList.add('p3d-efface'); }
+    redessinerLesObjets();
+    rafraichirLeRecap();
+  }
+
   function surCetteSurface(objet) {
     return objet.piece === etat.piece
         && objet.surface === etat.surface
@@ -367,6 +435,21 @@
         + (produit.support === 'plafond' ? ' p3d-objet-rond' : '');
       el.style.setProperty('--plaque', finition.plaque);
       el.style.setProperty('--mecanisme', finition.mecanisme);
+
+      // L'IMAGE DU CATALOGUE PASSE DEVANT LE DESSIN. C'est la seule chose
+      // qui distingue un va-et-vient d'un variateur : deux plaques de
+      // 80 mm de la même finition, que le dessin rend identiques.
+      // Le dessin reste pour les références sans photo — un catalogue ne
+      // peut pas être invisible tant que toutes les images ne sont pas là.
+      if (finition.image) {
+        el.classList.add('p3d-objet-photo');
+        var photo = document.createElement('img');
+        photo.src = finition.image;
+        photo.alt = '';
+        photo.loading = 'lazy';
+        photo.draggable = false;
+        el.appendChild(photo);
+      }
       // L'ÉCHELLE RÉELLE : la part de la face qu'occupe l'objet est le
       // rapport des millimètres, pas une taille choisie à l'œil.
       el.style.width = (produit.largeur_mm / dim.l * 100) + '%';
@@ -558,6 +641,16 @@
       couche.style.setProperty('--z', c.z + 'px');
       // Le rang sert à l'étiquette, qui descend d'un cran par couche.
       couche.style.setProperty('--i', COUCHES.length - 1 - rang);
+      // LA DERNIÈRE COUCHE EST CE QU'ON VOIT UNE FOIS POSÉ : c'est donc
+      // elle, et elle seule, qui porte la photographie. Les quatre autres
+      // sont ce qui disparaît dans le mur, et aucune photo de catalogue ne
+      // les montre.
+      if (rang === COUCHES.length - 1 && finition.image) {
+        couche.classList.add('p3d-couche-photo');
+        var vignette = document.createElement('img');
+        vignette.src = finition.image; vignette.alt = '';
+        couche.appendChild(vignette);
+      }
       var nom = document.createElement('span');
       nom.className = 'p3d-couche-nom';
       nom.textContent = c.nom;
@@ -625,6 +718,27 @@
       vue.style.setProperty('--plaque', finition.plaque);
       vue.style.setProperty('--mecanisme', finition.mecanisme);
       vue.classList.toggle('rond', produit.support === 'plafond');
+
+      // La tuile montre la MÊME image que le mur, donc ce que le visiteur
+      // prend est ce qu'il verra apparaître. Une vignette dessinée à côté
+      // d'un mur photographié donnait deux objets différents pour une
+      // seule référence.
+      var ancienne = vue.querySelector('img');
+      if (finition.image) {
+        vue.classList.add('p3d-tuile-photo');
+        if (ancienne) {
+          if (ancienne.getAttribute('src') !== finition.image) {
+            ancienne.src = finition.image;
+          }
+        } else {
+          var img = document.createElement('img');
+          img.src = finition.image; img.alt = ''; img.loading = 'lazy';
+          vue.appendChild(img);
+        }
+      } else {
+        vue.classList.remove('p3d-tuile-photo');
+        if (ancienne) { ancienne.remove(); }
+      }
     });
   }
 
