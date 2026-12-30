@@ -38,6 +38,9 @@ DEFAULT_THRESHOLDS = [
     ('failed_logins_1h',   'gt', 10,    30),
     ('locked_accounts',    'gt', 2,     5),
     ('open_errors',        'gt', 10,    50),
+    # Mises à jour (semés par la migration 0013)
+    ('updates_pending',        'gt', 0,  30),
+    ('update_check_age_hours', 'gt', 26, 72),
     # File Celery
     ('queue_failed_1h',    'gt', 5,     20),
     ('queue_pending',      'gt', 100,   500),

@@ -32,7 +32,15 @@ class SystemUpdateSettingsForm(forms.ModelForm):
             'maintenance_mode_during_update',
             'notify_admins',
             'notify_email',
+            # Le capteur. L'intervalle est un reglage et non un horaire
+            # Celery pour qu'il se change ICI, sans terminal.
+            'auto_check_enabled',
+            'auto_check_interval_hours',
         ]
+        widgets = {
+            'auto_check_interval_hours': forms.NumberInput(
+                attrs={'min': 1, 'max': 168, 'step': 1}),
+        }
 
     def save(self, commit=True):
         instance = super().save(commit=False)

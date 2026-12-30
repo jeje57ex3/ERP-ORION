@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -30,6 +31,44 @@ class SystemUpdateSettings(models.Model):
 
     notify_admins = models.BooleanField(default=True)
     notify_email = models.EmailField(blank=True)
+
+    # ── LE CAPTEUR DE MISES A JOUR ───────────────────────────────────────
+    #
+    # `check_for_updates` existait depuis le debut, mais seul un bouton
+    # l'appelait : tant que personne n'ouvrait la page, l'ERP ne savait
+    # pas qu'une version l'attendait. Ces champs donnent a la detection
+    # un rythme, et a la notification une memoire.
+    #
+    # Pourquoi l'intervalle est un REGLAGE et non un horaire Celery : un
+    # horaire ne se change qu'en base ou en terminal. Ici l'horaire est
+    # fixe (une passe par heure) et c'est la tache qui s'abstient tant
+    # que `auto_check_interval_hours` n'est pas ecoule. La frequence se
+    # regle donc depuis cette page, sans ligne de commande.
+    auto_check_enabled = models.BooleanField(
+        'Detecter automatiquement les mises a jour',
+        default=True,
+        help_text="Interroge le depot a intervalle regulier et previent "
+                  "les administrateurs des qu'une version est publiee.",
+    )
+    auto_check_interval_hours = models.PositiveIntegerField(
+        'Intervalle de detection (heures)',
+        default=6,
+        validators=[MinValueValidator(1), MaxValueValidator(168)],
+        help_text='Entre 1 heure et 7 jours. La detection ne fait que '
+                  'lire le depot : elle ne modifie rien.',
+    )
+    last_auto_check_at = models.DateTimeField(
+        'Derniere detection automatique', null=True, blank=True)
+
+    # La memoire du dedoublonnage. Sans elle, une detection toutes les
+    # six heures produirait quatre notifications par jour pour LA MEME
+    # version, et l'administrateur cesserait de les lire.
+    last_notified_commit = models.CharField(
+        'Version deja signalee', max_length=120, blank=True)
+    last_notified_at = models.DateTimeField(
+        'Signalee le', null=True, blank=True)
+    last_failure_notified_at = models.DateTimeField(
+        'Dernier echec signale le', null=True, blank=True)
 
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

@@ -236,18 +236,40 @@ def test_un_disque_a_97_pourcent_est_bien_critique(migrations_jouees):
     assert _compute_status('disk_usage', 40) == 'ok'
 
 
+#: Toute migration qui sème des seuils doit figurer ici, sans quoi ses
+#: lignes passeraient pour une divergence.
+MIGRATIONS_SEMEUSES_DE_SEUILS = [
+    'apps.system_health.migrations.0011_semer_les_seuils',
+    'apps.system_health.migrations.0013_seuils_des_mises_a_jour',
+]
+
+
 def test_la_migration_et_la_commande_ne_divergent_pas():
-    """Deux listes de seuils existent. Si elles s'écartent, une installation
+    """Deux sources de seuils existent. Si elles s'écartent, une installation
     neuve et une installation rattrapée à la main n'alertent pas pareil.
+
+    La comparaison porte sur un dictionnaire et non sur deux listes : les
+    seuils sont semés par PLUSIEURS migrations successives, dont l'ordre
+    de concaténation n'a aucune raison de suivre celui de la commande.
+    Seules les valeurs comptent.
     """
     import importlib
 
     from apps.system_health.management.commands.setup_health_thresholds import (
         DEFAULT_THRESHOLDS,
     )
-    migration = importlib.import_module(
-        'apps.system_health.migrations.0011_semer_les_seuils')
 
-    assert migration.SEUILS == DEFAULT_THRESHOLDS, (
-        'la liste de la migration 0011 et celle de setup_health_thresholds '
-        'ont divergé')
+    semes = {}
+    for chemin in MIGRATIONS_SEMEUSES_DE_SEUILS:
+        migration = importlib.import_module(chemin)
+        for ligne in migration.SEUILS:
+            assert ligne[0] not in semes, (
+                'le seuil %s est semé par deux migrations' % ligne[0])
+            semes[ligne[0]] = tuple(ligne)
+
+    attendus = {ligne[0]: tuple(ligne) for ligne in DEFAULT_THRESHOLDS}
+
+    assert semes == attendus, (
+        'les seuils semés par les migrations et ceux de '
+        'setup_health_thresholds ont divergé ; manquants côté migrations : '
+        '%s' % sorted(set(attendus) - set(semes)))

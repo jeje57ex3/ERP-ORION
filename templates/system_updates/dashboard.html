@@ -179,6 +179,48 @@
   </div>
 </div>
 
+{% comment %}
+  LE CAPTEUR. Les quatre vignettes ci-dessus montrent le DERNIER verdict,
+  d'où qu'il vienne ; cette bande-ci dit si quelqu'un va encore en chercher
+  un sans qu'on le lui demande. La distinction compte : avant le capteur,
+  un « À jour » pouvait dater de trois semaines et personne ne le voyait.
+{% endcomment %}
+<div class="orion-card mb-4">
+  <div style="padding:14px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    {% if settings_obj.auto_check_enabled %}
+    <span class="orion-badge success"><i class="bi bi-broadcast me-1"></i>{% trans "Détection automatique active" %}</span>
+    {% else %}
+    <span class="orion-badge warning"><i class="bi bi-pause-circle me-1"></i>{% trans "Détection automatique arrêtée" %}</span>
+    {% endif %}
+
+    <span class="small text-muted">
+      {% blocktrans with heures=settings_obj.auto_check_interval_hours %}Toutes les {{ heures }} h{% endblocktrans %}
+      ·
+      {% if settings_obj.last_auto_check_at %}
+        {% trans "dernière passe" %} {{ settings_obj.last_auto_check_at|naturaltime }}
+      {% else %}
+        {% trans "aucune passe automatique à ce jour" %}
+      {% endif %}
+    </span>
+
+    {% if settings_obj.last_notified_at %}
+    <span class="small text-muted">
+      <i class="bi bi-bell me-1"></i>{% trans "administrateurs prévenus" %}
+      {{ settings_obj.last_notified_at|naturaltime }}
+      {% if settings_obj.last_notified_commit %}
+      (<code style="font-size:11.5px">{{ settings_obj.last_notified_commit|slice:":8" }}</code>)
+      {% endif %}
+    </span>
+    {% endif %}
+  </div>
+  <p class="small text-muted" style="margin:0;padding:0 16px 14px">
+    {% blocktrans %}La détection ne fait que lire le dépôt : elle ne tire rien et ne
+    redémarre rien. Une version n'est signalée qu'UNE fois, au premier constat ;
+    la suivante le sera à son tour. L'intervalle se règle dans les paramètres
+    ci-dessous.{% endblocktrans %}
+  </p>
+</div>
+
 {% if latest_check.changelog %}
 <div class="orion-card mb-4">
   <div class="orion-orion-orion-card-header">

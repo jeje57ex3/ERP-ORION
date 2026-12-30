@@ -376,6 +376,12 @@ SENSOR_TYPE_CHOICES = [
     ('locked_accounts',     'Comptes verrouillés'),
     ('open_errors',         'Erreurs ouvertes'),
     ('open_incidents',      'Incidents ouverts'),
+    # Mises a jour. La collecte ne fait AUCUN acces reseau : elle relit le
+    # dernier `SystemUpdateCheck`, que la tache
+    # `system_updates.detecter_les_mises_a_jour` ecrit a son rythme. Un
+    # `git fetch` toutes les cinq minutes serait inutile et bruyant.
+    ('updates_pending',     'Mises a jour en attente'),
+    ('update_check_age_hours', 'Age de la derniere detection (h)'),
 ]
 
 SENSOR_STATUS_CHOICES = [
