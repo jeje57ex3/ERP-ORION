@@ -537,6 +537,73 @@ def collect_backup_sensors():
         return False
 
 
+def collect_update_sensors():
+    """Expose l'état des mises à jour en capteurs — SANS accès réseau.
+
+    POURQUOI CE CAPTEUR NE FAIT PAS LA DÉTECTION LUI-MÊME
+
+    Cette collecte tourne toutes les cinq minutes. Un `git fetch` à ce
+    rythme interrogerait GitHub 288 fois par jour pour une information qui
+    change une fois par semaine. La détection vit donc dans
+    `system_updates.detecter_les_mises_a_jour`, à son propre rythme, et ce
+    capteur se contente de RELIRE son dernier verdict.
+
+    NE PAS SAVOIR N'EST PAS ÊTRE À JOUR
+
+    Quand aucune vérification n'a jamais abouti, on n'écrit PAS
+    « updates_pending = 0 » : ce zéro se lirait « à jour » sur le tableau
+    de bord alors que l'ERP n'en sait rien. On n'écrit que l'âge de la
+    détection, à 9999, qui dit exactement cela — la même convention que
+    `backup_age_hours` pour une sauvegarde jamais faite.
+    """
+    from .models import SensorReading
+    try:
+        from apps.system_updates.models import SystemUpdateCheck
+    except Exception:
+        # Le module des mises à jour peut ne pas être installé sur une
+        # dérivée de l'ERP : l'absence de capteur vaut mieux qu'une
+        # collecte en échec qui ferait perdre ses points à tout le reste.
+        return False
+
+    try:
+        now = timezone.now()
+        # « Concluante » exclut `checking` (passe en cours) et `failed`
+        # (git n'a pas pu répondre) : ni l'une ni l'autre ne dit où en est
+        # cette installation.
+        dernier = (SystemUpdateCheck.objects
+                   .filter(status__in=['up_to_date', 'update_available'])
+                   .order_by('-checked_at').first())
+
+        readings = []
+        if dernier is None:
+            readings.append(SensorReading(
+                sensor_type='update_check_age_hours', value=9999,
+                status=_compute_status('update_check_age_hours', 9999),
+                metadata={'jamais_verifie': True}))
+        else:
+            age = round((now - dernier.checked_at).total_seconds() / 3600, 1)
+            retard = dernier.commits_behind or 0
+            readings.append(SensorReading(
+                sensor_type='updates_pending', value=retard,
+                status=_compute_status('updates_pending', retard),
+                metadata={
+                    'branche': dernier.branch,
+                    'version_installee': dernier.current_version,
+                    'commit_installe': (dernier.current_commit or '')[:12],
+                    'commit_distant': (dernier.remote_commit or '')[:12],
+                    'verifie_le': dernier.checked_at.isoformat(),
+                }))
+            readings.append(SensorReading(
+                sensor_type='update_check_age_hours', value=age,
+                status=_compute_status('update_check_age_hours', age)))
+
+        SensorReading.objects.bulk_create(readings)
+        return True
+    except Exception as exc:
+        logger.exception('Erreur collecte capteurs mises a jour: %s', exc)
+        return False
+
+
 def collect_security_sensors():
     """Collecte indicateurs sécurité depuis AuditLog."""
     from .models import SensorReading
@@ -1016,6 +1083,8 @@ _SENSOR_LABELS = {
     'backup_age_hours': 'Âge sauvegarde', 'celery_broker_ok': 'Broker Celery',
     'queue_workers': 'Workers Celery', 'celery_result_backend_ok': 'Backend Celery',
     'failed_logins_1h': 'Connexions échouées', 'open_incidents': 'Incidents ouverts',
+    'updates_pending': 'Mises à jour en attente',
+    'update_check_age_hours': 'Âge de la dernière détection de mise à jour',
 }
 
 

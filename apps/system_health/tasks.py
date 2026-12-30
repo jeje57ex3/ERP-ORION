@@ -29,6 +29,9 @@ def collect_all_sensors(self):
         services.collect_backup_sensors()
         services.collect_security_sensors()
         services.collect_celery_sensors()
+        # Relit le dernier verdict de `system_updates`. Aucun acces reseau :
+        # voir la docstring de `collect_update_sensors`.
+        services.collect_update_sensors()
 
         # 3. Calculer le score global
         health = services.compute_global_health()
