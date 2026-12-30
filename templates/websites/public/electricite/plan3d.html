@@ -1,0 +1,32 @@
+{% extends "websites/public/electricite/base.html" %}
+{% load static i18n %}
+
+{% block title %}{% trans "Plan 3D de votre installation" %} — {{ site.name }}{% endblock %}
+
+{% block extra_css %}
+<link href="{% static 'css/sites/plan3d.css' %}?v=2" rel="stylesheet">
+{% endblock %}
+
+{% block content %}
+{% comment %}
+  LA PAGE DÉDIÉE AU PLAN.
+
+  Elle ne contient presque rien : l'atelier lui-même vit dans le composant
+  « plan3d_atelier.html », que l'accueil inclut aussi. C'est ce composant
+  qui porte les identifiants lus par le script, et il ne doit exister
+  qu'en un exemplaire — voir le commentaire qui l'ouvre.
+
+  Le seul ajout propre à cette page est le titre de premier niveau : sur
+  l'accueil, le h1 appartient à la bande de campagne, donc l'atelier
+  n'ouvre qu'un h2. Ici il n'y a pas de bande de campagne.
+{% endcomment %}
+<div class="p3d-tete-page">
+  <h1>{% trans "Plan 3D de votre installation" %}</h1>
+</div>
+
+{% include "websites/public/electricite/components/plan3d_atelier.html" %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sites/plan3d.js' %}?v=2" defer></script>
+{% endblock %}

@@ -1024,7 +1024,6 @@ msgstr "Bauunternehmen zu Ihren Diensten."
 # « {{ label }} » depuis le contexte de la vue, donc hors de portee de
 # {% trans %} : les titres etaient traduits et les options restaient en
 # francais. Voir apps/websites/electricite_wizard_views.py.
-
 msgid "Alarme"
 msgstr "Alarmanlage"
 
@@ -1155,7 +1154,6 @@ msgstr "LED-Beleuchtung"
 # Le client choisit sa langue a la creation du compte : ce courriel et
 # son interface la suivent. Msgid mesures en instrumentant gettext --
 # voir apps/portals/services/acces_portail.py.
-
 msgid "Bonjour %(nom)s,"
 msgstr "Hallo %(nom)s,"
 
@@ -1171,14 +1169,30 @@ msgstr "Vorläufiger Code: %(code)s"
 msgid "Connectez-vous ici : %(url)s"
 msgstr "Hier anmelden: %(url)s"
 
-msgid "Ce code ne sert qu’une fois : dès votre première connexion, l’application vous demandera de choisir votre propre mot de passe. Personne d’autre que vous ne le connaît — pas même %(entreprise)s."
-msgstr "Dieser Code gilt nur einmal: bei Ihrer ersten Anmeldung werden Sie aufgefordert, Ihr eigenes Passwort zu wählen. Niemand sonst kennt ihn — auch %(entreprise)s nicht."
+msgid ""
+"Ce code ne sert qu’une fois : dès votre première connexion, l’application "
+"vous demandera de choisir votre propre mot de passe. Personne d’autre que "
+"vous ne le connaît — pas même %(entreprise)s."
+msgstr ""
+"Dieser Code gilt nur einmal: bei Ihrer ersten Anmeldung werden Sie "
+"aufgefordert, Ihr eigenes Passwort zu wählen. Niemand sonst kennt ihn — auch"
+" %(entreprise)s nicht."
 
-msgid "Vous y retrouverez l’avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l’équipe."
-msgstr "Dort finden Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre Termine und Ihren Austausch mit dem Team."
+msgid ""
+"Vous y retrouverez l’avancement de vos chantiers, vos documents, vos "
+"plannings et vos échanges avec l’équipe."
+msgstr ""
+"Dort finden Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre "
+"Termine und Ihren Austausch mit dem Team."
 
-msgid "Si vous n’attendiez pas ce message, ignorez-le et signalez-le à %(entreprise)s : le compte restera inutilisable tant que personne ne s’y connecte."
-msgstr "Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie und melden Sie sie %(entreprise)s: das Konto bleibt unbenutzbar, solange sich niemand anmeldet."
+msgid ""
+"Si vous n’attendiez pas ce message, ignorez-le et signalez-le à "
+"%(entreprise)s : le compte restera inutilisable tant que personne ne s’y "
+"connecte."
+msgstr ""
+"Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie und melden"
+" Sie sie %(entreprise)s: das Konto bleibt unbenutzbar, solange sich niemand "
+"anmeldet."
 
 msgid "Votre espace client — %(entreprise)s"
 msgstr "Ihr Kundenbereich — %(entreprise)s"
@@ -1186,14 +1200,29 @@ msgstr "Ihr Kundenbereich — %(entreprise)s"
 msgid "Bonjour <strong>%(first)s</strong>,"
 msgstr "Hallo <strong>%(first)s</strong>,"
 
-msgid "Un espace client a été ouvert pour vous chez <strong>%(cname)s</strong>.\n        Vous y suivrez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe."
-msgstr "Bei <strong>%(cname)s</strong> wurde ein Kundenbereich für Sie eröffnet. Dort verfolgen Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre Termine und Ihren Austausch mit dem Team."
+msgid ""
+"Un espace client a été ouvert pour vous chez <strong>%(cname)s</strong>.\n"
+"        Vous y suivrez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe."
+msgstr ""
+"Bei <strong>%(cname)s</strong> wurde ein Kundenbereich für Sie eröffnet. "
+"Dort verfolgen Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre "
+"Termine und Ihren Austausch mit dem Team."
 
-msgid "Ce code ne sert qu'une fois : dès votre première connexion,\n        l'application vous demandera de choisir votre propre mot de passe."
-msgstr "Dieser Code gilt nur einmal: bei Ihrer ersten Anmeldung werden Sie aufgefordert, Ihr eigenes Passwort zu wählen."
+msgid ""
+"Ce code ne sert qu'une fois : dès votre première connexion,\n"
+"        l'application vous demandera de choisir votre propre mot de passe."
+msgstr ""
+"Dieser Code gilt nur einmal: bei Ihrer ersten Anmeldung werden Sie "
+"aufgefordert, Ihr eigenes Passwort zu wählen."
 
-msgid "Personne d'autre que vous ne connaît ce code — pas même %(cname)s.\n        Si vous n'attendiez pas ce message, ignorez-le et signalez-le : le compte restera\n        inutilisable tant que personne ne s'y connecte."
-msgstr "Niemand sonst kennt diesen Code — auch %(cname)s nicht. Wenn Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie und melden Sie sie: das Konto bleibt unbenutzbar, solange sich niemand anmeldet."
+msgid ""
+"Personne d'autre que vous ne connaît ce code — pas même %(cname)s.\n"
+"        Si vous n'attendiez pas ce message, ignorez-le et signalez-le : le compte restera\n"
+"        inutilisable tant que personne ne s'y connecte."
+msgstr ""
+"Niemand sonst kennt diesen Code — auch %(cname)s nicht. Wenn Sie diese "
+"Nachricht nicht erwartet haben, ignorieren Sie sie und melden Sie sie: das "
+"Konto bleibt unbenutzbar, solange sich niemand anmeldet."
 
 msgid "Votre espace client est ouvert"
 msgstr "Ihr Kundenbereich ist eröffnet"
@@ -1218,7 +1247,6 @@ msgstr "Sein Kundenbereich UND die E-Mail, die er erhält."
 # Les plus frequents sont ici, versionnes et relisibles ; le reste
 # passe par le cache et le modele local, voir
 # /orion-admin/traductions-des-messages/.
-
 msgid "Accès refusé."
 msgstr "Zugriff verweigert."
 
@@ -1346,17 +1374,19 @@ msgid "Permissions en lecture seule appliquées."
 msgstr "Nur-Lese-Berechtigungen angewendet."
 
 # ─── Acces a l'espace client depuis les vitrines ────────────────────
-
 msgid "Espace client — se connecter"
 msgstr "Kundenbereich — anmelden"
 
 # ─── Page de connexion a l'espace client (habillee) ─────────────────
-
 msgid "Connectez-vous"
 msgstr "Anmelden"
 
-msgid "Suivez l'avancement de vos chantiers, vos documents, vos plannings et vos échanges avec l'équipe."
-msgstr "Verfolgen Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre Termine und Ihren Austausch mit dem Team."
+msgid ""
+"Suivez l'avancement de vos chantiers, vos documents, vos plannings et vos "
+"échanges avec l'équipe."
+msgstr ""
+"Verfolgen Sie den Fortschritt Ihrer Baustellen, Ihre Dokumente, Ihre Termine"
+" und Ihren Austausch mit dem Team."
 
 msgid "Adresse de courriel"
 msgstr "E-Mail-Adresse"
@@ -1365,7 +1395,8 @@ msgid "Mot de passe"
 msgstr "Passwort"
 
 msgid "Première connexion ? Saisissez le code provisoire reçu par courriel."
-msgstr "Erste Anmeldung? Geben Sie den per E-Mail erhaltenen vorläufigen Code ein."
+msgstr ""
+"Erste Anmeldung? Geben Sie den per E-Mail erhaltenen vorläufigen Code ein."
 
 msgid "Pas encore d'accès ?"
 msgstr "Noch kein Zugang?"
@@ -1375,3 +1406,198 @@ msgstr "Hier anfordern"
 
 msgid "Identifiants incorrects, ou ce compte n’a pas d’espace client."
 msgstr "Falsche Anmeldedaten, oder dieses Konto hat keinen Kundenbereich."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Annuler"
+msgstr "Abbrechen"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid ""
+"Aucun matériel n'est encore publié pour ce site. Le plan s'affichera dès "
+"qu'un premier matériel sera enregistré."
+msgstr ""
+"Für diese Website wurde noch kein Material veröffentlicht. Der Plan "
+"erscheint, sobald das erste Material gespeichert ist."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Aucun matériel ne correspond."
+msgstr "Kein Material gefunden."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Catalogue"
+msgstr "Katalog"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid ""
+"Choisissez une pièce, prenez un matériel dans la colonne de gauche et "
+"cliquez sur un mur pour le poser. Chaque objet apparaît avec sa finition, et"
+" le total se met à jour."
+msgstr ""
+"Wählen Sie einen Raum, nehmen Sie ein Material aus der linken Spalte und "
+"klicken Sie auf eine Wand, um es zu platzieren. Jedes Objekt erscheint mit "
+"seiner Ausführung, und die Summe wird aktualisiert."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Composez votre installation"
+msgstr "Stellen Sie Ihre Anlage zusammen"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Contraintes, délais, accès…"
+msgstr "Einschränkungen, Fristen, Zugang…"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Demander un devis avec ce plan"
+msgstr "Angebot mit diesem Plan anfordern"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid ""
+"Estimation du matériel seul. La main-d'œuvre et les sujétions du chantier "
+"sont chiffrées à l'étape suivante."
+msgstr ""
+"Schätzung nur für das Material. Arbeitszeit und Baustellenbedingungen werden"
+" im nächsten Schritt kalkuliert."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Faites glisser pour tourner la pièce."
+msgstr "Ziehen, um den Raum zu drehen."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Gamme"
+msgstr "Ausführungsklasse"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Le catalogue est vide"
+msgstr "Der Katalog ist leer"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Matériel posé, HT"
+msgstr "Platziertes Material, netto"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Pièce"
+msgstr "Raum"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Plan 3D de la pièce. Utilisez les flèches pour tourner."
+msgstr "3D-Plan des Raums. Mit den Pfeiltasten drehen."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Plan 3D de votre installation"
+msgstr "3D-Plan Ihrer Anlage"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Précisions (facultatif)"
+msgstr "Angaben (optional)"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Recentrer"
+msgstr "Zentrieren"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Rechercher un matériel"
+msgstr "Material suchen"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Rechercher…"
+msgstr "Suchen…"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Rien de posé pour l'instant."
+msgstr "Noch nichts platziert."
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Tourner à droite"
+msgstr "Nach rechts drehen"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Tourner à gauche"
+msgstr "Nach links drehen"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Votre installation"
+msgstr "Ihre Anlage"
+
+#: templates/websites/public/electricite/plan3d.html
+msgid "Vue de dessus"
+msgstr "Draufsicht"
+
+#: templates/websites/public/electricite/components/header.html
+msgid "Plan 3D"
+msgstr "3D-Plan"
+
+#: templates/websites/public/electricite/components/header.html
+msgid "Composer mon installation en 3D"
+msgstr "Meine Anlage in 3D zusammenstellen"
+
+msgid "Anthracite"
+msgstr "Anthrazit"
+
+msgid "Blanc cassé"
+msgstr "Gebrochenes Weiß"
+
+msgid "Blanc pur"
+msgstr "Reinweiß"
+
+msgid "Bleu gris"
+msgstr "Blaugrau"
+
+msgid ""
+"Choisissez un matériel dans le catalogue pour le voir démonté, pièce par "
+"pièce."
+msgstr ""
+"Wählen Sie ein Material aus dem Katalog, um es Stück für Stück zerlegt zu "
+"sehen."
+
+msgid ""
+"Choisissez une pièce, prenez un matériel dans le catalogue et cliquez sur le"
+" mur pour le poser. La vue éclatée montre l'appareillage pièce par pièce, "
+"dans la finition choisie."
+msgstr ""
+"Wählen Sie einen Raum, nehmen Sie ein Material aus dem Katalog und klicken "
+"Sie auf die Wand, um es zu platzieren. Die Explosionsansicht zeigt das Gerät"
+" Stück für Stück in der gewählten Ausführung."
+
+msgid "Cliquez sur le mur pour poser le matériel choisi."
+msgstr "Klicken Sie auf die Wand, um das gewählte Material zu platzieren."
+
+msgid "Couleur du mur"
+msgstr "Wandfarbe"
+
+msgid "Le mur et ce qui y est posé"
+msgstr "Die Wand und was darauf angebracht ist"
+
+msgid "Lin"
+msgstr "Leinen"
+
+msgid "L’appareillage pièce par pièce"
+msgstr "Das Gerät Stück für Stück"
+
+msgid "Mur"
+msgstr "Wand"
+
+msgid "Pan de mur. Cliquez pour poser le matériel sélectionné."
+msgstr "Wandfläche. Klicken Sie, um das ausgewählte Material zu platzieren."
+
+msgid "Plafond"
+msgstr "Decke"
+
+msgid "Produits électriques"
+msgstr "Elektroprodukte"
+
+msgid "Replier le catalogue"
+msgstr "Katalog einklappen"
+
+msgid "Sol"
+msgstr "Boden"
+
+msgid "Terracotta"
+msgstr "Terrakotta"
+
+msgid "Une autre couleur"
+msgstr "Eine andere Farbe"
+
+msgid "Vert olive"
+msgstr "Olivgrün"
+
+msgid "Vue éclatée"
+msgstr "Explosionsansicht"

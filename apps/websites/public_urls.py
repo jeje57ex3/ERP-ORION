@@ -6,6 +6,7 @@ from . import public_views
 from . import btp_public_views as btp
 from . import electricite_public_views as elec
 from . import electricite_wizard_views as elec_wizard
+from . import electricite_plan3d_views as elec_plan3d
 
 app_name = 'public_websites'
 
@@ -49,6 +50,14 @@ urlpatterns = [
     path('<slug:site_slug>/electricite/espace-client/', elec.electricite_client_access, name='electricite_client_access'),
     path('<slug:site_slug>/electricite/mentions-legales/', elec.electricite_mentions_legales, name='electricite_mentions_legales'),
     path('<slug:site_slug>/electricite/confidentialite/', elec.electricite_confidentialite, name='electricite_confidentialite'),
+
+    # ── Plan 3D ────────────────────────────────────────────────────────
+    # Le plan est posé AVANT le configurateur dans cette liste parce qu'il
+    # est désormais l'entrée principale du devis : les étapes qui suivent
+    # reprennent ce qu'il a compté.
+    path('<slug:site_slug>/electricite/plan/', elec_plan3d.plan3d, name='electricite_plan3d'),
+    path('<slug:site_slug>/electricite/plan/devis/', elec_plan3d.plan3d_vers_le_devis, name='electricite_plan3d_devis'),
+    path('<slug:site_slug>/electricite/plan/reprendre/', elec_plan3d.plan3d_reprendre, name='electricite_plan3d_reprendre'),
 
     # ── Configurateurs Électricité (chantier + dépannage) ─────────────
     path('<slug:site_slug>/electricite/devis/', elec_wizard.wizard_start, name='electricite_wizard_start'),

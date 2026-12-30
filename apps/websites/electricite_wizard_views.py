@@ -378,11 +378,57 @@ def _calculate_electricite_estimate(company, quote_request):
         # l'installation change de langue de référence, les devis suivent.
         from django.conf import settings as reglages
 
-        for eq_key in answers.get('equipments', []):
-            category = EQUIPMENT_CATEGORY_MAP.get(eq_key, 'autre')
-            with override(reglages.LANGUAGE_CODE):
-                label = str(LIBELLE_EQUIPEMENT.get(eq_key, eq_key))
-            add(category, label)
+        plan = (answers.get('plan_3d') or {}).get('objets') or []
+
+        if plan:
+            # ── LE PLAN A COMPTÉ, ON NE RECOMPTE PAS ──────────────────────
+            #
+            # `plan3d_vers_le_devis` remplit AUSSI `answers['equipments']`
+            # avec les catégories posées, pour que les étapes suivantes du
+            # configurateur restent lisibles. Passer malgré tout dans la
+            # boucle ci-dessous ajouterait une ligne de bibliothèque par
+            # catégorie EN PLUS des lignes du plan : douze prises posées
+            # seraient facturées douze fois, plus une fois « prises ».
+            #
+            # Les quantités viennent donc du plan, une ligne par couple
+            # matériel + finition. Le prix aussi : il est ferme, il sort du
+            # catalogue de l'entreprise, et non d'une fourchette.
+            groupes = {}
+            for objet in plan:
+                cle = (objet.get('produit'), objet.get('finition'))
+                groupe = groupes.setdefault(cle, {
+                    'desc': f"{objet.get('produit_nom', '')} — "
+                            f"{objet.get('finition_nom', '')}".strip(' —'),
+                    'categorie': objet.get('categorie') or 'autre',
+                    'pu': float(objet.get('prix_ht') or 0),
+                    'qty': 0,
+                })
+                groupe['qty'] += 1
+
+            for groupe in groupes.values():
+                pu = groupe['pu']
+                if not pu:
+                    # Un matériel laissé à zéro dans le catalogue n'est pas
+                    # un matériel gratuit : on retombe sur la bibliothèque
+                    # de prix de sa catégorie plutôt que d'offrir la ligne.
+                    repli = ElectricityPriceLibrary.objects.filter(
+                        company=company, category=groupe['categorie'],
+                        is_active=True).first()
+                    if repli is None:
+                        continue
+                    pu = float(repli.price_avg)
+                montant = pu * groupe['qty']
+                items.append({'item': None, 'qty': groupe['qty'],
+                              'desc': groupe['desc'], 'pu': pu, 'unite': 'u'})
+                total_min += montant
+                total_avg += montant
+                total_max += montant
+        else:
+            for eq_key in answers.get('equipments', []):
+                category = EQUIPMENT_CATEGORY_MAP.get(eq_key, 'autre')
+                with override(reglages.LANGUAGE_CODE):
+                    label = str(LIBELLE_EQUIPEMENT.get(eq_key, eq_key))
+                add(category, label)
 
         rooms = answers.get('rooms', {}) or {}
         nb_rooms = sum(int(v or 0) for v in rooms.values())
@@ -410,10 +456,24 @@ def _calculate_electricite_estimate(company, quote_request):
         duration_max_days=1 if quote_request.request_type == 'depannage' else 5,
     )
     for order, it in enumerate(items):
+        # UNE LIGNE DU PLAN N'A PAS D'ARTICLE DE BIBLIOTHÈQUE, et le champ
+        # l'autorise (`SET_NULL`). Lire `it['item'].unit` sans distinction
+        # levait donc une AttributeError sur la toute première ligne venue
+        # du plan — c'est-à-dire exactement sur le chemin qu'on vient
+        # d'ouvrir. Le prix du plan est déjà ferme : le multiplicateur de
+        # gamme s'y applique comme ailleurs, mais il ne se relit pas dans
+        # une fourchette qui n'existe pas.
+        article = it['item']
+        if article is None:
+            unite = it.get('unite', 'u')
+            pu = float(it.get('pu', 0))
+        else:
+            unite = article.unit
+            pu = float(article.price_avg)
         GuidedQuoteEstimateItem.objects.create(
-            estimate=estimate, price_item=it['item'], description=it['desc'],
-            quantity=it['qty'], unit=it['item'].unit,
-            unit_price_avg=round(float(it['item'].price_avg) * multiplier, 2), order=order,
+            estimate=estimate, price_item=article, description=it['desc'],
+            quantity=it['qty'], unit=unite,
+            unit_price_avg=round(pu * multiplier, 2), order=order,
         )
     return estimate
 

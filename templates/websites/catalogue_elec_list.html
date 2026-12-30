@@ -1,0 +1,150 @@
+{% extends "erp_base.html" %}
+{% load i18n %}
+
+{% block title %}{% trans "Catalogue électricité — Orion ERP" %}{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'websites:website_list' %}">{% trans 'Sites web' %}</a></li>
+<li class="breadcrumb-item active">{% trans 'Catalogue électricité' %}</li>
+{% endblock %}
+
+{% comment %}
+  ON NE REDEFINIT PAS « page_header » : le bloc « page_actions » est
+  IMBRIQUE DEDANS dans erp_base.html. Le remplacer emportait donc le
+  bouton « Nouveau materiel » avec lui — l'ecran s'affichait correctement
+  et n'offrait aucun moyen d'ajouter une reference. Le titre vient du
+  contexte, le sous-titre de son propre bloc.
+{% endcomment %}
+{% block page_subtitle %}{% trans "Les matériels que les visiteurs peuvent poser sur le plan 3D de la vitrine." %}{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'websites:catalogue_elec_create' %}" class="orion-btn orion-btn-primary">
+  <i class="bi bi-plus-circle me-1"></i>{% trans 'Nouveau matériel' %}
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="orion-kpi">
+      <div class="orion-kpi-icon" style="background:#E0E7FF;color:#4F46E5"><i class="bi bi-grid-3x3-gap"></i></div>
+      <div class="orion-kpi-value">{{ total }}</div>
+      <div class="orion-kpi-label">{% trans 'Références' %}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="orion-kpi">
+      <div class="orion-kpi-icon" style="background:#DCFCE7;color:#10B981"><i class="bi bi-eye"></i></div>
+      <div class="orion-kpi-value">{{ actifs }}</div>
+      <div class="orion-kpi-label">{% trans 'Actifs' %}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="orion-kpi">
+      <div class="orion-kpi-icon" style="background:#FEE2E2;color:#DC2626"><i class="bi bi-palette"></i></div>
+      <div class="orion-kpi-value">{{ sans_finition }}</div>
+      <div class="orion-kpi-label">{% trans 'Sans finition' %}</div>
+    </div>
+  </div>
+</div>
+
+{% if sans_finition %}
+{% comment %}
+  L'AVERTISSEMENT EST ICI ET PAS DANS UN JOURNAL. Un matériel sans finition
+  est ecarte par la vue publique, parce qu'elle ne saurait pas de quelle
+  couleur le dessiner. Sans ce bandeau, l'exploitant verrait sa reference
+  dans l'ERP, ne la verrait pas sur le site, et n'aurait aucun moyen de
+  comprendre pourquoi.
+{% endcomment %}
+<div class="alert alert-warning d-flex align-items-start gap-2">
+  <i class="bi bi-exclamation-triangle mt-1"></i>
+  <div>
+    <strong>{% blocktrans count n=sans_finition %}{{ n }} matériel n'a aucune finition.{% plural %}{{ n }} matériels n'ont aucune finition.{% endblocktrans %}</strong><br>
+    {% trans "Ils n'apparaissent pas sur le plan 3D du site : ajoutez-leur au moins une finition pour les rendre visibles." %}
+  </div>
+</div>
+{% endif %}
+
+<form method="get" class="mb-3 d-flex gap-2" style="max-width:420px">
+  <input type="search" name="q" value="{{ recherche }}" class="form-control form-control-sm"
+         placeholder="{% trans 'Nom, marque ou référence…' %}">
+  <button type="submit" class="orion-btn orion-btn-outline btn-sm">
+    <i class="bi bi-search"></i>
+  </button>
+</form>
+
+<div class="erp-card">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead>
+        <tr>
+          <th>{% trans 'Matériel' %}</th>
+          <th>{% trans 'Catégorie' %}</th>
+          <th>{% trans 'Support' %}</th>
+          <th class="text-end">{% trans 'Taille' %}</th>
+          <th class="text-end">{% trans 'Prix HT' %}</th>
+          <th>{% trans 'Finitions' %}</th>
+          <th class="text-end">{% trans 'Actions' %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in produits %}
+        <tr{% if not p.is_active %} class="opacity-50"{% endif %}>
+          <td>
+            <i class="{{ p.icon }} me-1 text-muted"></i>
+            <strong>{{ p.name }}</strong>
+            {% if p.brand %}<div class="small text-muted">{{ p.brand }}{% if p.reference %} · {{ p.reference }}{% endif %}</div>{% endif %}
+          </td>
+          <td><span class="badge bg-light text-dark">{{ p.get_category_display }}</span></td>
+          <td class="small">{{ p.get_mounting_display }}</td>
+          <td class="text-end small">{{ p.width_mm }}×{{ p.height_mm }} mm</td>
+          <td class="text-end">{{ p.unit_price_ht|floatformat:2 }} €</td>
+          <td>
+            {% if p.nb_finitions %}
+              {% for f in p.finishes.all %}
+              <span class="d-inline-block rounded-1 me-1" title="{{ f.name }}"
+                    style="width:16px;height:16px;background:{{ f.color_hex }};box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)"></span>
+              {% endfor %}
+            {% else %}
+              <span class="badge bg-danger-subtle text-danger">{% trans 'aucune' %}</span>
+            {% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a href="{% url 'websites:catalogue_elec_edit' p.pk %}" class="orion-btn orion-btn-outline btn-sm">
+              <i class="bi bi-pencil"></i>
+            </a>
+            <form method="post" action="{% url 'websites:catalogue_elec_toggle' p.pk %}" class="d-inline">
+              {% csrf_token %}
+              <button type="submit" class="orion-btn orion-btn-outline btn-sm"
+                      title="{% if p.is_active %}{% trans 'Retirer du plan' %}{% else %}{% trans 'Afficher sur le plan' %}{% endif %}">
+                <i class="bi bi-{% if p.is_active %}eye-slash{% else %}eye{% endif %}"></i>
+              </button>
+            </form>
+            {% comment %}
+              Le message de confirmation ne porte AUCUNE apostrophe : Django
+              echappe l'apostrophe droite en « &#x27; », que le navigateur
+              redecode dans l'attribut onclick — ce qui referme la chaine
+              JavaScript et neutralise silencieusement la confirmation.
+            {% endcomment %}
+            {% blocktrans with nom=p.name asvar confirmation %}Supprimer definitivement le materiel {{ nom }} du catalogue ?{% endblocktrans %}
+            <form method="post" action="{% url 'websites:catalogue_elec_delete' p.pk %}" class="d-inline"
+                  onsubmit="return confirm('{{ confirmation }}')">
+              {% csrf_token %}
+              <button type="submit" class="orion-btn orion-btn-outline btn-sm text-danger">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="7" class="text-center text-muted py-4">
+            {% trans "Aucun matériel. Le plan 3D du site restera vide tant que ce catalogue l'est." %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
