@@ -882,3 +882,156 @@ def test_l_avertissement_est_consigne_au_journal(
         domain=domaine, action='dns_propagated').first()
     assert trace is not None
     assert 'localhost:5173' in trace.message
+
+
+# ═══ 5. PROPAGER, C'EST VERIFIER ════════════════════════════════════════════
+#
+# LE DEFAUT MESURE LE 30/12/2026 SUR « s-peace.com ».
+#
+# `propager_le_domaine` ecrivait la regle d'ingress ET l'enregistrement DNS,
+# puis rendait « succes » sans toucher au statut de la fiche. Or
+# `HotesDesSitesMiddleware` n'autorise un hote que si sa fiche est `active`
+# OU `dns_verified`. Resultat constate en production : Cloudflare servait le
+# domaine, cloudflared le portait jusqu'a gunicorn, Django le recevait --
+# et repondait **400 DisallowedHost**, sur un domaine dont Orion venait
+# lui-meme de poser le DNS et la route.
+#
+# Et aucun autre bouton de l'interface ne pouvait le debloquer : les deux
+# tests de la fin de cette section documentent cette impasse.
+
+def _requete(hote):
+    from django.test import RequestFactory
+    return RequestFactory().get('/', HTTP_HOST=hote)
+
+
+def _hote_autorise(hote):
+    """Vrai si le middleware autorise cet hote. Vide le cache d'abord :
+    un refus y reste 60 secondes, et un test qui le subirait mesurerait
+    le cache et non la base."""
+    from django.conf import settings
+    from django.core.cache import cache
+
+    from apps.websites.domaine_vitrine_middleware import HotesDesSitesMiddleware
+
+    cache.clear()
+    avant = list(settings.ALLOWED_HOSTS)
+    try:
+        requete = _requete(hote)
+        HotesDesSitesMiddleware(lambda r: None).process_request(requete)
+        return hote in settings.ALLOWED_HOSTS
+    finally:
+        settings.ALLOWED_HOSTS[:] = avant
+
+
+def test_une_propagation_reussie_leve_le_refus_d_hote(domaine, tunnel,
+                                                      regle_existante):
+    """LE TEST QUI AURAIT ÉVITÉ LA PANNE. On ne vérifie pas seulement un
+    champ : on redemande au middleware s'il autorise l'hôte."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    assert domaine.status == 'pending'
+    assert _hote_autorise('siecle.shop') is False
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               return_value=(True, 'Enregistrement DNS CNAME créé.')):
+        succes, _ = propager_le_domaine(domaine)
+
+    assert succes is True
+    domaine.refresh_from_db()
+    assert domaine.dns_verified is True
+    assert domaine.dns_verified_at is not None
+    assert domaine.status == 'dns_verified'
+    assert _hote_autorise('siecle.shop') is True
+
+
+def test_une_propagation_echouee_n_autorise_rien(domaine, tunnel,
+                                                 regle_existante):
+    """Un DNS non écrit ne prouve rien. Autoriser l'hôte sur un échec
+    ouvrirait `ALLOWED_HOSTS` à un nom que personne ne contrôle."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               return_value=(False, 'Jeton sans droit DNS:Edit.')):
+        succes, _ = propager_le_domaine(domaine)
+
+    assert succes is False
+    domaine.refresh_from_db()
+    assert domaine.dns_verified is False
+    assert domaine.status == 'pending'
+    assert _hote_autorise('siecle.shop') is False
+
+
+def test_un_domaine_deja_actif_ne_redescend_pas(domaine, tunnel,
+                                                regle_existante):
+    """« active » porte aussi le SSL, que `mark_ssl_active` décide. Le
+    repasser à « dns_verified » ferait régresser la fiche à chaque clic
+    sur Propager."""
+    from apps.websites.propagation_dns import propager_le_domaine
+
+    domaine.status = 'active'
+    domaine.save(update_fields=['status'])
+
+    with patch('apps.websites.propagation_dns.sync_tunnel_dns',
+               return_value=(True, 'Enregistrement DNS CNAME créé.')):
+        propager_le_domaine(domaine)
+
+    domaine.refresh_from_db()
+    assert domaine.status == 'active'
+    assert domaine.dns_verified is True
+
+
+def test_le_ssl_ne_peut_pas_activer_un_domaine_non_verifie(domaine):
+    """L'IMPASSE, documentée. `mark_ssl_active` est le seul écrivain de
+    `status='active'` de toute l'application — et il exige déjà
+    `dns_verified`. Tant que la propagation ne l'accordait pas, aucun
+    bouton de l'interface ne pouvait lever le refus d'hôte.
+    """
+    from apps.websites.services.ssl_service import mark_ssl_active
+
+    assert domaine.dns_verified is False
+    mark_ssl_active(domaine)
+
+    domaine.refresh_from_db()
+    assert domaine.ssl_status == 'active'
+    assert domaine.status != 'active', (
+        'un domaine non vérifié ne doit pas devenir actif par le SSL')
+
+
+def test_un_domaine_racine_ne_se_verifie_pas_par_resolveur(domaine):
+    """POURQUOI « Vérifier » ne pouvait pas servir de porte de secours.
+
+    Pour un domaine RACINE, `check_dns_record` cherche un TXT
+    « _orion-verification.<domaine> » que rien dans Orion ne publie. Pour
+    un sous-domaine, il cherche un CNAME que l'aplatissement de Cloudflare
+    rend invisible à l'apex. On vérifie ici la branche empruntée, SANS
+    toucher au réseau : le faux résolveur lève au premier appel.
+    """
+    import sys
+    import types
+    from unittest.mock import patch as patch_modules
+
+    from apps.websites import domain_services
+
+    assert domaine.domain_type == 'root'
+    consultes = []
+
+    def resolve(nom, type_):
+        consultes.append((nom, type_))
+        raise RuntimeError('aucun reseau dans un test')
+
+    faux_resolver = types.ModuleType('dns.resolver')
+    faux_resolver.resolve = resolve
+    faux_dns = types.ModuleType('dns')
+    faux_dns.resolver = faux_resolver
+
+    with patch_modules.dict(sys.modules,
+                            {'dns': faux_dns, 'dns.resolver': faux_resolver}):
+        resultat = domain_services.check_dns_record(domaine)
+
+    assert resultat['verified'] is False
+    assert consultes, 'aucune consultation DNS : la branche a changé'
+    nom, type_ = consultes[0]
+    assert type_ == 'TXT'
+    assert nom.startswith('_orion-verification.'), (
+        'un domaine racine est vérifié par TXT ; rien dans Orion ne publie '
+        'cet enregistrement')

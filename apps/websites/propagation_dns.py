@@ -262,6 +262,52 @@ def propager_le_domaine(website_domain, remplacer=False, user=None):
     # indépendantes : l'une n'attend pas que l'autre soit levée.
     message = f"{message}{avertissement_de_route(regle, website_domain, tunnel)}"
 
+    # ─── PROPAGER, C'EST VÉRIFIER ────────────────────────────────────────
+    #
+    # LE DÉFAUT CORRIGÉ, mesuré sur « s-peace.com » le 30/12/2026.
+    #
+    # Cette fonction écrivait la règle d'ingress ET l'enregistrement DNS,
+    # puis rendait « succès » sans toucher au statut de la fiche. Or
+    # `HotesDesSitesMiddleware` n'autorise un hôte que si sa fiche est
+    # `active` OU `dns_verified`. Un domaine propagé avec succès restait
+    # donc refusé : Django répondait **400 DisallowedHost** sur un domaine
+    # dont Orion venait lui-même de poser le DNS et la route.
+    #
+    # ET AUCUN AUTRE BOUTON NE POUVAIT LE DÉBLOQUER. Vérifié sur tout
+    # `apps/websites` : le seul écrivain de `status='active'` est
+    # `mark_ssl_active`, qui l'exige déjà `dns_verified` ; et
+    # `check_dns_record` cherche, pour un domaine RACINE, un TXT
+    # « _orion-verification.<domaine> » que rien ne publie — et, pour un
+    # sous-domaine, un CNAME que l'aplatissement de Cloudflare rend
+    # invisible à l'apex. Les deux branches échouent. Le domaine était
+    # donc irrécupérable depuis l'interface, et seule une écriture en
+    # base pouvait le sauver.
+    #
+    # POURQUOI C'EST LÉGITIME ET NON UN CONTOURNEMENT
+    #
+    # La vérification DNS existe pour prouver qu'on maîtrise le domaine.
+    # Ici, Orion vient D'ÉCRIRE dans sa zone, avec le jeton du compte
+    # Cloudflare de l'exploitant. Cette écriture EST la preuve — aller la
+    # redemander à un résolveur public ne prouverait rien de plus, et
+    # échoue pour les raisons ci-dessus. Le geste reste délibéré : seul un
+    # POST sur le bouton « Propager » passe par ici.
+    #
+    # ON NE MET PAS « active » : ce statut porte aussi le SSL, que
+    # `mark_ssl_active` décide. « dns_verified » dit exactement ce qui
+    # vient de se passer, et suffit à lever le refus d'hôte.
+    if succes:
+        from django.utils import timezone
+
+        champs = ['dns_verified', 'dns_verified_at', 'last_error']
+        website_domain.dns_verified = True
+        website_domain.dns_verified_at = timezone.now()
+        website_domain.last_error = ''
+        # Un domaine déjà « active » ne redescend pas d'un cran.
+        if website_domain.status != 'active':
+            website_domain.status = 'dns_verified'
+            champs.append('status')
+        website_domain.save(update_fields=champs)
+
     log_domain_action(website_domain, 'dns_propagated', message,
                       'success' if succes else 'error', user)
     return succes, message

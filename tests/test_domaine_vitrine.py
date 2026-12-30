@@ -259,7 +259,21 @@ def test_le_verdict_negatif_est_mis_en_cache(client, site_et_domaine,
 
     client.get('/', HTTP_HOST='pirate.test')
 
-    assert cache.get('hote-de-site:pirate.test') is False
+    # LA VALEUR MISE EN CACHE N'EST PLUS UN BOOLÉEN. Le middleware cache
+    # desormais la CIBLE du domaine, parce qu'un seul bit ne pouvait pas
+    # distinguer deux hotes autorises pour des raisons differentes (voir
+    # HotesDesSitesMiddleware). Un refus s'ecrit donc '' et non False, et
+    # cette assertion echouait depuis ce changement : elle verifiait la
+    # forme de la valeur au lieu de ce qu'elle signifie.
+    #
+    # On teste les deux choses qui comptent vraiment : qu'une entree
+    # EXISTE (sans quoi chaque nom envoye au hasard relirait la base), et
+    # qu'elle vaut un refus.
+    verdict = cache.get('hote-de-site:pirate.test')
+    assert verdict is not None, (
+        "aucune entree en cache : des noms d'hote au hasard feraient "
+        'travailler la base a volonte')
+    assert not verdict, 'un hote inconnu doit etre mis en cache comme refuse'
 
 
 @pytest.mark.django_db
