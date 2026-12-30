@@ -29,9 +29,14 @@
       if (main) main.classList.add('sidebar-collapsed');
     }
 
-    /* Desktop toggle → compact mode */
+    /* Desktop toggle → compact mode.
+       GARDE DE LARGEUR AJOUTEE : sans elle, ce gestionnaire repliait aussi la
+       barre sur telephone, en meme temps que le tiroir s'ouvrait. Le seuil
+       992px est celui des feuilles de style, pas 768 : c'est sous
+       `@media (min-width: 992px)` que les regles du repli sont ecrites. */
     if (toggle) {
       toggle.addEventListener('click', function () {
+        if (window.innerWidth < 992) return;
         var isCompact = sidebar.classList.toggle('compact');
         if (main) main.classList.toggle('sidebar-collapsed', isCompact);
         localStorage.setItem(LS_COMPACT, isCompact ? '1' : '0');
@@ -40,20 +45,35 @@
 
     /* Mobile toggle */
     function openMobile() {
-      sidebar.classList.add('mobile-open');
-      if (overlay) overlay.classList.add('active');
+      // Les deux jeux sont poses a l'ouverture : `mobile-open` est decrit par
+      // orion-desktop-sidebar.css, `sidebar-open` par erp.css, et selon
+      // l'ecran c'est l'un ou l'autre qui porte reellement le glissement.
+      sidebar.classList.add('mobile-open', 'sidebar-open');
+      if (overlay) overlay.classList.add('active', 'show');
       document.body.style.overflow = 'hidden';
     }
 
     function closeMobile() {
-      sidebar.classList.remove('mobile-open');
-      if (overlay) overlay.classList.remove('active');
+      // Voir erp.js : on retire les DEUX jeux de classes du tiroir.
+      sidebar.classList.remove('mobile-open', 'sidebar-open');
+      if (overlay) overlay.classList.remove('active', 'show');
+      document.body.classList.remove('sidebar-mobile-open');
       document.body.style.overflow = '';
     }
 
+    /* Ouverture du tiroir sur petit ecran. Le seuil passe de 768 a 992 pour
+       coller au repli ci-dessus : entre les deux, un clic ne faisait
+       strictement rien. Et le bouton BASCULE maintenant, au lieu de toujours
+       ouvrir — sans quoi il n'y avait aucun moyen de refermer par ce bouton. */
     if (toggle) {
       toggle.addEventListener('click', function () {
-        if (window.innerWidth < 768) openMobile();
+        if (window.innerWidth >= 992) return;
+        if (sidebar.classList.contains('mobile-open') ||
+            sidebar.classList.contains('sidebar-open')) {
+          closeMobile();
+        } else {
+          openMobile();
+        }
       });
     }
 

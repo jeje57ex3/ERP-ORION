@@ -1,0 +1,1448 @@
+/*
+ * orion-neo.css — Orion ERP v2 : apparence neumorphique
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * CETTE FEUILLE EST CHARGÉE EN DERNIER, ET C'EST VOULU.
+ *
+ * L'interface est habillée par vingt feuilles qui contiennent environ mille
+ * couleurs écrites en dur. Les redéfinir une par une dans vingt fichiers
+ * aurait produit vingt occasions de se contredire. Ici, tout le thème v2
+ * tient dans un seul endroit : on sait toujours qui a le dernier mot.
+ *
+ * DEUX PIÈGES QUI ONT DÉJÀ COÛTÉ CHER DANS CE DÉPÔT
+ *
+ * 1. `:root` et `[data-theme="dark"]` ont EXACTEMENT la même spécificité
+ *    (0,1,0 tous les deux : une pseudo-classe vaut un attribut). Ce n'est
+ *    donc pas la spécificité qui tranche, c'est l'ORDRE D'ÉCRITURE. Un
+ *    `:root` écrit après un bloc sombre le vole en silence — c'est
+ *    précisément ce qui avait éteint quinze variables du mode sombre.
+ *    Conséquence pour ce fichier : le bloc clair est écrit EN PREMIER et le
+ *    bloc sombre APRÈS, dans cette feuille-ci. Ne jamais les intervertir, ne
+ *    jamais ajouter un `:root` après la section 12.
+ *
+ * 2. Trois cent quarante et un gabarits portent des noms de classe doublés
+ *    (`orion-orion-card-header`, `erp-orion-orion-card-body`, et cinq
+ *    autres), vestiges d'un renommage en masse qui a préfixé plusieurs fois.
+ *    AUCUNE feuille ne les définit : ces en-têtes et ces corps de carte sont
+ *    aujourd'hui sans style du tout. La section 7 les vise explicitement, en
+ *    plus des noms corrects. Tant que les gabarits ne sont pas renommés, les
+ *    retirer d'ici déshabillerait un gabarit sur deux.
+ *
+ * PRINCIPE DU NEUMORPHISME : un élément n'est pas posé sur la surface, il est
+ * moulé dedans. D'où deux ombres et non une — une claire en haut à gauche,
+ * une sombre en bas à droite — et des fonds qui ne s'écartent jamais beaucoup
+ * de celui de la page. Un élément « enfoncé » (champ de saisie, onglet actif)
+ * utilise les mêmes ombres en `inset`.
+ *
+ * PÉRIMÈTRE : l'interface de l'ERP uniquement. Les sites vitrines et les
+ * boutiques n'héritent pas de `base.html` et ne sont donc jamais atteints.
+ */
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   1. JETONS — MODE CLAIR  (à garder AVANT le bloc sombre, cf. piège n°1)
+═══════════════════════════════════════════════════════════════════════════ */
+:root {
+  /* Fond de page : un dégradé froid, jamais un aplat.
+     CES VALEURS SONT DÉLIBÉRÉMENT SOMBRES POUR DU CLAIR. Première version
+     essayée : #eef2f7 → #ccd5e1. Mesuré à l'écran : des cartes blanches sur
+     un fond quasi blanc, aucun relief visible. Le neumorphisme ne tient que
+     si le fond est franchement plus gris que les panneaux posés dessus. */
+  --neo-bg-1:        #dce4f0;
+  --neo-bg-2:        #c4cfe0;
+  --neo-bg-3:        #b0bdd2;
+
+  /* Surfaces translucides */
+  --neo-surface:        rgba(255, 255, 255, 0.46);
+  --neo-surface-strong: rgba(255, 255, 255, 0.68);
+  --neo-surface-sunken:  rgba(188, 200, 217, 0.45);
+  --neo-surface-solid:  #e7ecf2;
+
+  /* Textes.
+     ASSOMBRIS APRÈS MESURE : #55637a et #808fa5 donnaient respectivement
+     6,6:1 et 3,4:1 sur une carte claire. Le second passe sous le seuil de
+     lisibilité pour du petit texte, et c'est lui que portent les libellés,
+     les sous-titres et les `.text-muted` — d'où des textes « trop clairs ». */
+  --neo-text:      #222c3b;
+  --neo-text-soft: #46536b;
+  --neo-muted:     #5d6b80;
+
+  /* Liseré clair : c'est lui qui donne l'arête de verre */
+  --neo-edge:      rgba(255, 255, 255, 0.70);
+  --neo-edge-soft: rgba(255, 255, 255, 0.40);
+
+  /* Accent — l'azur d'Orion est conservé : on change l'apparence,
+     pas l'identité de la marque. */
+  --neo-accent:        #00a5c4;
+  --neo-accent-deep:   #0084a0;
+  --neo-accent-soft:   rgba(0, 165, 196, 0.14);
+  --neo-accent-glow:   rgba(0, 165, 196, 0.35);
+
+  /* Statuts */
+  --neo-success: #16a34a;
+  --neo-warning: #e08700;
+  --neo-danger:  #dc3350;
+  --neo-info:    #3f7fe0;
+
+  /* Les deux lumières du relief */
+  --neo-shade: rgba(133, 151, 177, 0.62);
+  --neo-lift:  rgba(255, 255, 255, 0.95);
+
+  /* Reliefs composés */
+  --neo-out-xs: 2px 2px 5px  var(--neo-shade), -2px -2px 5px  var(--neo-lift);
+  --neo-out-sm: 5px 5px 13px var(--neo-shade), -5px -5px 13px var(--neo-lift);
+  --neo-out:    9px 9px 22px var(--neo-shade), -8px -8px 20px var(--neo-lift);
+  --neo-out-lg: 12px 12px 30px var(--neo-shade), -10px -10px 26px var(--neo-lift);
+  --neo-in-sm:  inset 2px 2px 5px var(--neo-shade), inset -2px -2px 5px var(--neo-lift);
+  --neo-in:     inset 4px 4px 9px var(--neo-shade), inset -4px -4px 9px var(--neo-lift);
+
+  /* Arrondis : généreux, c'est la signature du style */
+  --neo-r-sm:   10px;
+  --neo-r-md:   16px;
+  --neo-r-lg:   22px;
+  --neo-r-xl:   28px;
+  --neo-r-pill: 999px;
+
+  /* Respiration entre les panneaux flottants */
+  --neo-gap: 18px;
+
+  --neo-blur: blur(18px) saturate(155%);
+
+  /* ───────────────────────────────────────────────────────────────────────
+     REMAPPAGE DES JETONS EXISTANTS
+     Les vingt feuilles chargées avant celle-ci appellent ces variables
+     environ mille trois cents fois. Les réécrire ici fait basculer tous ces
+     points d'appel d'un coup, sans toucher à une seule des vingt feuilles.
+  ─────────────────────────────────────────────────────────────────────── */
+
+  /* orion-ui.css + orion-design-system.css */
+  --orion-bg:            transparent;
+  --orion-surface:       var(--neo-surface);
+  --orion-surface-alt:   var(--neo-surface-sunken);
+  --orion-surface-soft:  var(--neo-surface-strong);
+  --orion-border:        var(--neo-edge);
+  --orion-border-light:  var(--neo-edge-soft);
+  --orion-text:          var(--neo-text);
+  --orion-text-soft:     var(--neo-text-soft);
+  --orion-muted:         var(--neo-muted);
+  --orion-accent:        var(--neo-accent);
+  --orion-accent-soft:   var(--neo-accent-soft);
+  --orion-accent-strong: var(--neo-accent-deep);
+  --orion-primary:       var(--neo-text);
+  --orion-primary-dark:  var(--neo-text);
+  --orion-secondary:     var(--neo-accent);
+  --orion-secondary-dark:var(--neo-accent-deep);
+  --orion-success:       var(--neo-success);
+  --orion-warning:       var(--neo-warning);
+  --orion-danger:        var(--neo-danger);
+  --orion-info:          var(--neo-info);
+  --orion-radius-sm:     var(--neo-r-sm);
+  --orion-radius-md:     var(--neo-r-md);
+  --orion-radius-lg:     var(--neo-r-lg);
+  --orion-shadow-soft:   var(--neo-out);
+  --orion-shadow-card:   var(--neo-out-sm);
+  --orion-sidebar:       var(--neo-surface);
+  --orion-sidebar-soft:  var(--neo-surface-strong);
+  --orion-menu-bg:       var(--neo-surface);
+
+  /* erp.css */
+  --color-bg:        transparent;
+  --color-surface:   var(--neo-surface);
+  --color-border:    var(--neo-edge);
+  --color-dark:      var(--neo-text);
+  --color-muted:     var(--neo-muted);
+  --color-primary:   var(--neo-text);
+  --color-secondary: var(--neo-accent);
+  --sidebar-bg:          var(--neo-surface);
+  --sidebar-hover:       var(--neo-surface-strong);
+  --sidebar-text:        var(--neo-text-soft);
+  --sidebar-brand-bg:    transparent;
+  --sidebar-active-bg:   var(--neo-accent-soft);
+  --sidebar-active-color:var(--neo-accent-deep);
+  --sidebar-active-border: var(--neo-accent);
+  --navbar-bg:     var(--neo-surface);
+  --navbar-border: transparent;
+  --radius-sm: var(--neo-r-sm);
+  --radius-md: var(--neo-r-md);
+  --radius-lg: var(--neo-r-lg);
+  --radius-xl: var(--neo-r-xl);
+  --shadow-sm: var(--neo-out-xs);
+  --shadow-md: var(--neo-out-sm);
+  --shadow-lg: var(--neo-out);
+  --shadow-xl: var(--neo-out-lg);
+  --card-radius:       var(--neo-r-lg);
+  --card-shadow:       var(--neo-out-sm);
+  --card-shadow-hover: var(--neo-out);
+
+  /* orion-desktop.css + orion-desktop-layout.css — la famille `--od-*`.
+     Cinq feuilles « desktop » s'en servent ; sans ce bloc, les écrans de
+     type bureau gardaient l'ancienne palette au milieu du reste. */
+  --orion-page-bg:   transparent;
+  --orion-panel-bg:  var(--neo-surface);
+  --orion-light-text: var(--neo-text);
+  --orion-sand-50:   var(--neo-surface-strong);
+  --orion-sand-100:  var(--neo-surface-strong);
+  --orion-sand-200:  var(--neo-surface-sunken);
+  --orion-sand-300:  var(--neo-surface-sunken);
+  --orion-sidebar-bg:      var(--neo-surface);
+  --orion-sidebar-bg-dark: var(--neo-surface-sunken);
+  --orion-sidebar-hover:   var(--neo-surface-strong);
+  --orion-sidebar-active-bg: var(--neo-accent-soft);
+
+  --od-cream:        transparent;
+  --od-panel-bg:     var(--neo-surface);
+  --od-text:         var(--neo-text);
+  --od-muted:        var(--neo-muted);
+  --od-border:       var(--neo-edge);
+  --od-border-light: var(--neo-edge-soft);
+  --od-primary:      var(--neo-text);
+  --od-gold:         var(--neo-accent);
+  --od-sand-50:      var(--neo-surface-strong);
+  --od-sand-100:     var(--neo-surface-strong);
+  --od-sand-200:     var(--neo-surface-sunken);
+  --od-sand-300:     var(--neo-surface-sunken);
+  /* Largeur de la barre repliée. QUATRE valeurs coexistaient dans le dépôt :
+     52px (--od-sidebar-w-sm), 64px (.sidebar-compact), 70px
+     (--sidebar-collapsed-width) et 76px (--orion-sidebar-collapsed-width).
+     Selon le module qui gagnait, la barre et la marge du contenu ne
+     tombaient pas d'accord. Une seule valeur, lue par tout le monde. */
+  --od-sidebar-w-sm:             72px;
+  --sidebar-collapsed-width:     72px;
+  --orion-sidebar-collapsed-width: 72px;
+
+  --od-sidebar-bg:   var(--neo-surface);
+  --od-sidebar-bg2:  var(--neo-surface-strong);
+  --od-sidebar-hover:  var(--neo-surface-strong);
+  --od-sidebar-active: var(--neo-accent-soft);
+  --od-radius:       var(--neo-r-sm);
+  --od-radius-md:    var(--neo-r-md);
+  --od-shadow:       var(--neo-out-xs);
+  --od-shadow-md:    var(--neo-out-sm);
+
+  /* Bootstrap 5.3 — `.text-muted` vaut `color: var(--bs-secondary-color)
+     !important`. Sans ce remappage, aucune règle sans `!important` ne peut
+     l'atteindre, et ce sont les sous-titres de la moitié des écrans. */
+  --bs-body-color:      var(--neo-text);
+  --bs-secondary-color: var(--neo-text-soft);
+  --bs-emphasis-color:  var(--neo-text);
+  --bs-border-color:    var(--neo-edge);
+  --bs-heading-color:   var(--neo-text);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2. FOND DE PAGE
+═══════════════════════════════════════════════════════════════════════════ */
+html { background: var(--neo-bg-2); }
+
+/* `body.orion-desktop` et non `body` : DEUX feuilles posent déjà le fond
+   avec cette forme à deux sélecteurs (0,1,1). Un simple `body` (0,0,1) perd
+   contre elles quel que soit l'ordre de chargement — c'est précisément
+   pourquoi la première version de ce thème n'a rien changé au fond. */
+body,
+body.orion-desktop {
+  /* Un seul voile clair, et un dégradé linéaire qui domine. La version
+     précédente empilait deux grands voiles clairs : mesuré à l'écran, le
+     gris n'apparaissait plus qu'en bordure et la page lisait « blanche ». */
+  background:
+    radial-gradient(900px 520px at 88% -8%, rgba(255, 255, 255, .55) 0%, transparent 62%),
+    linear-gradient(160deg, var(--neo-bg-1) 0%, var(--neo-bg-2) 48%, var(--neo-bg-3) 100%);
+  background-attachment: fixed;
+  color: var(--neo-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.erp-wrapper { background: transparent; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   3. BARRE LATÉRALE — de rail sombre collé au bord à panneau clair flottant
+   C'est le changement le plus visible, et le plus coûteux : cette zone était
+   presque entièrement écrite en couleurs fixes (six variables pour
+   soixante-seize valeurs en dur dans les deux feuilles de barre latérale).
+═══════════════════════════════════════════════════════════════════════════ */
+.erp-sidebar {
+  top: var(--neo-gap);
+  left: var(--neo-gap);
+  bottom: var(--neo-gap);
+  min-height: 0;
+  height: auto;
+  /* LA LARGEUR RÉSERVÉE AU CONTENU NE CHANGE PAS.
+     `orion-barre-bleue.css` avait déjà tranché ce point, et sa raison tient :
+     le panneau flotte À L'INTÉRIEUR de `--sidebar-width` au lieu de s'ajouter
+     à elle. Sans cela, `.erp-main` aurait besoin d'une marge différente et
+     chaque écran de l'ERP se serait décalé. */
+  width: calc(var(--sidebar-width) - var(--neo-gap) * 2);
+  /* La feuille bleue posait `color: #fff` sur ce conteneur : tout texte non
+     recoloré plus bas en hériterait et deviendrait invisible sur clair. */
+  color: var(--neo-text);
+  background: var(--neo-surface);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-xl);
+  box-shadow: var(--neo-out);
+}
+
+.erp-sidebar .sidebar-brand {
+  background: transparent;
+  border-bottom: 1px solid var(--neo-edge-soft);
+  padding: 1.1rem 1.1rem;
+}
+
+.erp-sidebar .sidebar-logo {
+  background: var(--neo-surface-strong);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-out-xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+}
+
+.erp-sidebar .brand-name { color: var(--neo-text); letter-spacing: .2px; }
+.erp-sidebar .brand-sub  { color: var(--neo-muted); }
+
+/* Sélecteur d'entreprise : une pastille enfoncée */
+.erp-sidebar .company-selector-btn {
+  background: var(--neo-surface-sunken);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-in-sm);
+  color: var(--neo-text);
+}
+.erp-sidebar .company-selector-btn:hover { background: var(--neo-surface-strong); }
+.erp-sidebar .company-name-text { color: var(--neo-text); font-weight: 600; }
+.erp-sidebar .company-sector    { color: var(--neo-muted); }
+
+/* Variante « liste déroulante native » du même sélecteur.
+   `orion-barre-bleue.css` la peint en blanc translucide avec une règle à
+   trois classes : une règle à deux classes ne la rattraperait pas, quel que
+   soit l'ordre de chargement. On reprend donc la même forme exacte. */
+.erp-sidebar .sidebar-company-selector,
+.erp-sidebar .sidebar-company-selector select,
+.erp-sidebar .sidebar-company-selector .form-select {
+  background: var(--neo-surface-sunken);
+  border-color: var(--neo-edge-soft);
+  color: var(--neo-text);
+  box-shadow: var(--neo-in-sm);
+  border-radius: var(--neo-r-md);
+}
+.erp-sidebar .sidebar-company-selector option {
+  color: var(--neo-text);
+  background: var(--neo-surface-solid);
+}
+
+/* Mêmes trois cibles que la feuille bleue, qui les passait en blanc. */
+.erp-sidebar .sidebar-brand-text,
+.erp-sidebar .brand-sub,
+.erp-sidebar .sidebar-user { color: var(--neo-text-soft); }
+
+/* LES DEUX SEULS TEXTES CLAIRS VERROUILLÉS PAR `!important` DU DÉPÔT.
+   `orion.css` fixe `.brand-sub` à rgba(180,224,239,.55) et `.nav-link-erp` à
+   rgba(180,224,239,.72), tous deux en `!important` : aucune règle ordinaire
+   ne peut les atteindre, quel que soit l'ordre ou la spécificité. Ces deux
+   teintes étaient lisibles sur l'ancienne barre bleu nuit ; sur un panneau
+   clair elles disparaissent. Mesuré : c'était le seul texte réellement
+   illisible en mode clair, les autres n'étaient que trop pâles.
+   On ne répond à `!important` que par `!important`. */
+.erp-sidebar .brand-sub { color: var(--neo-muted) !important; }
+.nav-link-erp { color: var(--neo-text-soft) !important; }
+.nav-link-erp:hover { color: var(--neo-accent-deep) !important; }
+
+/* Navigation */
+.erp-sidebar .sidebar-nav { padding: .6rem .7rem; }
+
+.erp-sidebar .nav-link {
+  color: var(--neo-text-soft);
+  border-radius: var(--neo-r-md);
+  padding: .62rem .8rem;
+  margin-bottom: 3px;
+  font-weight: 500;
+  border-left: 0;
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+
+.erp-sidebar .nav-link:hover {
+  color: var(--neo-text);
+  background: var(--neo-surface-strong);
+  box-shadow: var(--neo-out-xs);
+}
+
+.erp-sidebar .nav-link.active,
+.erp-sidebar .nav-item.active > .nav-link {
+  color: var(--neo-accent-deep);
+  background: var(--neo-surface-strong);
+  box-shadow: var(--neo-out-xs);
+  font-weight: 600;
+}
+
+.erp-sidebar .nav-arrow { color: var(--neo-muted); font-size: .72rem; }
+
+/* L'icone de module n'existe que pour l'etat replie : deployee, la barre de
+   la maquette v2 est en texte seul. */
+.erp-sidebar .nav-link .nav-icon { display: none; }
+
+@media (min-width: 992px) {
+  .erp-sidebar.compact .nav-link,
+  .erp-sidebar.sidebar-compact .nav-link {
+    justify-content: center;
+    padding: .7rem 0;
+  }
+  .erp-sidebar.compact .nav-link .nav-icon,
+  .erp-sidebar.sidebar-compact .nav-link .nav-icon {
+    display: inline-flex;
+    font-size: 1.15rem;
+    color: inherit;
+  }
+  /* Le sous-menu deroulant n'a plus de place dans un rail de 72px. */
+  .erp-sidebar.compact .nav-submenu,
+  .erp-sidebar.compact .collapse,
+  .erp-sidebar.sidebar-compact .nav-submenu,
+  .erp-sidebar.sidebar-compact .collapse { display: none; }
+
+  /* Marque, selecteur d'entreprise et pied : recentres, sinon la fiche
+     utilisateur deborde du panneau et le pied chevauche le contenu. */
+  .erp-sidebar.compact .sidebar-brand,
+  .erp-sidebar.sidebar-compact .sidebar-brand {
+    justify-content: center;
+    padding: 1rem .5rem;
+  }
+  .erp-sidebar.compact .sidebar-company-selector,
+  .erp-sidebar.sidebar-compact .sidebar-company-selector { display: none; }
+
+  .erp-sidebar.compact .sidebar-footer,
+  .erp-sidebar.sidebar-compact .sidebar-footer {
+    flex-direction: column;
+    align-items: center;
+    gap: .4rem;
+    padding: .6rem .4rem;
+  }
+  .erp-sidebar.compact .sidebar-user,
+  .erp-sidebar.sidebar-compact .sidebar-user {
+    justify-content: center;
+    padding: .35rem;
+    width: 100%;
+  }
+  .erp-sidebar.compact .user-info,
+  .erp-sidebar.sidebar-compact .user-info { display: none; }
+}
+
+.erp-sidebar .nav-submenu {
+  background: var(--neo-surface-sunken);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-in-sm);
+  margin: 2px 0 6px;
+  padding: 5px;
+}
+
+.erp-sidebar .nav-sublink {
+  color: var(--neo-text-soft);
+  border-radius: var(--neo-r-sm);
+  padding: .44rem .7rem;
+  display: block;
+  font-size: .86rem;
+  border-left: 0;
+}
+.erp-sidebar .nav-sublink:hover {
+  color: var(--neo-text);
+  background: var(--neo-surface-strong);
+}
+.erp-sidebar .nav-sublink.active {
+  color: var(--neo-accent-deep);
+  background: var(--neo-surface-strong);
+  box-shadow: var(--neo-out-xs);
+  font-weight: 600;
+}
+
+/* Pied : la fiche utilisateur */
+.erp-sidebar .sidebar-footer {
+  background: transparent;
+  border-top: 1px solid var(--neo-edge-soft);
+  padding: .8rem;
+}
+
+.erp-sidebar .sidebar-user {
+  background: var(--neo-surface-strong);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-out-xs);
+  padding: .55rem .7rem;
+}
+.erp-sidebar .user-name { color: var(--neo-text); font-weight: 600; }
+.erp-sidebar .user-role { color: var(--neo-muted); }
+
+.erp-sidebar .user-avatar {
+  background: linear-gradient(145deg, var(--neo-accent), var(--neo-accent-deep));
+  color: #fff;
+  border-radius: var(--neo-r-pill);
+  box-shadow: var(--neo-out-xs);
+}
+
+.erp-sidebar .logout-btn {
+  color: var(--neo-muted);
+  border-radius: var(--neo-r-pill);
+}
+.erp-sidebar .logout-btn:hover {
+  color: var(--neo-danger);
+  background: var(--neo-surface-strong);
+  box-shadow: var(--neo-out-xs);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   4. ZONE PRINCIPALE ET BARRE DU HAUT
+═══════════════════════════════════════════════════════════════════════════ */
+.erp-main {
+  /* Inchangé : le panneau flotte dans cette largeur, il ne s'y ajoute pas. */
+  margin-left: var(--sidebar-width);
+  padding-right: var(--neo-gap);
+  background: transparent;
+}
+
+/* BARRE REPLIÉE. Le panneau étant décollé du bord, la marge du contenu doit
+   valoir la largeur repliée PLUS les deux respirations, sinon le contenu
+   passe sous la barre. La règle d'origine posait la largeur seule. */
+@media (min-width: 992px) {
+  .erp-main.sidebar-collapsed,
+  .orion-main.sidebar-collapsed {
+    margin-left: calc(var(--od-sidebar-w-sm) + var(--neo-gap) * 2);
+  }
+  .erp-sidebar.compact,
+  .erp-sidebar.sidebar-compact { width: var(--od-sidebar-w-sm); }
+}
+
+.erp-navbar {
+  height: auto;
+  min-height: 56px;
+  margin-top: var(--neo-gap);
+  top: var(--neo-gap);
+  padding: .5rem 1rem;
+  background: var(--neo-surface);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-bottom: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-pill);
+  box-shadow: var(--neo-out-sm);
+}
+
+.erp-navbar .sidebar-toggle,
+.navbar-icon-btn {
+  background: var(--neo-surface-strong);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-pill);
+  color: var(--neo-text-soft);
+  box-shadow: var(--neo-out-xs);
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow .16s ease, color .16s ease;
+}
+.erp-navbar .sidebar-toggle:hover,
+.navbar-icon-btn:hover { color: var(--neo-accent-deep); box-shadow: var(--neo-out-sm); }
+.erp-navbar .sidebar-toggle:active,
+.navbar-icon-btn:active { box-shadow: var(--neo-in-sm); }
+
+/* LA RECHERCHE EST UN ÉCRIN, PAS UN CHAMP.
+   Le balisage est `<div class="navbar-search"><i><input><kbd></div>` : c'est
+   le DIV qui porte le fond, et deux feuilles lui en donnent un (erp.css et
+   orion-desktop-forms.css). Habiller seulement l'`input`, comme je l'avais
+   fait d'abord, laissait un rectangle blanc visible derrière lui. Le creux
+   va donc sur l'écrin, et le champ devient transparent. */
+.navbar-search,
+.erp-navbar .navbar-search {
+  background: var(--neo-surface-sunken);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-pill);
+  box-shadow: var(--neo-in-sm);
+  padding: 0 .9rem;
+  height: 38px;
+  gap: .55rem;
+}
+.navbar-search:hover,
+.navbar-search:focus-within {
+  border-color: var(--neo-accent-soft);
+  box-shadow: var(--neo-in-sm), 0 0 0 3px var(--neo-accent-soft);
+}
+
+.erp-navbar .search-input,
+.navbar-search input {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--neo-text);
+  padding: 0;
+  min-width: 170px;
+}
+.erp-navbar .search-input:focus,
+.navbar-search input:focus {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.erp-navbar .search-input::placeholder,
+.navbar-search input::placeholder { color: var(--neo-muted); }
+
+.navbar-search .search-icon { color: var(--neo-muted); }
+.navbar-search .search-shortcut,
+.erp-navbar kbd {
+  background: var(--neo-surface-strong);
+  color: var(--neo-muted);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-sm);
+  box-shadow: none;
+  padding: .1rem .4rem;
+  font-size: .7rem;
+}
+
+.notification-badge {
+  background: linear-gradient(145deg, var(--neo-danger), #b92a42);
+  box-shadow: 0 2px 6px rgba(220, 51, 80, .45);
+  border: 2px solid var(--neo-surface-strong);
+}
+
+/* Le fond doit respirer entre les panneaux : sans marge latérale, les cartes
+   touchent le bord et la page redevient un aplat blanc. */
+.erp-content { padding: var(--neo-gap); background: transparent; }
+
+.erp-footer {
+  background: transparent;
+  border-top: 1px solid var(--neo-edge-soft);
+  color: var(--neo-muted);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   5. TITRES DE PAGE
+═══════════════════════════════════════════════════════════════════════════ */
+.page-header { margin-bottom: var(--neo-gap); }
+.page-title  { color: var(--neo-text); font-weight: 650; letter-spacing: -.2px; }
+.page-subtitle, .page-header .text-muted { color: var(--neo-muted) !important; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   6. CARTES
+═══════════════════════════════════════════════════════════════════════════ */
+.card,
+.orion-card,
+.erp-card,
+.module-card,
+.dashboard-card,
+.stat-card,
+.orion-record-panel,
+.orion-record-header,
+.widget-card {
+  background: var(--neo-surface);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-lg);
+  box-shadow: var(--neo-out);
+  transition: box-shadow .22s ease, transform .22s ease;
+}
+
+.card:hover,
+.orion-card:hover,
+.erp-card:hover,
+.module-card:hover,
+.dashboard-card:hover,
+.stat-card:hover {
+  box-shadow: var(--neo-out);
+  transform: translateY(-1px);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   7. EN-TÊTES ET CORPS DE CARTE — Y COMPRIS LES NOMS DOUBLÉS
+   Voir le piège n°2 en tête de fichier : les sept noms ci-dessous sont
+   portés par 341 gabarits et ne sont définis NULLE PART ailleurs.
+═══════════════════════════════════════════════════════════════════════════ */
+.card-header,
+.orion-card-header,
+.erp-card-header,
+.orion-orion-card-header,
+.orion-orion-orion-card-header,
+.erp-orion-orion-card-header {
+  background: transparent;
+  border-bottom: 1px solid var(--neo-edge-soft);
+  padding: .95rem 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  font-weight: 600;
+  color: var(--neo-text);
+  border-top-left-radius: var(--neo-r-lg);
+  border-top-right-radius: var(--neo-r-lg);
+}
+
+.card-body,
+.orion-card-body,
+.erp-card-body,
+.orion-orion-card-body,
+.orion-orion-orion-card-body,
+.erp-orion-orion-card-body {
+  padding: 1.15rem;
+  color: var(--neo-text);
+}
+
+.card-title,
+.orion-card-title,
+.erp-card-title {
+  color: var(--neo-text);
+  font-weight: 650;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.card-footer { background: transparent; border-top: 1px solid var(--neo-edge-soft); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   8. INDICATEURS CHIFFRÉS (KPI)
+═══════════════════════════════════════════════════════════════════════════ */
+.orion-kpi {
+  background: var(--neo-surface);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-lg);
+  box-shadow: var(--neo-out-sm);
+  padding: 1.1rem 1.2rem;
+}
+.orion-kpi:hover { box-shadow: var(--neo-out); }
+
+.orion-kpi-value {
+  color: var(--neo-text);
+  font-weight: 700;
+  letter-spacing: -1px;
+  line-height: 1.1;
+}
+.orion-kpi-label { color: var(--neo-muted); font-weight: 500; }
+
+.orion-kpi-icon {
+  background: var(--neo-surface-strong);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-out-xs);
+  color: var(--neo-accent-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   9. BOUTONS — en relief au repos, enfoncés au clic
+═══════════════════════════════════════════════════════════════════════════ */
+.orion-btn,
+.orion-orion-btn,
+.btn {
+  border-radius: var(--neo-r-pill);
+  border: 1px solid var(--neo-edge-soft);
+  font-weight: 560;
+  transition: box-shadow .16s ease, transform .16s ease, color .16s ease;
+}
+
+.orion-btn,
+.orion-orion-btn,
+.btn-light,
+.btn-secondary,
+.btn-outline-secondary {
+  background: var(--neo-surface-strong);
+  color: var(--neo-text);
+  box-shadow: var(--neo-out-xs);
+}
+
+.orion-btn:hover,
+.orion-orion-btn:hover,
+.btn-light:hover,
+.btn-secondary:hover,
+.btn-outline-secondary:hover {
+  background: var(--neo-surface-strong);
+  color: var(--neo-accent-deep);
+  box-shadow: var(--neo-out-sm);
+}
+
+.orion-btn:active,
+.orion-orion-btn:active,
+.btn:active { box-shadow: var(--neo-in-sm); transform: translateY(1px); }
+
+/* `.orion-btn.primary` figure ici parce que la feuille bleue la peint avec
+   DEUX classes : sans cette forme, un bouton portant « orion-btn primary »
+   resterait bleu vif au milieu du thème. */
+.orion-btn.primary,
+.orion-btn-primary,
+.orion-btn-gold,
+.btn-primary {
+  background: linear-gradient(145deg, var(--neo-accent), var(--neo-accent-deep));
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--neo-out-xs), 0 4px 14px var(--neo-accent-glow);
+}
+.orion-btn.primary:hover,
+.orion-btn-primary:hover,
+.orion-btn-gold:hover,
+.btn-primary:hover {
+  color: #fff;
+  box-shadow: var(--neo-out-sm), 0 6px 20px var(--neo-accent-glow);
+}
+
+.btn-danger  { background: linear-gradient(145deg, #e8475f, var(--neo-danger)); border-color: transparent; color: #fff; }
+.btn-success { background: linear-gradient(145deg, #22b35c, var(--neo-success)); border-color: transparent; color: #fff; }
+.btn-warning { background: linear-gradient(145deg, #f5a623, var(--neo-warning)); border-color: transparent; color: #fff; }
+
+.orion-btn-outline,
+.btn-outline-primary {
+  background: transparent;
+  color: var(--neo-accent-deep);
+  border: 1px solid var(--neo-accent-soft);
+  box-shadow: none;
+}
+.orion-btn-outline:hover,
+.btn-outline-primary:hover {
+  background: var(--neo-surface-strong);
+  box-shadow: var(--neo-out-xs);
+  color: var(--neo-accent-deep);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   10. FORMULAIRES — les champs sont creusés, pas posés
+═══════════════════════════════════════════════════════════════════════════ */
+.form-control,
+.form-select,
+.orion-input,
+textarea.form-control,
+input[type="text"].form-control,
+input[type="number"].form-control,
+input[type="email"].form-control,
+input[type="date"].form-control,
+input[type="password"].form-control {
+  background: var(--neo-surface-sunken);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-in-sm);
+  color: var(--neo-text);
+  padding: .55rem .85rem;
+  transition: box-shadow .16s ease, border-color .16s ease;
+}
+
+.form-control:focus,
+.form-select:focus,
+.orion-input:focus {
+  background: var(--neo-surface-sunken);
+  border-color: var(--neo-accent);
+  box-shadow: var(--neo-in-sm), 0 0 0 3px var(--neo-accent-soft);
+  color: var(--neo-text);
+  outline: none;
+}
+
+.form-control::placeholder { color: var(--neo-muted); }
+
+.form-label,
+.orion-label,
+.form-label-sm {
+  color: var(--neo-text-soft);
+  font-weight: 560;
+  margin-bottom: .32rem;
+}
+.form-text { color: var(--neo-muted); }
+
+.form-check-input {
+  background: var(--neo-surface-sunken);
+  border: 1px solid var(--neo-edge-soft);
+  box-shadow: var(--neo-in-sm);
+}
+.form-check-input:checked {
+  background: linear-gradient(145deg, var(--neo-accent), var(--neo-accent-deep));
+  border-color: transparent;
+  box-shadow: var(--neo-out-xs);
+}
+.form-check-label { color: var(--neo-text-soft); }
+
+.orion-form-row { gap: .85rem; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   11. TABLEAUX, ÉTIQUETTES, ALERTES, ONGLETS, LISTES DÉROULANTES
+═══════════════════════════════════════════════════════════════════════════ */
+.table,
+.orion-table {
+  --bs-table-bg: transparent;
+  color: var(--neo-text);
+  border-color: var(--neo-edge-soft);
+}
+
+.table > thead th,
+.orion-table thead th {
+  background: var(--neo-surface-sunken);
+  color: var(--neo-text-soft);
+  border-bottom: 1px solid var(--neo-edge-soft);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: .1px;
+}
+.table > thead th:first-child, .orion-table thead th:first-child { border-top-left-radius: var(--neo-r-md); border-bottom-left-radius: var(--neo-r-md); }
+.table > thead th:last-child,  .orion-table thead th:last-child  { border-top-right-radius: var(--neo-r-md); border-bottom-right-radius: var(--neo-r-md); }
+
+.table > tbody td,
+.orion-table tbody td { border-color: var(--neo-edge-soft); color: var(--neo-text); }
+
+.table-hover > tbody > tr:hover > *,
+.orion-table tbody tr:hover > * {
+  background: var(--neo-surface-strong);
+  color: var(--neo-text);
+}
+
+.table-responsive {
+  border-radius: var(--neo-r-md);
+}
+
+/* Étiquettes : des pastilles pleines et douces, comme sur le modèle */
+.orion-badge,
+.badge,
+.badge-status,
+.orion-filter-chip {
+  border-radius: var(--neo-r-pill);
+  font-weight: 600;
+  padding: .32em .78em;
+  border: 1px solid var(--neo-edge-soft);
+  box-shadow: var(--neo-out-xs);
+  background: var(--neo-surface-strong);
+  color: var(--neo-text-soft);
+}
+
+.orion-badge.success, .badge.bg-success { background: rgba(22,163,74,.16);  color: #12813c; border-color: rgba(22,163,74,.22); }
+.orion-badge.warning, .badge.bg-warning { background: rgba(224,135,0,.16);  color: #a06100; border-color: rgba(224,135,0,.22); }
+.orion-badge.danger,  .badge.bg-danger  { background: rgba(220,51,80,.16);  color: #b02a40; border-color: rgba(220,51,80,.22); }
+.orion-badge.info,    .badge.bg-info    { background: rgba(63,127,224,.16); color: #2f63b4; border-color: rgba(63,127,224,.22); }
+.orion-badge.neutral, .badge.bg-secondary { background: var(--neo-surface-sunken); color: var(--neo-text-soft); }
+
+.orion-filter-chip.active {
+  background: linear-gradient(145deg, var(--neo-accent), var(--neo-accent-deep));
+  color: #fff;
+  border-color: transparent;
+}
+
+.orion-alert, .alert {
+  background: var(--neo-surface);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-out-xs);
+  color: var(--neo-text);
+}
+.alert-success { border-left: 3px solid var(--neo-success); }
+.alert-warning { border-left: 3px solid var(--neo-warning); }
+.alert-danger  { border-left: 3px solid var(--neo-danger); }
+.alert-info    { border-left: 3px solid var(--neo-info); }
+
+.nav-tabs {
+  border-bottom: none;
+  background: var(--neo-surface-sunken);
+  border-radius: var(--neo-r-pill);
+  padding: 4px;
+  box-shadow: var(--neo-in-sm);
+  display: inline-flex;
+  gap: 4px;
+}
+.nav-tabs .nav-link {
+  border: none;
+  border-radius: var(--neo-r-pill);
+  color: var(--neo-text-soft);
+  padding: .42rem 1rem;
+}
+.nav-tabs .nav-link.active {
+  background: var(--neo-surface-strong);
+  color: var(--neo-accent-deep);
+  box-shadow: var(--neo-out-xs);
+  font-weight: 600;
+}
+
+.dropdown-menu {
+  background: var(--neo-surface-strong);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-md);
+  box-shadow: var(--neo-out);
+  padding: 6px;
+}
+.dropdown-item { border-radius: var(--neo-r-sm); color: var(--neo-text); padding: .45rem .7rem; }
+.dropdown-item:hover { background: var(--neo-surface-sunken); color: var(--neo-accent-deep); }
+.dropdown-divider { border-color: var(--neo-edge-soft); }
+
+.modal-content {
+  background: var(--neo-surface-strong);
+  -webkit-backdrop-filter: var(--neo-blur);
+  backdrop-filter: var(--neo-blur);
+  border: 1px solid var(--neo-edge);
+  border-radius: var(--neo-r-xl);
+  box-shadow: var(--neo-out-lg);
+}
+.modal-header, .modal-footer { border-color: var(--neo-edge-soft); }
+
+.page-link {
+  background: var(--neo-surface-strong);
+  border: 1px solid var(--neo-edge-soft);
+  color: var(--neo-text-soft);
+  border-radius: var(--neo-r-sm);
+  margin: 0 2px;
+  box-shadow: var(--neo-out-xs);
+}
+.page-item.active .page-link {
+  background: linear-gradient(145deg, var(--neo-accent), var(--neo-accent-deep));
+  border-color: transparent;
+  color: #fff;
+}
+
+.progress { background: var(--neo-surface-sunken); box-shadow: var(--neo-in-sm); border-radius: var(--neo-r-pill); }
+.progress-bar { background: linear-gradient(90deg, var(--neo-accent), var(--neo-accent-deep)); }
+
+hr { border-color: var(--neo-edge-soft); opacity: 1; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--neo-surface-sunken);
+  border-radius: var(--neo-r-pill);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  box-shadow: var(--neo-in-sm);
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(157,173,194,.6); background-clip: content-box; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   12. MODE SOMBRE — ÉCRIT APRÈS LE BLOC CLAIR, VOIR LE PIÈGE N°1
+   Même style, même relief : seules les deux lumières s'inversent. Sur fond
+   sombre, la lumière vient toujours du haut à gauche mais elle est faible,
+   et l'ombre devient franchement noire.
+   NE RIEN ÉCRIRE DANS UN `:root` APRÈS CE BLOC.
+═══════════════════════════════════════════════════════════════════════════ */
+[data-theme="dark"] {
+  --neo-bg-1: #202733;
+  --neo-bg-2: #171d27;
+  --neo-bg-3: #11161e;
+
+  --neo-surface:        rgba(44, 53, 67, 0.55);
+  --neo-surface-strong: rgba(54, 64, 80, 0.72);
+  --neo-surface-sunken: rgba(26, 32, 42, 0.60);
+  --neo-surface-solid:  #242c38;
+
+  --neo-text:      #e4eaf2;
+  --neo-text-soft: #b2bdcd;
+  --neo-muted:     #7d8a9d;
+
+  --neo-edge:      rgba(255, 255, 255, 0.10);
+  --neo-edge-soft: rgba(255, 255, 255, 0.06);
+
+  --neo-accent:      #27c0dd;
+  --neo-accent-deep: #58d6ef;
+  --neo-accent-soft: rgba(39, 192, 221, 0.18);
+  --neo-accent-glow: rgba(39, 192, 221, 0.30);
+
+  --neo-shade: rgba(0, 0, 0, 0.55);
+  --neo-lift:  rgba(255, 255, 255, 0.055);
+}
+
+[data-theme="dark"] body,
+[data-theme="dark"] body.orion-desktop {
+  background:
+    radial-gradient(1200px 700px at 15% -10%, #26303e 0%, transparent 60%),
+    radial-gradient(1000px 800px at 110% 110%, #0d1118 0%, transparent 55%),
+    linear-gradient(150deg, var(--neo-bg-1) 0%, var(--neo-bg-2) 55%, var(--neo-bg-3) 100%);
+  background-attachment: fixed;
+  color: var(--neo-text);
+}
+
+[data-theme="dark"] .orion-btn-primary,
+[data-theme="dark"] .orion-btn-gold,
+[data-theme="dark"] .btn-primary { color: #06212a; }
+
+[data-theme="dark"] .notification-badge { border-color: var(--neo-surface-strong); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   13. PETITS ÉCRANS — le panneau flottant redevient un tiroir plein écran
+   Sans ceci, la barre latérale décollée des bords laisse une bande de fond
+   visible et le tiroir ne couvre plus le contenu.
+═══════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 991.98px) {
+  .erp-sidebar {
+    top: 0; left: 0; bottom: 0;
+    width: var(--sidebar-width);
+    border-radius: 0 var(--neo-r-xl) var(--neo-r-xl) 0;
+    box-shadow: var(--neo-out-lg);
+  }
+  .erp-main { margin-left: 0; padding-right: 0; }
+  .erp-navbar { margin: var(--neo-gap) var(--neo-gap) 0; top: var(--neo-gap); }
+  .erp-content { padding: var(--neo-gap); }
+}
+
+/* Le flou de verre coûte cher à dessiner ; on l'enlève là où la machine le
+   demande, en gardant les couleurs et les reliefs. */
+@media (prefers-reduced-transparency: reduce) {
+  .erp-sidebar, .erp-navbar, .card, .orion-card, .erp-card, .modal-content, .dropdown-menu {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--neo-surface-solid);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   14. LES BLANCS QUI RÉSISTENT
+   Mesuré le 30/12/2026 en parcourant 39 écrans en mode sombre et en relevant,
+   dans le navigateur, tout élément de plus de 9 000 px² dont le fond calculé
+   est clair et opaque. Trois familles ressortaient, chacune pour une raison
+   différente — et aucune ne pouvait être atteinte par les règles génériques
+   des sections précédentes.
+═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── a. Les champs des pages de fiche ────────────────────────────────────
+   `orion-forms.css` écrit `.orion-record-page input { background: #FFFFFF }`.
+   Spécificité 0,1,1 (une classe PLUS un élément) : ma règle sur
+   `.form-control` vaut 0,1,0 et perdait, dans les deux modes. Tous les
+   champs de toutes les fiches restaient donc blancs. On reprend la même
+   forme exacte, et l'ordre de chargement tranche en notre faveur. */
+.orion-record-page input[type="text"],
+.orion-record-page input[type="email"],
+.orion-record-page input[type="tel"],
+.orion-record-page input[type="number"],
+.orion-record-page input[type="date"],
+.orion-record-page input[type="datetime-local"],
+.orion-record-page input[type="password"],
+.orion-record-page input[type="search"],
+.orion-record-page select,
+.orion-record-page textarea,
+.orion-lines-table td input,
+.orion-lines-table td select,
+.orion-form-row input,
+.orion-form-row select,
+.orion-form-row textarea {
+  background: var(--neo-surface-sunken);
+  color: var(--neo-text);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-sm);
+  box-shadow: var(--neo-in-sm);
+}
+.orion-record-page input:focus,
+.orion-record-page select:focus,
+.orion-record-page textarea:focus,
+.orion-lines-table td input:focus,
+.orion-form-row input:focus,
+.orion-form-row select:focus,
+.orion-form-row textarea:focus {
+  background: var(--neo-surface-sunken);
+  color: var(--neo-text);
+  border-color: var(--neo-accent);
+  box-shadow: var(--neo-in-sm), 0 0 0 3px var(--neo-accent-soft);
+  outline: none;
+}
+
+/* ── b. Les tableaux denses et les tableaux de lignes ──────────────────── */
+.orion-dense-table,
+.orion-lines-table {
+  background: transparent;
+  color: var(--neo-text);
+}
+.orion-dense-table th,
+.orion-lines-table th {
+  background: var(--neo-surface-sunken);
+  color: var(--neo-text-soft);
+  border-color: var(--neo-edge-soft);
+}
+.orion-dense-table td,
+.orion-lines-table td {
+  background: transparent;
+  color: var(--neo-text);
+  border-color: var(--neo-edge-soft);
+}
+
+/* ── c. Les utilitaires Bootstrap de fond clair ────────────────────────────
+   261 emplois dans les gabarits : bg-white (105), bg-light (83),
+   table-light (61), bg-body (12). Ils portent tous `!important`.
+
+   ON NE REDÉFINIT PAS `--bs-white-rgb`, ET C'EST IMPORTANT : dans Bootstrap
+   5.3, `.text-white` lit CE MÊME jeton. L'assombrir aurait rendu tout texte
+   blanc invisible sur fond sombre — on aurait échangé un défaut contre un
+   pire. On vise donc les classes de FOND une par une, et elles seules. */
+[data-theme="dark"] .bg-white { background-color: var(--neo-surface) !important; }
+[data-theme="dark"] .bg-light { background-color: var(--neo-surface-sunken) !important; }
+[data-theme="dark"] .bg-body  { background-color: var(--neo-surface) !important; }
+
+[data-theme="dark"] .table-light,
+[data-theme="dark"] .table-light > th,
+[data-theme="dark"] .table-light > td {
+  --bs-table-bg: var(--neo-surface-sunken);
+  --bs-table-color: var(--neo-text);
+  --bs-table-border-color: var(--neo-edge-soft);
+  background-color: var(--neo-surface-sunken);
+  color: var(--neo-text);
+}
+
+/* Bootstrap peint aussi listes, accordeons et fenetres avec ses propres
+   jetons de surface ; en sombre ils restent clairs tant qu'on ne les
+   redefinit pas. Ceux-ci ne sont lus par aucune regle de texte. */
+[data-theme="dark"] {
+  /* Opaque et non `transparent` : Bootstrap s'en sert aussi pour le fond des
+     listes deroulantes et des fenetres. Transparent les aurait rendues
+     traversantes, donc illisibles par-dessus le contenu. */
+  --bs-body-bg:      var(--neo-surface-solid);
+  --bs-secondary-bg: var(--neo-surface-strong);
+  --bs-tertiary-bg:  var(--neo-surface-sunken);
+}
+[data-theme="dark"] .list-group-item,
+[data-theme="dark"] .accordion-item,
+[data-theme="dark"] .accordion-button,
+[data-theme="dark"] .offcanvas,
+[data-theme="dark"] .popover,
+[data-theme="dark"] .toast {
+  background-color: var(--neo-surface-strong);
+  color: var(--neo-text);
+  border-color: var(--neo-edge-soft);
+}
+
+/* ── d. Les pastilles melangees a du BLANC EN DUR ─────────────────────────
+   `erp.css` compose ces fonds avec `color-mix(in srgb, <teinte> 8%, white)`.
+   Le blanc n'y est pas une variable : en mode sombre, chaque tuile devenait
+   donc une plaque presque blanche. Ce sont les douze tuiles « Acces rapide »
+   et les pastilles d'indicateur — exactement les zones claires signalees.
+
+   Elles echappaient aussi a ma sonde automatique : un `color-mix` qui
+   reference une variable n'est pas resolu en couleur dans les styles
+   calcules, il reste une expression. Mesurer le fond ne suffisait pas, il a
+   fallu regarder l'ecran. */
+.quick-access-item {
+  background: color-mix(in srgb, var(--qa-color) 14%, var(--neo-surface-solid));
+  border-color: color-mix(in srgb, var(--qa-color) 32%, transparent);
+}
+.kpi-icon,
+.kpi-link {
+  background: color-mix(in srgb,
+              var(--kpi-color, var(--neo-accent)) 16%, var(--neo-surface-solid));
+}
+
+/* ── e. Les fonds pastel ecrits dans l'attribut `style` ────────────────────
+   162 `orion-kpi-icon` et 53 `widget-item-icon` portent un fond clair ecrit
+   directement dans le gabarit. Un style en ligne bat toute feuille : seul
+   `!important` peut l'atteindre. On ne le fait QU'EN MODE SOMBRE — en clair,
+   ces pastilles colorees sont justes et font partie du dessin. */
+[data-theme="dark"] .orion-kpi-icon,
+[data-theme="dark"] .widget-item-icon,
+[data-theme="dark"] .icon-circle {
+  background: var(--neo-surface-strong) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 15. LES SURFACES QU'UNE SONDE DE PAGE NE PEUT PAS VOIR
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * Quatre balayages de pages rendues n'ont rien trouvé, et pourtant les zones
+ * claires étaient bien là. La raison tient en une phrase : UN MENU FERMÉ N'A
+ * PAS DE PIXELS. Une palette de commandes, un tiroir, une liste de
+ * notifications, un menu « Créer », une infobulle, un squelette de chargement
+ * sont en `display:none` tant que personne ne clique. Les mesurer au repos
+ * revenait à photographier une pièce et conclure qu'il n'y a rien dans les
+ * placards.
+ *
+ * La mesure juste est donc la LECTURE des feuilles, pas le rendu : 214 règles
+ * posent un fond clair ; 88 sélecteurs n'avaient aucun équivalent ici.
+ *
+ * Deuxième constat, qui réduit beaucoup le travail : la plupart de ces règles
+ * s'écrivent `background: var(--od-sand-100, #EEF2F8)`. Le blanc n'y est qu'un
+ * REPLI, utilisé seulement si le jeton n'existe pas — et la section 1 le
+ * définit. Ces règles-là suivaient déjà le thème. Ne restent que celles qui
+ * écrivent une couleur EN DUR, listées ci-dessous une par une.
+ */
+
+/* ── a. Les barres hautes ────────────────────────────────────────────────── */
+.erp-topbar,
+.orion-topbar-v2 {
+  background: var(--neo-surface-strong) !important;
+  border-color: var(--neo-edge-soft);
+  backdrop-filter: var(--neo-blur);
+  -webkit-backdrop-filter: var(--neo-blur);
+  box-shadow: var(--neo-out-sm);
+  color: var(--neo-text);
+}
+.orion-page-header-sticky { background: var(--neo-surface-strong); }
+
+/* ── b. Cartes, pieds de carte et en-têtes de section ─────────────────────── */
+.orion-kpi-card {
+  background: var(--neo-surface);
+  border: 1px solid var(--neo-edge-soft);
+  border-radius: var(--neo-r-lg);
+  box-shadow: var(--neo-out);
+  color: var(--neo-text);
+}
+.orion-card-footer,
+.orion-form-section-header,
+.dashboard-widget-footer,
+.orion-record-panel-header {
+  background: var(--neo-surface-sunken);
+  border-color: var(--neo-edge-soft);
+  color: var(--neo-text-soft);
+}
+
+/* ── c. Les onglets ouverts (barre du haut et barre du bas) ───────────────── */
+.orion-open-tab.active,
+.orion-bottom-tab.active {
+  background: var(--neo-surface-strong) !important;
+  color: var(--neo-text) !important;
+  box-shadow: var(--neo-out-xs);
+}
+.orion-open-tab:hover,
+.orion-bottom-tab:hover {
+  background: var(--neo-surface) !important;
+  color: var(--neo-text) !important;
+}
+
+/* ── d. Tableaux : survol de ligne et fond du tableau dense ───────────────
+   Ces fonds étaient des blancs cassés (#FDFDFE, rgba(240,244,249,.6)) posés
+   PAR-DESSUS la carte. Sur le thème v2 la carte est déjà translucide : un
+   voile clair suffit, et il fonctionne dans les deux modes parce qu'il est
+   tiré de --neo-lift, qui bascule avec le thème. */
+.table.orion-dense { background: transparent; }
+.orion-dense-table tbody tr:hover td,
+.orion-table tbody tr:hover,
+.orion-table tbody tr:hover td {
+  background: var(--neo-lift) !important;
+}
+
+/* ── e. Les états de saisie ──────────────────────────────────────────────
+   Un champ qui prend le focus passait au blanc pur. Il devient au contraire
+   plus clair que son repos, mais dans la teinte du thème. */
+.orion-form-control,
+.orion-table-search,
+.orion-upload-zone,
+.orion-search-mini {
+  background: var(--neo-surface-sunken);
+  border-color: var(--neo-edge-soft);
+  color: var(--neo-text);
+  box-shadow: var(--neo-in-sm);
+}
+.orion-form-control:focus,
+.orion-search-input:focus,
+.orion-navbar-search input:focus,
+.orion-search-mini:focus-within,
+.orion-upload-zone:hover,
+.orion-table-search:focus-within {
+  background: var(--neo-surface-strong) !important;
+  border-color: var(--neo-accent) !important;
+  color: var(--neo-text) !important;
+  box-shadow: var(--neo-in-sm), 0 0 0 3px var(--neo-accent-soft) !important;
+}
+.orion-search-mini kbd,
+.search-shortcut {
+  background: var(--neo-surface-sunken);
+  border: 1px solid var(--neo-edge-soft);
+  color: var(--neo-muted);
+}
+
+/* ── f. Le squelette de chargement ───────────────────────────────────────
+   Un dégradé clair qui défile : invisible en mode clair, aveuglant en sombre.
+   Les deux teintes viennent maintenant du thème. */
+.orion-skeleton {
+  background: linear-gradient(90deg,
+              var(--neo-surface-sunken) 25%,
+              var(--neo-surface-strong) 50%,
+              var(--neo-surface-sunken) 75%) !important;
+  background-size: 200% 100%;
+}
+
+/* ── g. Divers fonds en dur ──────────────────────────────────────────────── */
+.status-muted {
+  background: var(--neo-surface-sunken) !important;
+  color: var(--neo-muted) !important;
+}
+.orion-icon-btn.danger:hover {
+  background: color-mix(in srgb, var(--neo-danger, #dc2626) 18%, var(--neo-surface-solid)) !important;
+}
+
+/* ── h. Les pastilles d'icône, en mode sombre ────────────────────────────
+   Pastels posés en dur (#FEF2F2, #DCFCE7, #EDE9FE…) sur de petites rondelles
+   derrière une icône. La teinte est conservée, diluée dans la surface sombre :
+   le glyphe garde sa couleur saturée, qui reste lisible. */
+[data-theme="dark"] .notif-icon.level-danger,
+[data-theme="dark"] .orion-notification-item--danger .orion-notification-item__icon,
+[data-theme="dark"] .orion-activity-item--deleted .orion-activity-item__dot {
+  background: color-mix(in srgb, #dc2626 20%, var(--neo-surface-solid)) !important;
+}
+[data-theme="dark"] .notif-icon.level-success,
+[data-theme="dark"] .orion-notification-item--success .orion-notification-item__icon,
+[data-theme="dark"] .orion-activity-item--created .orion-activity-item__dot,
+[data-theme="dark"] .orion-activity-item--paid .orion-activity-item__dot {
+  background: color-mix(in srgb, #16a34a 20%, var(--neo-surface-solid)) !important;
+}
+[data-theme="dark"] .notif-icon.level-warning,
+[data-theme="dark"] .orion-notification-item--warning .orion-notification-item__icon,
+[data-theme="dark"] .orion-activity-item--comment .orion-activity-item__dot {
+  background: color-mix(in srgb, #d97706 20%, var(--neo-surface-solid)) !important;
+}
+[data-theme="dark"] .notif-icon.level-info,
+[data-theme="dark"] .orion-notification-item--info .orion-notification-item__icon,
+[data-theme="dark"] .orion-activity-item--updated .orion-activity-item__dot {
+  background: color-mix(in srgb, #2563eb 20%, var(--neo-surface-solid)) !important;
+}
+[data-theme="dark"] .orion-activity-item--sent .orion-activity-item__dot {
+  background: color-mix(in srgb, #7c3aed 20%, var(--neo-surface-solid)) !important;
+}
+
+/* ── f. Les pastilles d'etat, en mode sombre ──────────────────────────────
+   59 pastilles ecrites « fond pastel + texte fonce ». Sur une page sombre,
+   le pastel est une tache claire ; garder le texte fonce par-dessus un fond
+   assombri l'aurait rendu illisible. Les DEUX changent donc ensemble, et la
+   teinte d'origine est conservee : un vert reste vert, un rouge reste rouge.
+   Bloc ENGENDRE depuis les feuilles existantes, pas ecrit a la main : deviner
+   le sens de « badge-in », « badge-study » ou « badge-low » aurait ete du
+   pifometre. */
+[data-theme="dark"] .badge-accepted { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-active { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-adjustment { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-approved { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-cancelled { background: color-mix(in srgb, #6b7280 22%, var(--neo-surface-solid)) !important; color: #b8bbc2 !important; border-color: color-mix(in srgb, #6b7280 36%, transparent) !important; }
+[data-theme="dark"] .badge-closed { background: color-mix(in srgb, #6b7280 22%, var(--neo-surface-solid)) !important; color: #b8bbc2 !important; border-color: color-mix(in srgb, #6b7280 36%, transparent) !important; }
+[data-theme="dark"] .badge-closed_lost { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-closed_won { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-contacted { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-delivered { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-disputed { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-draft { background: color-mix(in srgb, #6b7280 22%, var(--neo-surface-solid)) !important; color: #b8bbc2 !important; border-color: color-mix(in srgb, #6b7280 36%, transparent) !important; }
+[data-theme="dark"] .badge-expired { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-finished { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-high { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-in { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-in_preparation { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-inactive { background: color-mix(in srgb, #6b7280 22%, var(--neo-surface-solid)) !important; color: #b8bbc2 !important; border-color: color-mix(in srgb, #6b7280 36%, transparent) !important; }
+[data-theme="dark"] .badge-invoiced { background: color-mix(in srgb, #0e7490 22%, var(--neo-surface-solid)) !important; color: #8bbcca !important; border-color: color-mix(in srgb, #0e7490 36%, transparent) !important; }
+[data-theme="dark"] .badge-loss { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-lost { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-low { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-negotiation { background: color-mix(in srgb, #0e7490 22%, var(--neo-surface-solid)) !important; color: #8bbcca !important; border-color: color-mix(in srgb, #0e7490 36%, transparent) !important; }
+[data-theme="dark"] .badge-new { background: color-mix(in srgb, #0369a1 22%, var(--neo-surface-solid)) !important; color: #86b7d2 !important; border-color: color-mix(in srgb, #0369a1 36%, transparent) !important; }
+[data-theme="dark"] .badge-ongoing { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-out { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-overdue { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-paid { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-partial { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-pending { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-prospecting { background: color-mix(in srgb, #0369a1 22%, var(--neo-surface-solid)) !important; color: #86b7d2 !important; border-color: color-mix(in srgb, #0369a1 36%, transparent) !important; }
+[data-theme="dark"] .badge-qualification { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-received { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-refused { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-resolved { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .badge-study { background: color-mix(in srgb, #0369a1 22%, var(--neo-surface-solid)) !important; color: #86b7d2 !important; border-color: color-mix(in srgb, #0369a1 36%, transparent) !important; }
+[data-theme="dark"] .badge-suspended { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-urgent { background: color-mix(in srgb, #dc2626 22%, var(--neo-surface-solid)) !important; color: #ee9797 !important; border-color: color-mix(in srgb, #dc2626 36%, transparent) !important; }
+[data-theme="dark"] .badge-waiting { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .badge-won { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .orion-alert-danger { background: color-mix(in srgb, #b91c1c 22%, var(--neo-surface-solid)) !important; color: #dd9292 !important; border-color: color-mix(in srgb, #b91c1c 36%, transparent) !important; }
+[data-theme="dark"] .orion-alert-info { background: color-mix(in srgb, #1d4ed8 22%, var(--neo-surface-solid)) !important; color: #93aaec !important; border-color: color-mix(in srgb, #1d4ed8 36%, transparent) !important; }
+[data-theme="dark"] .orion-alert-success { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .orion-alert-warning { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-danger { background: color-mix(in srgb, #b91c1c 22%, var(--neo-surface-solid)) !important; color: #dd9292 !important; border-color: color-mix(in srgb, #b91c1c 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-gold { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-info { background: color-mix(in srgb, #1d4ed8 22%, var(--neo-surface-solid)) !important; color: #93aaec !important; border-color: color-mix(in srgb, #1d4ed8 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-purple { background: color-mix(in srgb, #6d28d9 22%, var(--neo-surface-solid)) !important; color: #b998ed !important; border-color: color-mix(in srgb, #6d28d9 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-secondary { background: color-mix(in srgb, #6b7280 22%, var(--neo-surface-solid)) !important; color: #b8bbc2 !important; border-color: color-mix(in srgb, #6b7280 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-success { background: color-mix(in srgb, #15803d 22%, var(--neo-surface-solid)) !important; color: #8fc2a2 !important; border-color: color-mix(in srgb, #15803d 36%, transparent) !important; }
+[data-theme="dark"] .orion-badge-warning { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.closed { background: color-mix(in srgb, #6b7280 22%, var(--neo-surface-solid)) !important; color: #b8bbc2 !important; border-color: color-mix(in srgb, #6b7280 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.draft { background: color-mix(in srgb, #475569 22%, var(--neo-surface-solid)) !important; color: #a7adb7 !important; border-color: color-mix(in srgb, #475569 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.lost { background: color-mix(in srgb, #7f1d1d 22%, var(--neo-surface-solid)) !important; color: #c29393 !important; border-color: color-mix(in srgb, #7f1d1d 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.overdue { background: color-mix(in srgb, #991b1b 22%, var(--neo-surface-solid)) !important; color: #ce9292 !important; border-color: color-mix(in srgb, #991b1b 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.paid { background: color-mix(in srgb, #166534 22%, var(--neo-surface-solid)) !important; color: #8fb59e !important; border-color: color-mix(in srgb, #166534 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.partial { background: color-mix(in srgb, #92400e 22%, var(--neo-surface-solid)) !important; color: #cba38b !important; border-color: color-mix(in srgb, #92400e 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.sent { background: color-mix(in srgb, #1d4ed8 22%, var(--neo-surface-solid)) !important; color: #93aaec !important; border-color: color-mix(in srgb, #1d4ed8 36%, transparent) !important; }
+[data-theme="dark"] .orion-status.won { background: color-mix(in srgb, #065f46 22%, var(--neo-surface-solid)) !important; color: #87b2a6 !important; border-color: color-mix(in srgb, #065f46 36%, transparent) !important; }
