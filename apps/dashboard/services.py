@@ -9,12 +9,11 @@ from .permissions import widget_is_accessible
 logger = logging.getLogger(__name__)
 
 
-DEFAULT_WIDGETS_BY_CODE = [
-    'favorite_shortcuts',
-    'my_requests',
-    'my_notifications',
-    'my_validations',
-]
+#: AUCUN WIDGET PAR DEFAUT. La liste existait et nommait quatre codes ;
+#: voir `get_or_create_default_dashboard` pour la raison de sa
+#: disparition. On la garde vide plutot que supprimee : un appelant
+#: oublie leverait ici, lisiblement, plutot que de reposer des widgets.
+DEFAULT_WIDGETS_BY_CODE = []
 
 DEFAULT_SHORTCUTS = [
     {'label': 'Nouveau devis', 'icon': 'bi-file-text', 'color': '#2563EB', 'url_name': 'sales:quote_create', 'target_type': 'create_action', 'module_code': 'sales'},
@@ -33,35 +32,19 @@ def get_or_create_default_dashboard(user, company):
         is_default=True,
         defaults={'name': 'Mon tableau de bord'},
     )
-    if created:
-        _add_default_widgets(profile, user, company)
+    # UN TABLEAU DE BORD NEUF EST VIDE, ET C'EST DELIBERE.
+    #
+    # Quatre widgets etaient poses d'office a la premiere ouverture
+    # (raccourcis favoris, mes demandes, mes notifications, mes
+    # validations). Personne ne les avait choisis, et la plupart des
+    # comptes n'en gardaient aucun -- mais il fallait les supprimer un par
+    # un pour arriver a l'ecran qu'on voulait. Un espace de travail
+    # personnel se compose, il ne se degarnit pas.
+    #
+    # Rien n'est perdu : le catalogue (« dashboard:widget_catalog ») liste
+    # tous les widgets accessibles a cet utilisateur, et l'ecran vide
+    # y mene directement.
     return profile
-
-
-def _add_default_widgets(profile, user, company):
-    widgets = DashboardWidget.objects.filter(
-        code__in=DEFAULT_WIDGETS_BY_CODE, is_active=True
-    )
-    positions = {
-        'favorite_shortcuts': (0, 0, 12),
-        'my_requests': (0, 1, 6),
-        'my_notifications': (6, 1, 6),
-        'my_validations': (0, 2, 12),
-    }
-    for w in widgets:
-        if not widget_is_accessible(user, company, w):
-            continue
-        pos = positions.get(w.code, (0, 99, 6))
-        UserDashboardWidget.objects.get_or_create(
-            dashboard_profile=profile,
-            widget=w,
-            defaults={
-                'position_x': pos[0],
-                'position_y': pos[1],
-                'width': pos[2],
-                'is_visible': True,
-            }
-        )
 
 
 def get_available_widgets(user, company):
@@ -321,9 +304,19 @@ def get_dashboard_context(user, company):
 
 
 def reset_user_dashboard(user, company):
+    """Vide le tableau de bord de CET utilisateur, pour CETTE entreprise.
+
+    Elle reposait les quatre widgets par defaut : « reinitialiser »
+    rendait donc un ecran que l'utilisateur n'avait pas plus choisi que
+    le premier. Maintenant qu'un tableau neuf est vide, le remettre a
+    neuf, c'est le vider -- et le bouton porte ce nom.
+
+    LA PORTEE EST STRICTEMENT PERSONNELLE. `profile` est filtre sur
+    (user, company) : aucun autre compte n'est touche, et les widgets
+    d'une autre entreprise du meme utilisateur non plus.
+    """
     profile = get_or_create_default_dashboard(user, company)
     profile.user_widgets.all().delete()
-    _add_default_widgets(profile, user, company)
     return profile
 
 

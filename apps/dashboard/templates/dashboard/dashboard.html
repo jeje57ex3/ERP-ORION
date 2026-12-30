@@ -26,13 +26,21 @@
     <a href="{% url 'dashboard:customize' %}" class="orion-btn sm primary">
       <i class="bi bi-sliders" aria-hidden="true"></i>Personnaliser
     </a>
+    {% comment %} « Réinitialiser » laissait croire qu'un état d'origine serait
+       rétabli : il reposait en fait quatre widgets que personne n'avait choisis.
+       Un tableau neuf étant désormais vide, le remettre à neuf c'est le vider,
+       et le bouton le dit. La question nomme la portée : seul CE compte est
+       touché. {% endcomment %}
+    {% if user_widgets %}
     <form method="post" action="{% url 'dashboard:reset' %}" class="d-inline"
-          onsubmit="return confirm('Réinitialiser votre tableau de bord ?')">
+          onsubmit="return confirm('Retirer tous les widgets de VOTRE tableau de bord ? Les autres utilisateurs ne sont pas touchés, et vous pourrez les remettre depuis le catalogue.')">
       {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.path }}">
       <button type="submit" class="orion-btn sm danger">
-        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Réinitialiser
+        <i class="bi bi-eraser" aria-hidden="true"></i>Vider
       </button>
     </form>
+    {% endif %}
     <button class="orion-btn sm ghost" type="button" onclick="location.reload()" aria-label="Actualiser">
       <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
     </button>
@@ -94,17 +102,11 @@
     </a>
   </div>
 </div>
-{% else %}
-<div class="mb-4 p-3 rounded" style="background:var(--dashboard-bg);border:1.5px dashed var(--dashboard-border)">
-  <div class="text-center py-2">
-    <i class="bi bi-lightning-charge fs-3 d-block mb-2" style="color:var(--dashboard-secondary);opacity:.5"></i>
-    <p class="mb-2 small text-muted">Aucun raccourci personnalisé. Ajoutez vos actions favorites pour gagner du temps.</p>
-    <a href="{% url 'dashboard:shortcut_create' %}" class="btn btn-sm btn-outline-warning">
-      <i class="bi bi-plus-lg me-1"></i>Créer un raccourci
-    </a>
-  </div>
-</div>
 {% endif %}
+{% comment %} Pas de bloc « aucun raccourci » ici. Sur un tableau neuf il
+   s'affichait EN MÊME TEMPS que l'écran vide des widgets : deux invitations
+   superposées pour une page qui n'a encore rien. L'écran vide, plus bas,
+   propose les deux. {% endcomment %}
 
 <!-- ─── Widgets ───────────────────────────────────────────────────────────── -->
 {% if user_widgets %}
@@ -184,13 +186,23 @@
 {% endwith %}
 
 {% else %}
-<!-- Dashboard vide -->
+{% comment %} L'ÉTAT NORMAL D'UN COMPTE NEUF, et non une anomalie : le
+   tableau de bord ne pose plus aucun widget d'office. Le texte ne dit donc
+   pas « vide » comme un reproche, il explique quoi faire. {% endcomment %}
 <div class="widget-empty-state py-5">
   <i class="bi bi-grid-3x3-gap-fill"></i>
-  <p>Votre dashboard est vide. Ajoutez des widgets pour personnaliser votre espace de travail.</p>
-  <a href="{% url 'dashboard:widget_catalog' %}" class="btn btn-warning btn-sm">
-    <i class="bi bi-plus-lg me-1"></i>Ajouter un widget
-  </a>
+  <p class="mb-1"><strong>Votre tableau de bord vous attend.</strong></p>
+  <p>Rien n'est affiché tant que vous n'avez rien choisi : composez-le avec
+     les widgets et les raccourcis qui vous servent, et personne d'autre ne
+     verra le vôtre.</p>
+  <div class="d-flex gap-2 justify-content-center flex-wrap mt-3">
+    <a href="{% url 'dashboard:widget_catalog' %}" class="btn btn-warning btn-sm">
+      <i class="bi bi-plus-lg me-1"></i>Choisir des widgets
+    </a>
+    <a href="{% url 'dashboard:shortcut_create' %}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-lightning-charge me-1"></i>Ajouter un raccourci
+    </a>
+  </div>
 </div>
 {% endif %}
 
