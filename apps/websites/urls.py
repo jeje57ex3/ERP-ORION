@@ -1,5 +1,6 @@
 from django.urls import path, include
 from . import views
+from . import catalogue_elec_views as cat_elec
 
 app_name = 'websites'
 
@@ -23,6 +24,21 @@ urlpatterns = [
     path('sites/<int:pk>/depublier/', views.website_unpublish, name='website_unpublish'),
     path('sites/<int:pk>/archiver/', views.website_archive, name='website_archive'),
     path('sites/<int:pk>/dupliquer/', views.website_duplicate, name='website_duplicate'),
+
+    # ─── Catalogue électricité (ce que le plan 3D propose) ────────────────
+    # Monté sur le module « websites » et non sur un site précis : le
+    # catalogue appartient à l'ENTREPRISE, et le même matériel sert à
+    # plusieurs vitrines si elle en tient plusieurs.
+    path('catalogue-electricite/', cat_elec.catalogue_elec_list,
+         name='catalogue_elec_list'),
+    path('catalogue-electricite/nouveau/', cat_elec.catalogue_elec_create,
+         name='catalogue_elec_create'),
+    path('catalogue-electricite/<int:pk>/modifier/', cat_elec.catalogue_elec_edit,
+         name='catalogue_elec_edit'),
+    path('catalogue-electricite/<int:pk>/supprimer/', cat_elec.catalogue_elec_delete,
+         name='catalogue_elec_delete'),
+    path('catalogue-electricite/<int:pk>/afficher/', cat_elec.catalogue_elec_toggle,
+         name='catalogue_elec_toggle'),
 
     # ─── Pages ────────────────────────────────────────────────────────────────
     path('pages/', views.page_list, name='page_list'),

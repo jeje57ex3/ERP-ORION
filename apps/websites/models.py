@@ -2041,6 +2041,17 @@ from .siecle_advanced import (
     ProductVideo, CustomerShadeProfile,
 )
 
+# ─── Import modèles catalogue électrique (plan 3D) ────────────────────────────
+#
+# Sans cet import, Django ne découvre pas les modèles du fichier : ils
+# n'auraient ni table ni migration, et l'erreur n'apparaîtrait qu'à la
+# première requête. Voir `models_catalogue_elec.py` pour le pourquoi de ces
+# deux modèles.
+from .models_catalogue_elec import (  # noqa: F401
+    ElecProduct,
+    ElecProductFinish,
+)
+
 # ─── Import modèles gestion domaines ──────────────────────────────────────────
 from .models_domains import (
     DomainDNSRecord,

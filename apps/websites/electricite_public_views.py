@@ -11,6 +11,7 @@ from .public_views import _base_context, _get_ip, translate_static_items, transl
 from .btp_public_views import _notify_erp
 from .electricite_wizard_views import _get_electricite_site
 from django.templatetags.static import static
+from django.views.decorators.csrf import ensure_csrf_cookie
 
 
 ELECTRICITE_SERVICES = [
@@ -190,7 +191,16 @@ def _vignettes(portfolio):
     return vignettes
 
 
+# L'ACCUEIL PORTE DESORMAIS LE PLAN, donc il doit poser le temoin CSRF :
+# l'atelier envoie son plan en POST, et cette page n'a aucun <form>
+# qui aurait amene Django a le poser de lui-meme.
+@ensure_csrf_cookie
 def electricite_home(request, site_slug):
+    # IMPORT LOCAL, ET POUR UNE RAISON PRÉCISE : le module du plan importe
+    # déjà le configurateur, qui importe ce fichier-ci. Un import en tête
+    # fermerait le cycle et Django refuserait de démarrer.
+    from .electricite_plan3d_views import contexte_du_plan
+
     site = _get_electricite_site(site_slug)
     ctx = _elec_context(site)
     # « entete_sur_photo » : sur l'accueil l'en-tete est POSE sur la photo
@@ -213,6 +223,11 @@ def electricite_home(request, site_slug):
                        else static('img/sites/sparkling-peace/hero-villa.jpg')),
         'entete_sur_photo': True,
         'page_courante': 'accueil',
+        # LE PLAN EST SUR L'ACCUEIL, donc son contexte aussi. Il est
+        # construit par le module du plan et non recopié ici : deux
+        # constructions séparées auraient fini par diverger, et l'accueil
+        # aurait proposé un matériel que la page dédiée ignore.
+        **contexte_du_plan(site),
         'page_title': site.meta_title or f'{site.company.name} — Électricité & Étanchéité',
     })
     return render(request, 'websites/public/electricite/home.html', ctx)

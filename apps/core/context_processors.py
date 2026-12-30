@@ -420,6 +420,11 @@ NAV_MODULES = [
             {'label': _('Blog'), 'url_name': 'websites:blog_list', 'icon_img': 'blog.png', 'icon': 'ti-pencil'},
             {'label': _('Messages'), 'url_name': 'websites:message_list', 'icon_img': 'messages.png', 'icon': 'ti-mail'},
             {'label': _('Boutique'), 'url_name': 'website_shop_settings:dashboard', 'icon_img': 'boutique.png', 'icon': 'ti-building-store'},
+            # Le materiel que les visiteurs posent sur le plan 3D des
+            # vitrines electricite. Sous « Sites web » parce que c'est un
+            # contenu de site, et non un article de la bibliotheque de
+            # prix : les deux coexistent et ne servent pas au meme moment.
+            {'label': _('Catalogue électricité'), 'url_name': 'websites:catalogue_elec_list', 'icon': 'ti-plug'},
         ],
     },
     {

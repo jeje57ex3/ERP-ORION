@@ -1,5 +1,10 @@
 {% extends "websites/public/electricite/base.html" %}
 {% load static i18n %}
+
+{% block extra_css %}
+<link href="{% static 'css/sites/plan3d.css' %}?v=2" rel="stylesheet">
+{% endblock %}
+
 {% block content %}
 
 {% comment %}
@@ -32,17 +37,39 @@
       {% trans "Notre expertise en installations électriques et en solutions d’étanchéité pour vos projets de construction neuve et de rénovation." %}
     </p>
 
+    {% comment %}
+      LE PREMIER BOUTON MÈNE AU PLAN, ET PLUS AU FORMULAIRE.
+
+      Le configurateur reste atteignable — par le bouton de l'en-tête et
+      par le plan lui-même, qui y conduit une fois l'installation posée.
+      Mais un visiteur qui arrive ici a maintenant mieux à faire que de
+      cocher des cases : poser son matériel et voir le total monter.
+    {% endcomment %}
     <div class="sp-hero__actions">
-      <a href="{% url 'public_websites:electricite_wizard_start' site.public_slug %}" class="sp-btn sp-btn--or">
-        <i class="bi bi-file-earmark-text" aria-hidden="true"></i>{% trans "Demander un devis gratuit" %}
+      <a href="{% url 'public_websites:electricite_plan3d' site.public_slug %}" class="sp-btn sp-btn--or">
+        <i class="bi bi-badge-3d" aria-hidden="true"></i>{% trans "Composer mon installation en 3D" %}
         <i class="bi bi-arrow-right" aria-hidden="true"></i>
       </a>
-      <a href="{% url 'public_websites:electricite_portfolio' site.public_slug %}" class="sp-btn sp-btn--clair">
-        {% trans "Découvrir nos réalisations" %}
+      <a href="{% url 'public_websites:electricite_wizard_start' site.public_slug %}" class="sp-btn sp-btn--clair">
+        {% trans "Demander un devis gratuit" %}
       </a>
     </div>
   </div>
 </section>
+
+{% comment %}
+  LA PIÈCE MAÎTRESSE DE L'ACCUEIL.
+
+  L'atelier est posé juste sous la bande de campagne, avant les
+  engagements et les services : c'est lui qu'on veut voir le visiteur
+  essayer. Le même composant sert la page « Plan 3D » ; les identifiants
+  qu'il porte sont uniques dans la page, donc il n'y est inclus qu'une
+  fois.
+
+  Le composant se garde seul : si le catalogue de l'entreprise est vide,
+  il rend un encart qui le dit, et non une pièce sans rien dedans.
+{% endcomment %}
+{% include "websites/public/electricite/components/plan3d_atelier.html" %}
 
 {% comment %}
   LA BANDE DE CONFIANCE. Quatre arguments, un filet entre eux. Les textes
@@ -184,4 +211,13 @@
   </div>
 </section>
 
+{% endblock %}
+
+{% block extra_js %}
+{% comment %}
+  Le meme script que la page « Plan 3D » : il sort de lui-meme si la
+  section n'est pas dans la page, donc il ne coute rien quand le catalogue
+  est vide et que l'atelier n'a pas ete rendu.
+{% endcomment %}
+<script src="{% static 'js/sites/plan3d.js' %}?v=2" defer></script>
 {% endblock %}
