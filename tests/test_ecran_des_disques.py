@@ -168,3 +168,57 @@ def test_les_disques_passent_avant_les_tableaux():
     placement = gabarit.index('Placement des fichiers')
     operations = gabarit.index('Opérations de stockage')
     assert carte < placement < operations
+
+
+# ─── Le nom du volume, et ce qu'il devient ───────────────────────────────────
+
+def _gabarit_des_disques():
+    return io.open(
+        'apps/system_health/templates/system_health/disk_dashboard.html',
+        encoding='utf-8').read()
+
+
+def test_les_formulaires_de_preparation_vivent_dans_des_alertes():
+    """Ce test documente POURQUOI la garde du script compte.
+
+    Les deux formulaires de préparation sont écrits dans des `.alert` :
+    l'encadré rouge qui prévient qu'un disque contenant des données va être
+    effacé, et l'encadré clair qui confirme qu'un disque est vierge. Tant
+    que c'est le cas, un script qui supprime les alertes supprime les
+    boutons — c'est exactement ce qui se passait.
+
+    Si un jour ces formulaires sortent des alertes, ce test tombera : il
+    faudra alors relire `convertDjangoMessages()` avant de relâcher sa
+    garde, pas après.
+    """
+    gabarit = _gabarit_des_disques()
+    debut = gabarit.index('id="ajouter-un-disque"')
+    carte = gabarit[debut:gabarit.index('<!-- Allocations', debut)]
+    assert 'alert alert-danger' in carte
+    assert 'alert alert-light' in carte
+    assert carte.count('stockage_preparer_disque') == 2
+
+
+def test_le_champ_du_nom_montre_le_chemin_obtenu():
+    """« Nom du volume » ne disait pas ce que le nom devient : un dossier,
+    /mnt/orion-<nom>, sous lequel le volume apparaîtra ensuite dans
+    « Déplacer vers ». On ne savait ni quoi écrire, ni où le disque
+    atterrirait."""
+    gabarit = _gabarit_des_disques()
+    # Avec le guillemet : sans lui on compterait aussi le sélecteur
+    # `[data-apercu-montage]` du script, et le test passerait avec un seul
+    # champ équipé.
+    assert gabarit.count('data-apercu-montage="') == 2, (
+        'les deux branches de préparation doivent montrer le chemin')
+    assert gabarit.count('sera monté sur') == 2
+    assert "'/mnt/orion-' + nom" in gabarit, (
+        "l'aperçu ne se met pas à jour pendant la frappe")
+
+
+def test_l_apercu_met_le_nom_en_minuscules():
+    """Le motif HTML du champ refuse les majuscules, et son refus est MUET.
+    L'aperçu les abaisse sous les yeux de l'utilisateur, pour que la règle
+    se voie avant de bloquer l'envoi."""
+    gabarit = _gabarit_des_disques()
+    assert 'toLowerCase()' in gabarit
+    assert "replace(/[^a-z0-9-]/g, '')" in gabarit

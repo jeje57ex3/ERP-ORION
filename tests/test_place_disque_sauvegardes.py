@@ -197,8 +197,22 @@ def test_l_import_compte_double_la_taille_annoncee(monkeypatch):
 
 # ─── Les seuils semés par migration ──────────────────────────────────────────
 
+@pytest.fixture
+def migrations_jouees(request):
+    """Ces deux tests portent sur des lignes créées par un `RunPython`.
+
+    Lancée avec `--no-migrations`, la suite construit le schéma sans jouer
+    les migrations : les tables existent, les données semées non. Les voir
+    échouer selon le mode d'exécution donnerait un signal faux ; on dit
+    donc explicitement ce dont ils ont besoin.
+    """
+    if request.config.getvalue('nomigrations'):
+        pytest.skip('demande les migrations : les seuils sont semés par un '
+                    'RunPython (migration system_health 0011)')
+
+
 @pytest.mark.django_db
-def test_les_seuils_existent_sans_qu_on_ait_rien_lance():
+def test_les_seuils_existent_sans_qu_on_ait_rien_lance(migrations_jouees):
     """Une installation neuve doit avoir ses seuils. Sans eux,
     `_compute_status` renvoie « unknown » et aucune alerte ne part jamais.
     """
@@ -213,7 +227,7 @@ def test_les_seuils_existent_sans_qu_on_ait_rien_lance():
 
 
 @pytest.mark.django_db
-def test_un_disque_a_97_pourcent_est_bien_critique():
+def test_un_disque_a_97_pourcent_est_bien_critique(migrations_jouees):
     """Le bout qui manquait : la valeur mesurée doit produire un statut."""
     from apps.system_health.services import _compute_status
 

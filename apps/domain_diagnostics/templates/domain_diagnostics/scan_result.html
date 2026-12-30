@@ -41,6 +41,65 @@
   </div>
 </div>
 
+{% comment %}
+  LE TUNNEL, EN CLAIR.
+
+  Le résultat brut était déjà affiché plus bas, en vrac, dans un bloc
+  <pre>. Mais la question qu'on se pose devant un site qui ne répond pas
+  tient en trois lignes : le tunnel est-il debout, combien de connecteurs
+  lui restent, et vers quel service CE domaine est-il routé. La dernière
+  est la plus utile : une règle d'ingress reprise d'un autre site donne un
+  domaine qui résout, un tunnel vert, et une page qui vient d'ailleurs.
+
+  Affiché même quand tout va bien — c'est là qu'on vérifie une adresse
+  avant d'y toucher, pas une fois la panne déclarée.
+{% endcomment %}
+{% with tunnel=run.raw_results.cloudflare_tunnel %}
+{% if tunnel and not tunnel.skipped %}
+  <div class="card mb-4">
+    <div class="card-header fw-semibold">Tunnel Cloudflare</div>
+    <div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-3">Tunnel</dt>
+        <dd class="col-sm-9">
+          {{ tunnel.nom|default:"(sans nom)" }}
+          <code class="small text-muted ms-1">{{ tunnel.tunnel_id }}</code>
+        </dd>
+        <dt class="col-sm-3">État</dt>
+        <dd class="col-sm-9">
+          {% if tunnel.etat == 'healthy' %}
+            <span class="badge bg-success">En service</span>
+          {% elif tunnel.etat == 'degraded' %}
+            <span class="badge bg-warning text-dark">Dégradé</span>
+          {% elif tunnel.etat == 'inactive' %}
+            <span class="badge bg-danger">Jamais connecté</span>
+          {% elif tunnel.etat %}
+            <span class="badge bg-danger">{{ tunnel.etat }}</span>
+          {% else %}
+            <span class="badge bg-secondary">Inconnu</span>
+          {% endif %}
+          <span class="text-muted small ms-2">
+            {{ tunnel.connecteurs }} connecteur{{ tunnel.connecteurs|pluralize }} actif{{ tunnel.connecteurs|pluralize }}
+          </span>
+        </dd>
+        <dt class="col-sm-3">Ce domaine mène à</dt>
+        <dd class="col-sm-9">
+          {% if tunnel.service %}
+            <code>{{ tunnel.service }}</code>
+          {% else %}
+            <span class="text-danger">aucune règle d'ingress ne nomme ce domaine</span>
+          {% endif %}
+        </dd>
+        {% if tunnel.error %}
+        <dt class="col-sm-3">Remarque</dt>
+        <dd class="col-sm-9 text-muted small">{{ tunnel.error }}</dd>
+        {% endif %}
+      </dl>
+    </div>
+  </div>
+{% endif %}
+{% endwith %}
+
 {% if issues %}
   <div class="card mb-4">
     <div class="card-header fw-semibold">Problèmes détectés ({{ issues|length }})</div>

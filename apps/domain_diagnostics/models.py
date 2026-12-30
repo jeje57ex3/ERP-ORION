@@ -82,6 +82,18 @@ class DomainDiagnosticTarget(models.Model):
     expected_proxy = models.CharField('Proxy attendu', max_length=20, choices=EXPECTED_PROXY_CHOICES, default='proxied')
     expected_ssl_mode = models.CharField('Mode SSL attendu', max_length=40, default='strict')
     expected_https_status = models.PositiveIntegerField('Code HTTP attendu', default=200)
+    # Le service que la règle d'ingress du tunnel doit servir, par exemple
+    # « http://127.0.0.1:9000 ». VIDE PAR DÉFAUT, et c'est volontaire : tant
+    # qu'on ne l'a pas renseigné, le diagnostic rapporte vers quoi la règle
+    # pointe sans juger. Inventer une valeur attendue produirait un
+    # avertissement sur toutes les installations existantes dès la première
+    # exécution.
+    #
+    # Ce contrôle existe parce qu'une règle d'ingress reprise d'un autre
+    # site — même nom d'hôte, mauvais service — donne un domaine qui résout,
+    # un tunnel en bonne santé, et une page qui ne vient pas du bon endroit.
+    expected_tunnel_service = models.CharField(
+        'Service attendu derrière le tunnel', max_length=255, blank=True)
     is_active = models.BooleanField('Actif', default=True)
     auto_repair_enabled = models.BooleanField('Réparation auto', default=False)
     last_scan_at = models.DateTimeField('Dernier scan', null=True, blank=True)
@@ -169,6 +181,19 @@ class DomainIssue(models.Model):
         ('redirect_error',        'Erreur redirection'),
         ('nginx_missing',         'Nginx manquant'),
         ('nginx_wrong_server_name','Nginx server_name incorrect'),
+        # ── Les tunnels ───────────────────────────────────────────────
+        # Le diagnostic connaissait les zones, les enregistrements DNS, le
+        # mode SSL et nginx — tout sauf la pièce qui porte réellement le
+        # trafic. Sur cette installation nginx n'est pas sur le chemin :
+        # un tunnel cloudflared parle directement à gunicorn. Quand un site
+        # tombait, tous les contrôles passaient au vert et le diagnostic
+        # s'arrêtait exactement avant la cause.
+        ('tunnel_introuvable',    'Tunnel introuvable'),
+        ('tunnel_hors_service',   'Tunnel hors service'),
+        ('tunnel_degrade',        'Tunnel dégradé'),
+        ('tunnel_ingress_manquant',  'Aucune règle d\'ingress pour ce domaine'),
+        ('tunnel_ingress_inattendu', 'La règle d\'ingress mène ailleurs'),
+        ('tunnel_non_verifie',    'Tunnel non vérifié'),
         ('brand_mismatch',        'Mauvaise marque'),
         ('unknown',               'Inconnu'),
     ]
