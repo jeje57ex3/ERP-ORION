@@ -4,7 +4,7 @@ from django.contrib import messages
 # POST uniquement pour la création du site vitrine : une création ne doit
 # pas pouvoir partir d'un simple lien, ni d'un rechargement de page.
 from django.views.decorators.http import require_POST
-from django.db.models import Q, Sum, Count
+from django.db.models import Prefetch, Q, Sum, Count
 from django.utils import timezone
 from django.utils.text import slugify
 from .models import (
@@ -68,6 +68,49 @@ def index(request):
 
 # ─── SITES WEB ────────────────────────────────────────────────────────────────
 
+def poser_les_domaines(site):
+    """Pose sur un site ce que le SERVEUR sert vraiment, et ce qui attend.
+
+    LE DÉFAUT CORRIGÉ (30/12/2026) : « le site s-peace.com tourne et est
+    actif, fais-le apparaître dans les sites web sur l'ERP ». Il
+    apparaissait — sans son adresse. La liste comme la fiche ne lisaient
+    que `Website.domain`, un CharField hérité, alors que les domaines créés
+    par l'écran des domaines vivent dans la table `WebsiteDomain`. Celui de
+    s-peace.com y était, le champ texte du site était vide : un site qui
+    répondait 200 s'affichait donc sans aucun domaine.
+
+    LE MÊME CRITÈRE QUE LE SERVEUR, et c'est tout l'intérêt de passer par
+    ici plutôt que par le gabarit : un domaine n'est servi que s'il est
+    `active` OU `dns_verified`, le filtre exact de
+    `DomaineVitrineMiddleware`. Plus large, l'écran offrirait un lien vers
+    une adresse qui répond 400 — pire que de n'en offrir aucun, puisqu'on
+    la clique et qu'on cherche la panne dans le site.
+
+    `domaines_en_attente` existe parce que « en attente de propagation » se
+    corrige d'un bouton, tandis que « aucun domaine » ne se corrige pas :
+    les deux ne doivent pas s'afficher pareil.
+    """
+    servis, en_attente = [], []
+    for domaine in site.domains.all():
+        if domaine.status == 'active' or domaine.dns_verified:
+            servis.append(domaine)
+        else:
+            en_attente.append(domaine)
+    site.domaines_servis = servis
+    site.domaines_en_attente = en_attente
+    # Le repli sur l'ancien champ : des sites plus anciens n'ont que lui, et
+    # le faire disparaitre les priverait de leur adresse.
+    site.domaine_affiche = servis[0].domain if servis else (site.domain or '')
+    return site
+
+
+def domaines_ordonnes():
+    """Le queryset de prefetch : le domaine principal d'abord."""
+    from .models import WebsiteDomain
+
+    return WebsiteDomain.objects.order_by('-is_primary', 'domain')
+
+
 @login_required
 def website_list(request):
     """La liste des sites de l'entreprise active.
@@ -102,6 +145,12 @@ def website_list(request):
     if status:
         qs = qs.filter(status=status)
 
+    # Le domaine REEL, et non l'ancien champ texte : voir
+    # `poser_les_domaines`, qui porte le pourquoi.
+    sites = [poser_les_domaines(site) for site in
+             qs.prefetch_related(Prefetch('domains',
+                                          queryset=domaines_ordonnes()))]
+
     published_count = portee.filter(status='published').count()
     ecommerce_count = portee.filter(site_type='ecommerce').count()
 
@@ -118,14 +167,16 @@ def website_list(request):
 
     return render(request, 'websites/website_list.html', {
         'page_title': 'Sites web',
-        'websites': qs,
+        'websites': sites,
         'site_type': site_type,
         'status': status,
         'site_type_choices': Website.SITE_TYPES,
         'status_choices': Website.STATUS_CHOICES,
         'published_count': published_count,
         'ecommerce_count': ecommerce_count,
-        'total': qs.count(),
+        # `len` et non `.count()` : la liste est déjà évaluée, et une
+        # seconde requête ne dirait rien de plus.
+        'total': len(sites),
         'est_super_admin': est_super_admin,
         'toutes_entreprises': toutes,
         'sites_ailleurs': autres,
@@ -136,7 +187,15 @@ def website_list(request):
 @login_required
 def website_detail(request, pk):
     company = request.current_company
-    website = get_object_or_404(Website, pk=pk, company=company)
+    website = get_object_or_404(
+        Website.objects.prefetch_related(
+            Prefetch('domains', queryset=domaines_ordonnes())),
+        pk=pk, company=company)
+    # La fiche portait le MEME aveuglement que la liste, en quatre endroits
+    # (l'en-tete, le bloc « Acces rapide », son bouton de copie et la fiche
+    # d'identite) : corriger la liste seule aurait fait disparaitre le
+    # domaine au premier clic sur « Gerer ».
+    poser_les_domaines(website)
     pages = WebsitePage.objects.filter(website=website).count()
     posts = BlogPost.objects.filter(website=website).count()
     new_messages = ContactMessage.objects.filter(website=website, status='new').count()
@@ -707,7 +766,9 @@ def store_product_list(request, pk):
         'website': website, 'products': qs, 'status': status, 'search': search,
         'status_choices': StoreProduct.STATUS_CHOICES,
         'published': published, 'out_of_stock': out_of_stock,
-        'total': qs.count(),
+        # `len` et non `.count()` : la liste est déjà évaluée, et une
+        # seconde requête ne dirait rien de plus.
+        'total': len(sites),
         'catalogue_livre_present': _catalogue_livre_present(website),
     })
 
@@ -870,7 +931,9 @@ def store_order_list(request, pk):
         'website': website, 'orders': qs, 'status': status, 'search': search,
         'status_choices': StoreOrder.STATUS_CHOICES,
         'revenue': revenue, 'pending': pending,
-        'total': qs.count(),
+        # `len` et non `.count()` : la liste est déjà évaluée, et une
+        # seconde requête ne dirait rien de plus.
+        'total': len(sites),
     })
 
 

@@ -113,7 +113,37 @@
           {% elif site.status == 'archived' %}<span class="orion-badge orion-badge-secondary">{{ site.get_status_display }}</span>
           {% else %}<span class="orion-badge orion-badge-info">{{ site.get_status_display }}</span>{% endif %}
         </div>
-        {% if site.domain %}<p class="small text-muted mb-1"><i class="bi bi-globe me-1"></i>{{ site.domain }}</p>{% endif %}
+        {% comment %}
+          LE DOMAINE RÉEL. Cette ligne ne lisait que `site.domain`, le
+          CharField hérité — vide dès que le domaine a été créé par l'écran
+          des domaines, c'est-à-dire pour tous les sites récents. Un site
+          qui répondait 200 sur son adresse s'affichait donc ici sans
+          aucune adresse.
+
+          `domaines_servis` porte EXACTEMENT ce que le serveur sert (voir
+          la vue). Les autres sont nommés à part : « en attente de
+          propagation » se corrige d'un bouton, « aucun domaine » non.
+        {% endcomment %}
+        {% for d in site.domaines_servis %}
+        <p class="small mb-1">
+          <i class="bi bi-globe me-1 text-primary"></i>
+          <a href="https://{{ d.domain }}/" target="_blank" rel="noopener"
+             class="text-decoration-none">{{ d.domain }}</a>
+          {% if d.is_primary %}<span class="orion-badge orion-badge-info ms-1" style="font-size:.6rem">{% trans "principal" %}</span>{% endif %}
+        </p>
+        {% empty %}
+          {% if site.domain %}
+          <p class="small text-muted mb-1"><i class="bi bi-globe me-1"></i>{{ site.domain }}</p>
+          {% endif %}
+        {% endfor %}
+        {% if site.domaines_en_attente %}
+        <p class="small text-muted mb-1">
+          <i class="bi bi-hourglass-split me-1 text-warning"></i>
+          {% for d in site.domaines_en_attente %}{{ d.domain }}{% if not forloop.last %}, {% endif %}{% endfor %}
+          — <a href="{% url 'websites:domain_settings' site.pk %}"
+               class="text-decoration-none">{% trans "à propager" %}</a>
+        </p>
+        {% endif %}
         {% if site.language %}<p class="small text-muted mb-1"><i class="bi bi-translate me-1"></i>{{ site.get_language_display }}</p>{% endif %}
         <p class="small text-muted mb-0">{% blocktrans with updated=site.updated_at|date:"d/m/Y" %}Modifié {{ updated }}{% endblocktrans %}</p>
       </div>
@@ -169,15 +199,25 @@
             <span class="ms-auto" style="font-size:.65rem;color:#16a34a;font-weight:600">REACT</span>
           </a>
           {% endif %}
-          {% if site.domain %}
-          <a href="https://{{ site.domain }}/" target="_blank"
+          {% for d in site.domaines_servis %}
+          <a href="https://{{ d.domain }}/" target="_blank" rel="noopener"
              class="d-flex align-items-center gap-2 text-decoration-none rounded px-2 py-1"
              style="background:#eff6ff;font-size:.78rem;color:#374151;transition:background .15s"
              onmouseover="this.style.background='#dbeafe'" onmouseout="this.style.background='#eff6ff'">
             <i class="bi bi-globe text-primary" style="font-size:.8rem;flex-shrink:0"></i>
-            <span class="text-truncate" style="font-family:monospace">{{ site.domain }}</span>
+            <span class="text-truncate" style="font-family:monospace">{{ d.domain }}</span>
           </a>
-          {% endif %}
+          {% empty %}
+            {% if site.domain %}
+            <a href="https://{{ site.domain }}/" target="_blank" rel="noopener"
+               class="d-flex align-items-center gap-2 text-decoration-none rounded px-2 py-1"
+               style="background:#eff6ff;font-size:.78rem;color:#374151;transition:background .15s"
+               onmouseover="this.style.background='#dbeafe'" onmouseout="this.style.background='#eff6ff'">
+              <i class="bi bi-globe text-primary" style="font-size:.8rem;flex-shrink:0"></i>
+              <span class="text-truncate" style="font-family:monospace">{{ site.domain }}</span>
+            </a>
+            {% endif %}
+          {% endfor %}
         </div>
       </div>
       {% endif %}
