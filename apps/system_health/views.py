@@ -296,7 +296,11 @@ def disk_dashboard(request):
     return render(request, 'system_health/disk_dashboard.html', {
         'disks': get_disk_summary(),
         'allocations': get_disk_allocations(),
-        'breakdown': get_storage_breakdown(),
+        # `breakdown` N'EST PLUS CALCULÉ ICI : il parcourt des dizaines de
+        # milliers de fichiers et mettait trente secondes avant le premier
+        # pixel, sur la seule page d'où l'on peut agir quand un disque se
+        # remplit. Il arrive maintenant par `stockage_repartition`, après
+        # l'affichage.
         'placements': placements,
         'volumes': volumes(),
         'volumes_destination': destinations,
@@ -618,6 +622,100 @@ def stockage_preparer_disque(request):
         request,
         f'Préparation de {peripherique} lancée. Le formatage peut prendre '
         f'plusieurs minutes ; l\'avancement s\'affiche ci-dessous.')
+    return redirect('system_health:disk_dashboard')
+
+
+@_require_perm('can_view_technical')
+def stockage_repartition(request):
+    """Le tableau « Où vont les données », rendu à part.
+
+    Rendu en HTML et non en JSON : le tableau existait déjà sous forme de
+    gabarit, et le refaire en JavaScript aurait créé une deuxième mise en
+    forme des mêmes chiffres, à tenir d'accord avec la première.
+    """
+    return render(request, 'system_health/_ou_vont_les_donnees.html',
+                  {'breakdown': get_storage_breakdown()})
+
+
+@require_POST
+@_require_perm('can_administrate')
+def stockage_demonter(request):
+    """Démonte un volume préparé par Orion.
+
+    LE BOUT QUI MANQUAIT. `demonter` existait dans l'assistant root et dans
+    sudoers depuis le 27/10 — autorisé, implémenté, et inatteignable :
+    aucune vue, aucune URL, aucun bouton. On pouvait donc préparer un
+    disque depuis l'interface mais jamais le retirer, ce qui obligeait à
+    passer par un terminal pour une opération que le serveur acceptait
+    déjà.
+
+    TROIS REFUS, dans cet ordre, et le deuxième est le seul qui compte
+    vraiment : démonter le volume qui porte les médias ou les sauvegardes
+    casse l'application en cours de route. Le lien de la catégorie
+    pointerait dans le vide, et les écritures suivantes échoueraient une à
+    une sans rien dire.
+    """
+    from . import stockage_actions, stockage_privilegie
+
+    occupe = _refuser_si_une_operation_tourne()
+    if occupe:
+        messages.error(request, f'Une opération est déjà en cours : {occupe}.')
+        return redirect('system_health:disk_dashboard')
+
+    point_de_montage = (request.POST.get('point_de_montage') or '').strip()
+
+    # 1. La recopie du point de montage. Démonter n'efface rien, mais fait
+    #    disparaître des données de la vue de tout le monde : la friction
+    #    reste proportionnée, une case à recopier et pas davantage.
+    if request.POST.get('confirmation') != point_de_montage:
+        messages.error(
+            request,
+            f'Pour démonter ce volume, recopiez son point de montage exact : '
+            f'{point_de_montage}.')
+        return redirect('system_health:disk_dashboard')
+
+    # 2. Le volume ne doit porter aucune catégorie de l'ERP.
+    portees = []
+    for cle in stockage_actions.REGLAGE_PAR_CATEGORIE:
+        try:
+            reel = stockage_actions.cible_actuelle(cle)
+        except stockage_actions.ErreurDeStockage:
+            continue
+        if reel and str(reel).startswith(point_de_montage.rstrip('/') + '/'):
+            portees.append(cle)
+    if portees:
+        messages.error(
+            request,
+            f'Impossible de démonter {point_de_montage} : '
+            f'{", ".join(portees)} y sont rangés. Déplacez-les d\'abord '
+            f'vers un autre volume depuis « Placement des fichiers », puis '
+            f'revenez ici.')
+        return redirect('system_health:disk_dashboard')
+
+    # 3. L'assistant doit être là. Le script root refusera de toute façon
+    #    un point de montage qu'il n'a pas créé lui-même.
+    if not stockage_privilegie.est_disponible():
+        messages.error(
+            request,
+            'L\'assistant de préparation des disques n\'est pas installé sur '
+            'ce serveur. Lancez une mise à jour : elle l\'installe, ainsi '
+            'que sa règle sudo.')
+        return redirect('system_health:disk_dashboard')
+
+    try:
+        stockage_privilegie.demonter(point_de_montage)
+    except (stockage_privilegie.StockagePrivilegieIndisponible,
+            stockage_privilegie.ActionPrivilegieeRefusee) as exc:
+        messages.error(request, f'Démontage refusé : {exc}')
+        return redirect('system_health:disk_dashboard')
+
+    _audit(request, 'status_change',
+           description=f'Volume {point_de_montage} démonté')
+    messages.success(
+        request,
+        f'{point_de_montage} est démonté. Le disque reste branché et ses '
+        f'données intactes ; il réapparaîtra dans « Les disques de la '
+        f'machine ».')
     return redirect('system_health:disk_dashboard')
 
 
