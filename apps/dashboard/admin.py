@@ -40,11 +40,18 @@ class DashboardProfileAdmin(admin.ModelAdmin):
     widget_count.short_description = 'Widgets'
 
     def reset_dashboard(self, request, queryset):
+        # VIDER, ET NON REINITIALISER. La fonction reposait quatre widgets
+        # par defaut ; elle ne fait plus que supprimer. Le libelle et le
+        # message le disent, sans quoi un administrateur croirait rendre
+        # a ces comptes un etat d'origine garni.
         from .services import reset_user_dashboard
         for profile in queryset:
             reset_user_dashboard(profile.user, profile.company)
-        self.message_user(request, f'{queryset.count()} dashboard(s) réinitialisé(s).')
-    reset_dashboard.short_description = 'Réinitialiser le dashboard'
+        self.message_user(
+            request,
+            f'{queryset.count()} tableau(x) de bord vide(s). Chaque '
+            'utilisateur peut recomposer le sien depuis le catalogue.')
+    reset_dashboard.short_description = 'Vider le tableau de bord (widgets retirés)'
     actions = ['reset_dashboard']
 
 

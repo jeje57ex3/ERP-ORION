@@ -296,10 +296,27 @@ class SaveDashboardLayoutView(LoginRequiredMixin, View):
 
 
 class ResetDashboardView(LoginRequiredMixin, View):
+    """Vide le tableau de bord de celui qui clique, et de lui seul.
+
+    Le message disait « réinitialisé » alors que la fonction reposait
+    quatre widgets : l'utilisateur lisait « remis à zéro » et retrouvait
+    un écran garni. Il dit maintenant ce qui s'est passé, et surtout
+    comment revenir en arrière — vider n'est pas grave tant qu'on sait
+    où retrouver les widgets.
+    """
+
     def post(self, request):
         reset_user_dashboard(request.user, request.current_company)
-        messages.success(request, 'Votre dashboard a été réinitialisé.')
-        return redirect('dashboard:home')
+        messages.success(
+            request,
+            'Votre tableau de bord est vide. Vous pouvez le recomposer à '
+            'tout moment depuis le catalogue de widgets.')
+        # DEUX ADRESSES SERVENT LE MEME ECRAN (« core:dashboard » et
+        # « dashboard:home »). Repartir en dur sur la seconde deplacerait
+        # l'utilisateur qui a clique depuis la premiere. `destination_sure`
+        # refuse une destination externe.
+        return redirect(destination_sure(
+            request, request.POST.get('next'), 'dashboard:home'))
 
 
 # ─── Application PC ──────────────────────────────────────────────────────────

@@ -15,99 +15,49 @@ from .models import Company, AuditLog, Notification
 
 @login_required
 def dashboard(request):
-    """Dashboard principal multi-sociétés."""
+    """Le tableau de bord, composé par chacun pour lui-même.
+
+    CE QUI CHANGE, ET POURQUOI
+
+    Cet écran — le plus visité de l'ERP — affichait des indicateurs
+    FIGÉS : nombre de clients, de prospects, chiffre du mois, factures
+    impayées, devis en attente, tickets ouverts, produits sous le stock
+    mini, plus dix lignes de journal d'audit. Personne ne les avait
+    choisis et personne ne pouvait les retirer.
+
+    Un système de widgets par utilisateur existait pourtant — modèles,
+    catalogue, écran de personnalisation, glisser-déposer, tout était
+    écrit et fonctionnel — mais il vivait sur « /mon-dashboard/ », une
+    adresse que rien n'ouvre : ni le menu, ni la redirection de la
+    racine, qui mènent tous les deux ICI. Du code juste que rien
+    n'appelle, encore une fois.
+
+    Les deux écrans servent désormais le même gabarit. L'adresse et le
+    nom d'URL « core:dashboard » ne bougent pas — 47 fichiers y
+    renvoient, et les casser pour déplacer une page serait un prix absurde.
+
+    IL N'Y A PLUS RIEN D'AFFICHÉ D'OFFICE, et c'est le but : chaque
+    utilisateur pose les widgets qui lui servent, depuis le catalogue.
+    Les indicateurs supprimés ici y figurent tous.
+
+    LES DEUX FONCTIONS DE STATISTIQUES ONT ÉTÉ RETIRÉES avec leur
+    appelant. Elles lançaient sept agrégations à chaque ouverture de
+    l'écran le plus fréquenté ; les laisser sans appelant aurait été le
+    défaut qu'on vient de corriger, à l'envers.
+    """
+    from apps.dashboard.services import get_dashboard_context
+
     company = request.current_company
     ctx = {'page_title': 'Tableau de bord'}
 
-    if company:
-        ctx.update(_get_company_stats(company, request.user))
-    else:
-        ctx.update(_get_global_stats(request.user))
+    # Sans entreprise courante il n'y a pas de profil de tableau de bord :
+    # `get_or_create_default_dashboard` rend None, et le gabarit affiche
+    # son écran vide. On n'appelle donc rien plutôt que de laisser une
+    # exception sortir de l'écran d'accueil.
+    if company is not None:
+        ctx.update(get_dashboard_context(request.user, company))
 
-    # Activité récente
-    audit_qs = AuditLog.objects.select_related('user', 'company')
-    if not request.user.is_superuser and company:
-        audit_qs = audit_qs.filter(company=company)
-    ctx['recent_activity'] = audit_qs.order_by('-created_at')[:10]
-
-    # « application_pc » N'EST PLUS CALCULE ICI depuis le 03/12/2026 : la
-    # carte a demenage vers « dashboard:version_pc ». Un contexte qu'aucun
-    # gabarit ne lit est une requete payee a chaque ouverture du tableau de
-    # bord -- l'ecran le plus visite de l'ERP -- pour rien.
-
-    return render(request, 'core/dashboard.html', ctx)
-
-
-def _get_global_stats(user):
-    """Stats globales pour superadmin sans entreprise sélectionnée."""
-    companies = Company.objects.filter(is_active=True)
-    return {
-        'total_companies': companies.count(),
-        'companies_by_sector': companies.values('sector').annotate(count=Count('id')).order_by('-count'),
-        'show_global_view': True,
-    }
-
-
-def _get_company_stats(company, user):
-    """Stats pour une entreprise spécifique."""
-    stats = {'show_global_view': False}
-
-    # Import lazy pour éviter les imports circulaires
-    try:
-        from apps.crm.models import Customer, Prospect
-        stats['total_customers'] = Customer.objects.filter(company=company, is_active=True).count()
-        stats['total_prospects'] = Prospect.objects.filter(company=company, is_active=True).count()
-    except Exception:
-        stats['total_customers'] = 0
-        stats['total_prospects'] = 0
-
-    try:
-        from apps.sales.models import Invoice, Quote
-        from decimal import Decimal
-        import datetime
-
-        current_month = timezone.now().replace(day=1)
-        stats['monthly_revenue'] = Invoice.objects.filter(
-            company=company,
-            issue_date__gte=current_month,
-            status__in=['sent', 'partial', 'paid'],
-        ).aggregate(total=Sum('total_ttc'))['total'] or Decimal('0')
-
-        stats['unpaid_invoices'] = Invoice.objects.filter(
-            company=company,
-            status__in=['sent', 'partial', 'overdue'],
-        ).count()
-
-        stats['pending_quotes'] = Quote.objects.filter(
-            company=company,
-            status__in=['draft', 'sent'],
-        ).count()
-    except Exception:
-        stats['monthly_revenue'] = 0
-        stats['unpaid_invoices'] = 0
-        stats['pending_quotes'] = 0
-
-    try:
-        from apps.support.models import Ticket
-        stats['open_tickets'] = Ticket.objects.filter(
-            company=company,
-            status__in=['open', 'in_progress'],
-        ).count()
-    except Exception:
-        stats['open_tickets'] = 0
-
-    try:
-        from apps.inventory.models import Product
-        from django.db.models import F
-        stats['low_stock_products'] = Product.objects.filter(
-            company=company,
-            track_inventory=True,
-            stock_quantity__lte=F('min_stock_quantity'),
-        ).count()
-    except Exception:
-        stats['low_stock_products'] = 0
-
-    return stats
+    return render(request, 'dashboard/dashboard.html', ctx)
 
 
 @login_required
