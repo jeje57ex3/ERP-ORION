@@ -416,10 +416,10 @@ const OrionSidebar = {
 
     if (!sidebar) return;
 
-    // Restore compact state on desktop
-    if (localStorage.getItem(this.STORAGE_KEY) === 'true') {
-      sidebar.classList.add('sidebar-compact');
-    }
+    // L'ETAT REPLI N'EST PLUS RESTAURE ICI.
+    // Il posait `sidebar-compact` a chaque chargement de page, sans la marge
+    // de contenu qui va avec. L'etat est desormais restaure par
+    // orion-desktop-ui.js, qui pose les deux.
 
     const openMobile = () => {
       sidebar.classList.add('sidebar-open');
@@ -428,20 +428,19 @@ const OrionSidebar = {
     };
 
     const closeMobile = () => {
-      sidebar.classList.remove('sidebar-open');
-      if (overlay) overlay.classList.remove('show');
+      // Voir erp.js : deux jeux de classes existent pour ce tiroir, on retire
+      // les deux pour qu'une fermeture aboutisse quel que soit l'ouvreur.
+      sidebar.classList.remove('sidebar-open', 'mobile-open');
+      if (overlay) overlay.classList.remove('show', 'active');
       document.body.classList.remove('sidebar-mobile-open');
+      document.body.style.overflow = '';
     };
 
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', () => {
-        if (window.innerWidth < 768) {
-          openMobile();
-        } else {
-          this.toggleCompact();
-        }
-      });
-    }
+    // LE BOUTON #sidebarToggle N'EST PLUS ECOUTE ICI — voir erp.js.
+    // Cette implementation posait `sidebar-compact` (64px, decrite dans
+    // orion-design-system.css) SANS toucher a la marge de `.erp-main` : la
+    // barre se repliait mais le contenu ne suivait pas, laissant un vide.
+    // C'est `orion-desktop-ui.js` qui gouverne desormais le repli.
 
     if (closeBtn)  closeBtn.addEventListener('click', closeMobile);
     if (overlay)   overlay.addEventListener('click', closeMobile);

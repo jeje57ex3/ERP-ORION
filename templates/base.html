@@ -57,6 +57,29 @@
   <link href="{% static 'css/orion-barre-bleue.css' %}?v=1" rel="stylesheet">
 
   {% block extra_css %}{% endblock %}
+
+  <!-- ORION v2 — apparence neumorphique. APRES `extra_css`, ET C'EST LA
+       CONDITION POUR QU'ELLE S'APPLIQUE PARTOUT.
+
+       MESURE DU 30/12/2026 : 132 gabarits rechargent `orion-ui.css` dans leur
+       bloc `extra_css`. Cette feuille redefinit `--orion-surface: #FFFFFF` et
+       une quinzaine d'autres jetons dans un `:root`. Placee avant le bloc, la
+       presente feuille etait donc annulee sur ces 132 pages — et seulement
+       sur celles-la, d'ou des cartes blanches en mode sombre sur certains
+       ecrans et pas sur d'autres. Le symptome etait intermittent, la cause
+       ne l'etait pas.
+
+       Rien d'autre n'est recharge dans `extra_css` : les 132 occurrences
+       concernent uniquement `orion-ui.css`. Passer apres ce bloc ne prive
+       donc aucune page d'un style qui lui serait propre.
+
+       La barre bleue plus haut RESTE chargee a dessein : elle ne fait pas
+       qu'habiller, elle porte aussi le defilement interne de la barre
+       laterale (29 modules, sinon le pied de barre sort de l'ecran).
+       orion-neo.css recouvre ses couleurs sans lui retirer cette fonction.
+
+       Retirer CETTE SEULE LIGNE rend a l'ERP son aspect precedent. -->
+  <link href="{% static 'css/orion-neo.css' %}?v=neo2" rel="stylesheet">
 </head>
 <body class="orion-desktop">
 {% block body %}{% endblock %}

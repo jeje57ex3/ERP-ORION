@@ -18,18 +18,24 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   function closeSidebar() {
-    sidebar?.classList.remove('sidebar-open');
-    sidebarOverlay?.classList.remove('show');
+    // DEUX JEUX DE CLASSES COEXISTENT POUR LE MEME TIROIR.
+    // `erp.js` ouvre avec `sidebar-open` + overlay `show` ; `orion-desktop-ui.js`
+    // ouvre avec `mobile-open` + overlay `active`. Une fermeture qui ne
+    // connaissait qu'un seul jeu laissait le tiroir ouvert quand c'est l'autre
+    // module qui l'avait ouvert : c'est la barre qui « ne se ferme pas ».
+    // Toute fermeture retire donc les deux, quel que soit l'ouvreur.
+    sidebar?.classList.remove('sidebar-open', 'mobile-open');
+    sidebarOverlay?.classList.remove('show', 'active');
     document.body.style.overflow = '';
   }
 
-  sidebarToggle?.addEventListener('click', function () {
-    if (sidebar?.classList.contains('sidebar-open')) {
-      closeSidebar();
-    } else {
-      openSidebar();
-    }
-  });
+  // LE BOUTON #sidebarToggle N'EST PLUS ECOUTE ICI.
+  // Trois modules l'ecoutaient en meme temps (erp.js, orion-desktop-ui.js,
+  // orion-ui.js) : un seul clic repliait la barre, ouvrait le tiroir mobile
+  // ET bloquait le defilement de la page. `orion-desktop-ui.js` en est
+  // desormais le seul proprietaire, parce que c'est le seul dont les classes
+  // ont une largeur de barre ET une marge de contenu qui concordent.
+  // Les chemins de FERMETURE ci-dessous restent actifs : ils sont surs.
 
   sidebarClose?.addEventListener('click', closeSidebar);
   sidebarOverlay?.addEventListener('click', closeSidebar);
