@@ -419,8 +419,17 @@ def test_la_page_des_disques_s_affiche(client, django_user_model):
     assert reponse.context['volumes']
 
 
-def test_la_page_montre_le_plan_quand_on_choisit_un_volume(
-        client, django_user_model):
+def test_la_page_n_offre_plus_de_commandes_a_recopier(client,
+                                                     django_user_model):
+    """Le plan SSH a été retiré, et avec lui la dernière raison d'ouvrir un
+    terminal depuis cet écran.
+
+    Choisir une catégorie et un volume affichait des commandes à recopier
+    dans un shell. Le déplacement se fait désormais par un bouton
+    « Mettre sur ce disque » sous le volume, qui appelle la même action que
+    le plan décrivait. Une page qui propose les deux laisse croire que le
+    bouton ne suffit pas.
+    """
     from django.urls import reverse
 
     from apps.system_health.storage_service import volumes
@@ -431,22 +440,24 @@ def test_la_page_montre_le_plan_quand_on_choisit_un_volume(
     reponse = client.get(reverse('system_health:disk_dashboard'),
                          {'categorie': 'medias', 'volume': cible})
     assert reponse.status_code == 200
-    assert reponse.context['plan'] is not None
-    assert reponse.context['plan']['categorie']['cle'] == 'medias'
+    assert 'plan' not in reponse.context
+    texte = reponse.content.decode('utf-8', 'replace')
+    assert 'orion-stockage deplacer' not in texte
+    assert 'Mettre sur ce disque' in texte
 
 
-def test_un_volume_invente_dans_l_url_ne_produit_pas_de_plan(
-        client, django_user_model):
-    """Sinon l'URL dicterait des commandes qui créeraient un dossier
-    ailleurs — sur le disque système, par exemple."""
-    from django.urls import reverse
+def test_le_deplacement_se_demande_par_un_bouton_sous_le_volume():
+    """Le pendant côté gabarit : le bouton existe, il poste vers l'action
+    de déplacement, et il recopie au lieu de basculer — un lien posé sans
+    avoir recopié les fichiers les ferait disparaître de l'application."""
+    import io as _io
 
-    _super_admin(client, django_user_model)
-    reponse = client.get(reverse('system_health:disk_dashboard'),
-                         {'categorie': 'medias',
-                          'volume': '/mnt/inexistant-invente'})
-    assert reponse.status_code == 200
-    assert reponse.context['plan'] is None
+    gabarit = _io.open(
+        'apps/system_health/templates/system_health/disk_dashboard.html',
+        encoding='utf-8').read()
+    assert 'Mettre sur ce disque' in gabarit
+    assert 'stockage_deplacer' in gabarit
+    assert 'value="copier_basculer"' in gabarit
 
 
 def test_un_simple_utilisateur_n_accede_pas_a_la_page(client,
@@ -457,3 +468,101 @@ def test_un_simple_utilisateur_n_accede_pas_a_la_page(client,
     client.force_login(django_user_model.objects.get(username='jean'))
     reponse = client.get(reverse('system_health:disk_dashboard'))
     assert reponse.status_code in (302, 403, 404)
+
+
+# ─── L'attente de la partition, « erreur partition » du 30/12/2026 ──────────
+
+def _assistant_root():
+    """Charge /usr/local/sbin/orion-stockage tel qu'il est versionné.
+
+    Le fichier n'a pas d'extension — c'est un exécutable, pas un module —
+    donc `import` ne le trouve pas. On le charge par son chemin, ce qui
+    évite d'en recopier la logique dans le test : une copie resterait
+    verte pendant que l'original régresserait.
+    """
+    import importlib.machinery
+    import importlib.util
+    import os
+
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    chemin = os.path.join(racine, 'deployment', 'proxmox-appliance',
+                          'scripts', 'orion-stockage')
+    spec = importlib.util.spec_from_loader(
+        'orion_stockage_assistant',
+        importlib.machinery.SourceFileLoader('orion_stockage_assistant',
+                                             chemin))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_la_partition_est_attendue_et_non_lue_une_seule_fois(monkeypatch):
+    """LE DÉFAUT SIGNALÉ : « le formatage ne fonctionne pas, erreur
+    partition ».
+
+    `partprobe` rend la main aussitôt ; c'est udev qui crée ensuite
+    « /dev/sdb1 », de façon asynchrone. La lecture qui suivait tombait donc
+    parfois avant que la partition existe, et le refus arrivait APRÈS
+    wipefs et sgdisk — disque effacé, sans système de fichiers.
+
+    On simule exactement cette course : lsblk ne voit rien aux deux
+    premiers appels, puis voit la partition.
+    """
+    assistant = _assistant_root()
+
+    appels = {'n': 0}
+
+    def lsblk_en_retard(peripherique):
+        appels['n'] += 1
+        return [] if appels['n'] < 3 else ['/dev/sdb1']
+
+    monkeypatch.setattr(assistant, '_partitions_de', lsblk_en_retard)
+    monkeypatch.setattr(assistant.time, 'sleep', lambda _s: None)
+
+    assert assistant._partition_unique('/dev/sdb') == '/dev/sdb1'
+    assert appels['n'] == 3, 'la lecture doit retenter, pas conclure'
+
+
+def test_le_refus_dit_que_le_disque_a_ete_efface_mais_pas_formate(monkeypatch):
+    """Si la partition n'arrive jamais, le message doit dire DANS QUEL ÉTAT
+    le disque se trouve. « porte 0 partition(s) » laissait croire à un
+    disque intact, alors qu'il venait d'être effacé."""
+    assistant = _assistant_root()
+
+    monkeypatch.setattr(assistant, '_partitions_de', lambda _p: [])
+    monkeypatch.setattr(assistant.time, 'sleep', lambda _s: None)
+
+    with pytest.raises(assistant.Refus) as refus:
+        assistant._partition_unique('/dev/sdb', patience=0)
+
+    message = str(refus.value)
+    assert 'effacé mais pas formaté' in message
+    assert 'relancez la préparation' in message.lower()
+
+
+def test_udevadm_absent_ne_fait_pas_echouer_la_preparation(monkeypatch):
+    """`udevadm` est un confort, pas une dépendance : sur une image qui ne
+    l'a pas, la préparation doit continuer et s'en remettre à la boucle
+    d'attente. `outil()` lèverait — d'où `outil_facultatif()`."""
+    assistant = _assistant_root()
+
+    lancees = []
+
+    def faux_executer(commande, delai=None):
+        lancees.append(commande[0])
+        return ''
+
+    monkeypatch.setattr(assistant, 'executer', faux_executer)
+    monkeypatch.setattr(assistant, 'outil', lambda nom: '/sbin/' + nom)
+    monkeypatch.setattr(assistant, 'outil_facultatif', lambda nom: None)
+    monkeypatch.setattr(assistant, '_partition_unique',
+                        lambda _p: '/dev/sdb1')
+
+    notes = []
+    partition = assistant._creer_puis_attendre_la_partition('/dev/sdb',
+                                                            notes.append)
+
+    assert partition == '/dev/sdb1'
+    assert lancees == ['/sbin/partprobe'], 'settle ne doit pas être tenté'
+    assert any('udevadm absent' in n for n in notes), (
+        'le journal doit dire que settle a été sauté')

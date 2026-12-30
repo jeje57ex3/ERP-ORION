@@ -181,18 +181,18 @@ def test_le_bouton_preparer_apparait_pour_un_disque_utilisable(
 
     assert '/dev/sdb' in contenu, 'le disque n\'est pas listé du tout'
     assert 'Disponible' in contenu, 'le badge « Disponible » manque'
-    assert 'Préparer ce disque' in contenu, (
+    assert 'Formater et monter' in contenu, (
         'LE BOUTON MANQUE alors que le disque est utilisable')
-    assert 'name="etiquette"' in contenu
 
-    # Et PAS de champ de recopie : ce disque est vierge.
-    #
-    # Ce test exigeait l'inverse, et il avait raison du temps où un seul
-    # parcours servait tous les cas. La friction est désormais
-    # proportionnelle au risque : recopier « /dev/sdb » n'a aucun sens
-    # quand il n'y a rien à perdre, et c'est cette exigence-là qui faisait
-    # dire qu'il n'y avait « pas de bouton pour préparer un disque ».
+    # PLUS AUCUNE CASE À REMPLIR. Il y en avait deux : le nom du volume, et
+    # pour un disque contenant des données la recopie de « /dev/sdb » au
+    # caractère près. Le premier refusait les majuscules en SILENCE, et
+    # c'est cette exigence-là qui faisait dire qu'il n'y avait « pas de
+    # bouton pour préparer un disque ».
+    assert 'name="etiquette"' not in contenu
     assert 'name="confirmation"' not in contenu
+    # Le chemin obtenu se lit, au lieu de se taper.
+    assert '/mnt/orion-donnees' in contenu
 
 
 @pytest.mark.django_db
@@ -215,7 +215,7 @@ def test_aucun_commentaire_de_gabarit_ne_fuit_dans_la_page(
 
     contenu = _page(client)
 
-    assert 'Préparer ce disque' in contenu, 'le formulaire doit être rendu'
+    assert 'Formater et monter' in contenu, 'le formulaire doit être rendu'
     assert '{#' not in contenu
     assert '#}' not in contenu
     assert 'numero de serie AFFICHE' not in contenu
@@ -234,7 +234,7 @@ def test_sans_assistant_aucun_disque_n_est_liste(
 
     contenu = _page(client)
 
-    assert 'Préparer ce disque' not in contenu
+    assert 'Formater et monter' not in contenu
     # Sans apostrophe dans l'assertion : le gabarit échappe « n'est » en
     # « n&#x27;est », donc chercher la forme Python ne trouve jamais rien.
     assert 'pas installé sur ce serveur' in contenu
@@ -385,7 +385,7 @@ def test_une_operation_en_cours_masque_le_bouton_mais_offre_une_sortie(
     contenu = _page(client)
 
     # Le verrou tient toujours.
-    assert 'Préparer ce disque' not in contenu
+    assert 'Formater et monter' not in contenu
     assert 'name="volume"' not in contenu
     # Mais l'écran nomme ce qui bloque, et permet de le clore.
     assert f'Opération #{operation.pk}' in contenu
@@ -417,7 +417,7 @@ def test_abandonner_rouvre_l_ecran(client, django_user_model, monkeypatch):
     assert 'Abandonnée depuis' in operation.journal
 
     contenu = _page(client)
-    assert 'Préparer ce disque' in contenu
+    assert 'Formater et monter' in contenu
     assert 'value="/mnt/orion-donnees"' in contenu
 
 
@@ -618,72 +618,21 @@ def _deux_disques_utilisables():
 
 
 @pytest.mark.django_db
-def test_le_champ_de_confirmation_ne_parait_jamais_deja_rempli(
+def test_plus_aucune_case_a_remplir_pour_preparer_un_disque(
         client, django_user_model, monkeypatch):
-    """Le cœur du défaut : un placeholder n'est pas une valeur.
+    """CE QUE LES QUATRE TESTS PRÉCÉDENTS GARDAIENT N'EXISTE PLUS.
 
-    Sur un disque qui contient des données — le seul cas où la recopie est
-    désormais demandée.
+    Ils veillaient sur un placeholder pris pour une valeur, sur les
+    étiquettes des deux champs, sur la mention « minuscules » et sur
+    l'unicité des identifiants entre deux formulaires. Tous ces défauts
+    naissaient de la même cause : il fallait ÉCRIRE pour préparer un
+    disque. Le serveur calcule désormais le nom du volume, et l'intention
+    d'effacer est portée par le bouton.
+
+    Un champ qui n'existe pas ne peut ni paraître rempli, ni manquer
+    d'étiquette, ni dupliquer son identifiant. Ce test garde donc la seule
+    chose qui compte encore : qu'aucune case ne revienne.
     """
-    _assistant_qui_repond(monkeypatch, _disques_avec_donnees())
-    _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
-    _super_admin(client, django_user_model)
-
-    contenu = _page(client)
-
-    assert 'placeholder="/dev/sdb"' not in contenu, (
-        'le placeholder montre la valeur a recopier : la case parait '
-        'remplie, et le navigateur refuse en silence un champ vide')
-    assert 'name="confirmation"' in contenu, 'le champ a disparu'
-
-
-@pytest.mark.django_db
-def test_les_deux_champs_portent_une_etiquette_visible(
-        client, django_user_model, monkeypatch):
-    """Sans étiquette, rien ne dit qu'il faut écrire dans la case."""
-    import re
-
-    _assistant_qui_repond(monkeypatch, _disques_avec_donnees())
-    _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
-    _super_admin(client, django_user_model)
-
-    contenu = _page(client)
-
-    for nom in ('etiquette', 'confirmation'):
-        champ = re.search('<input[^>]*name="%s"[^>]*>' % nom, contenu)
-        assert champ, 'champ absent : %s' % nom
-        identifiant = re.search('id="([^"]+)"', champ.group(0))
-        assert identifiant, "%s est sans identifiant" % nom
-        assert 'for="%s"' % identifiant.group(1) in contenu, (
-            "aucune etiquette ne designe le champ %s" % nom)
-
-
-@pytest.mark.django_db
-def test_l_etiquette_dit_qu_il_faut_des_minuscules(
-        client, django_user_model, monkeypatch):
-    """Le motif HTML refuse les majuscules, et son refus est muet.
-
-    Taper « Donnees » bloque l'envoi sans explication visible. Autant le
-    dire dans l'étiquette.
-    """
-    _assistant_qui_repond(monkeypatch)
-    _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
-    _super_admin(client, django_user_model)
-
-    contenu = _page(client)
-
-    assert 'minuscules' in contenu
-    assert 'autocapitalize="none"' in contenu, (
-        'un clavier mobile mettrait une majuscule et casserait le motif')
-
-
-@pytest.mark.django_db
-def test_chaque_disque_a_ses_propres_identifiants_de_champ(
-        client, django_user_model, monkeypatch):
-    """Deux disques, deux formulaires : des identifiants dupliqués feraient
-    pointer l'étiquette du second vers le champ du premier, et cliquer
-    dessus remplirait le mauvais formulaire — sur une action qui efface un
-    disque."""
     import re
 
     _assistant_qui_repond(
@@ -693,7 +642,105 @@ def test_chaque_disque_a_ses_propres_identifiants_de_champ(
 
     contenu = _page(client)
 
-    identifiants = re.findall('id="(confirmation-[^"]+)"', contenu)
-    assert len(identifiants) == 2, identifiants
-    assert len(set(identifiants)) == 2, (
-        'identifiants dupliques entre deux formulaires : %s' % identifiants)
+    # Deux disques effaçables, donc deux boutons rouges — et pas un champ.
+    assert contenu.count('Effacer, formater et monter') == 2
+    for champ in re.findall(r'<input[^>]*>', contenu):
+        if 'type="hidden"' in champ or 'csrfmiddlewaretoken' in champ:
+            continue
+        assert 'name="etiquette"' not in champ, champ
+        assert 'name="confirmation"' not in champ, champ
+    assert 'placeholder="/dev/sdb"' not in contenu
+    assert 'autocapitalize' not in contenu, (
+        'un attribut de saisie subsiste : un champ est revenu')
+
+
+@pytest.mark.django_db
+def test_l_intention_d_effacer_est_propre_a_chaque_disque(
+        client, django_user_model, monkeypatch):
+    """Deux disques, deux formulaires — et chacun doit viser le SIEN.
+
+    C'est ce que gardaient les identifiants uniques, transposé au seul
+    endroit où l'erreur coûte encore : le périphérique visé. Deux
+    formulaires qui portent le même `peripherique` effaceraient deux fois
+    le même disque et jamais l'autre.
+    """
+    import re
+
+    _assistant_qui_repond(
+        monkeypatch, _disques_avec_donnees(_deux_disques_utilisables()))
+    _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
+    _super_admin(client, django_user_model)
+
+    contenu = _page(client)
+
+    vises = re.findall(r'<input type="hidden" name="peripherique" '
+                       r'value="([^"]+)">', contenu)
+    assert sorted(vises) == ['/dev/sdb', '/dev/sdc'], vises
+    assert contenu.count('name="effacer" value="oui"') == 2
+
+
+@pytest.mark.django_db
+def test_un_volume_prepare_porte_les_boutons_de_placement(
+        client, django_user_model, monkeypatch):
+    """« Mettre les différents dossiers sur ce disque », vu du disque.
+
+    ATTENTION, DEUX SOURCES. Les cartes de volumes viennent de
+    `get_disk_summary()` (psutil, les points de montage réels), tandis que
+    le tableau « Placement des fichiers » vient de `storage_service`
+    (findmnt). Les boutons posés dans la carte dépendent donc de la
+    PREMIÈRE — simuler la seconde, comme le font les autres tests de ce
+    fichier, ne les ferait jamais apparaître, et le test passerait à côté.
+    """
+    _assistant_qui_repond(monkeypatch)
+    _machine(monkeypatch, VOLUMES_APRES_PREPARATION,
+             VOLUMES_UN_SEUL_DISQUE[0])
+    monkeypatch.setattr(
+        'apps.system_health.views.get_disk_summary',
+        lambda: {'partitions': [{'device': '/dev/sdb1',
+                                 'mountpoint': '/mnt/orion-donnees',
+                                 'fstype': 'ext4', 'total_gb': 2900.0,
+                                 'used_gb': 0.0, 'free_gb': 2900.0,
+                                 'percent': 0.0, 'status': 'ok'}],
+                 'count': 1, 'total_gb': 2900.0, 'used_gb': 0.0,
+                 'free_gb': 2900.0, 'percent': 0.0, 'status': 'ok'})
+    _super_admin(client, django_user_model)
+
+    contenu = _page(client)
+
+    assert 'Mettre sur ce disque' in contenu
+    assert 'Médias et documents' in contenu
+    assert 'value="copier_basculer"' in contenu, (
+        'le bouton doit COPIER : poser un lien sans avoir recopié les '
+        'fichiers les ferait disparaître de l\'application')
+    assert '<input type="hidden" name="volume" value="/mnt/orion-donnees">' \
+        in contenu
+    # Et le démontage, en un clic, sur ce même volume.
+    assert '<input type="hidden" name="confirmation" ' \
+           'value="/mnt/orion-donnees">' in contenu
+
+
+@pytest.mark.django_db
+def test_une_categorie_deja_sur_le_disque_ne_propose_pas_de_bouton(
+        client, django_user_model, monkeypatch):
+    """Déplacer des médias là où ils sont déjà est une opération qui ne fait
+    rien, et qui bloque l'écran le temps de ne rien faire : le verrou
+    « une seule opération à la fois » vaut aussi pour celle-là."""
+    _assistant_qui_repond(monkeypatch)
+    _machine(monkeypatch, VOLUMES_APRES_PREPARATION,
+             VOLUMES_APRES_PREPARATION[-1])
+    monkeypatch.setattr(
+        'apps.system_health.views.get_disk_summary',
+        lambda: {'partitions': [{'device': '/dev/sdb1',
+                                 'mountpoint': '/mnt/orion-donnees',
+                                 'fstype': 'ext4', 'total_gb': 2900.0,
+                                 'used_gb': 0.0, 'free_gb': 2900.0,
+                                 'percent': 0.0, 'status': 'ok'}],
+                 'count': 1, 'total_gb': 2900.0, 'used_gb': 0.0,
+                 'free_gb': 2900.0, 'percent': 0.0, 'status': 'ok'})
+    _super_admin(client, django_user_model)
+
+    contenu = _page(client)
+
+    assert 'Déjà sur ce disque' in contenu
+    assert '<input type="hidden" name="volume" value="/mnt/orion-donnees">' \
+        not in contenu

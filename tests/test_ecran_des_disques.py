@@ -87,16 +87,54 @@ def test_la_route_de_demontage_existe():
 
 
 @pytest.mark.django_db
-def test_demonter_exige_la_recopie_du_point_de_montage(superuser_client, company):
-    # `company` n'est pas décoratif : sans entreprise en base, le middleware
-    # d'installation détourne toute requête vers /setup/ et la vue testée
-    # n'est jamais atteinte — le test passerait à côté de son sujet.
-    reponse = superuser_client.post(reverse('system_health:stockage_demonter'),
-                          {'point_de_montage': '/mnt/orion-donnees',
-                           'confirmation': 'autre chose'},
-                          follow=True)
+def test_demonter_n_agit_que_sur_demande_de_cette_page(superuser_client,
+                                                      company):
+    """Il n'y a plus rien à recopier — mais la requête doit PROUVER qu'elle
+    vient du bouton de la page.
+
+    Démonter n'efface rien : la garde qui compte est celle du test suivant,
+    qui refuse si l'ERP range quoi que ce soit sur le volume. Recopier
+    « /mnt/orion-donnees » au caractère près n'ajoutait aucune sûreté à
+    celle-là ; c'était la friction qui faisait renoncer.
+
+    Le champ caché reste exigé, et il porte le point de montage : un POST
+    réémis sur un AUTRE volume, ou un formulaire venu d'ailleurs, ne passe
+    donc pas.
+
+    `company` n'est pas décoratif : sans entreprise en base, le middleware
+    d'installation détourne toute requête vers /setup/ et la vue testée
+    n'est jamais atteinte — le test passerait à côté de son sujet.
+    """
+    reponse = superuser_client.post(
+        reverse('system_health:stockage_demonter'),
+        {'point_de_montage': '/mnt/orion-donnees',
+         'confirmation': '/mnt/orion-archives'},
+        follow=True)
     texte = reponse.content.decode('utf-8', 'replace')
-    assert 'recopiez' in texte.lower()
+    assert 'non demand' in texte
+
+
+@pytest.mark.django_db
+def test_demonter_refuse_une_requete_sans_le_champ_cache(superuser_client,
+                                                        company):
+    """Le cas du POST rejoué : rien d'autre que le bouton ne démonte."""
+    reponse = superuser_client.post(
+        reverse('system_health:stockage_demonter'),
+        {'point_de_montage': '/mnt/orion-donnees'},
+        follow=True)
+    assert 'non demand' in reponse.content.decode('utf-8', 'replace')
+
+
+def test_le_bouton_demonter_porte_le_point_de_montage_en_clair():
+    """Le pendant du test précédent, côté gabarit : si le champ caché
+    disparaissait du formulaire, le bouton cesserait de marcher et les deux
+    tests ci-dessus continueraient de passer."""
+    gabarit = _gabarit_des_disques()
+    assert ('<input type="hidden" name="confirmation" '
+            'value="{{ d.mountpoint }}">' in gabarit), (
+        'le bouton Démonter doit porter son point de montage')
+    assert 'name="etiquette"' not in gabarit, (
+        'plus aucun nom de volume ne se saisit')
 
 
 @pytest.mark.django_db
@@ -164,9 +202,13 @@ def test_les_disques_passent_avant_les_tableaux():
     gabarit = io.open(
         'apps/system_health/templates/system_health/disk_dashboard.html',
         encoding='utf-8').read()
+    # Les TITRES, et non les phrases : « Placement des fichiers » est
+    # maintenant cité plus haut, dans un commentaire de la carte des
+    # volumes, et chercher la phrase nue trouvait cette mention-là. Le test
+    # tombait alors sur un ordre qui n'avait pas changé.
     carte = gabarit.index('id="ajouter-un-disque"')
-    placement = gabarit.index('Placement des fichiers')
-    operations = gabarit.index('Opérations de stockage')
+    placement = gabarit.index('</i>Placement des fichiers</h2>')
+    operations = gabarit.index('</i>Opérations de stockage</h2>')
     assert carte < placement < operations
 
 
@@ -178,47 +220,75 @@ def _gabarit_des_disques():
         encoding='utf-8').read()
 
 
-def test_les_formulaires_de_preparation_vivent_dans_des_alertes():
-    """Ce test documente POURQUOI la garde du script compte.
+def test_un_seul_formulaire_de_preparation_par_disque():
+    """UN bouton sous le disque, pas deux formulaires côte à côte.
 
-    Les deux formulaires de préparation sont écrits dans des `.alert` :
-    l'encadré rouge qui prévient qu'un disque contenant des données va être
-    effacé, et l'encadré clair qui confirme qu'un disque est vierge. Tant
-    que c'est le cas, un script qui supprime les alertes supprime les
-    boutons — c'est exactement ce qui se passait.
-
-    Si un jour ces formulaires sortent des alertes, ce test tombera : il
-    faudra alors relire `convertDjangoMessages()` avant de relâcher sa
-    garde, pas après.
+    Il y en avait deux : « ce disque est vierge » et « ce disque contient
+    des données ». Les deux demandaient un nom de volume, et le second une
+    recopie de « /dev/sdb » au caractère près. C'est maintenant un seul
+    formulaire dont le SERVEUR choisit la branche, et le disque ne porte
+    plus qu'un bouton.
     """
     gabarit = _gabarit_des_disques()
     debut = gabarit.index('id="ajouter-un-disque"')
     carte = gabarit[debut:gabarit.index('<!-- Allocations', debut)]
-    assert 'alert alert-danger' in carte
-    assert 'alert alert-light' in carte
-    assert carte.count('stockage_preparer_disque') == 2
+    assert carte.count('<form') == 1, (
+        'un seul formulaire de préparation, dont le serveur choisit la '
+        'branche')
+    assert carte.count('stockage_preparer_disque') == 1
+    # Deux boutons DANS LE GABARIT, un seul RENDU : les deux branches du
+    # `{% if %}` s'excluent. Le compte vaut donc 2 ici, et c'est la seule
+    # lecture juste — compter les boutons rendus demanderait la page, pas
+    # le gabarit.
+    assert carte.count('type="submit"') == 2, (
+        'une branche vierge, une branche « contient des données », pas '
+        'plus')
 
 
-def test_le_champ_du_nom_montre_le_chemin_obtenu():
-    """« Nom du volume » ne disait pas ce que le nom devient : un dossier,
-    /mnt/orion-<nom>, sous lequel le volume apparaîtra ensuite dans
-    « Déplacer vers ». On ne savait ni quoi écrire, ni où le disque
-    atterrirait."""
+def test_seule_la_branche_des_donnees_porte_l_intention_d_effacer():
+    """`effacer=oui` est l'intention, et elle ne se devine pas.
+
+    La vue refuse tout POST qui ne le porte pas. Un disque vierge n'a rien
+    à effacer : sa branche ne doit donc PAS l'envoyer, sinon le garde-fou
+    ne garderait plus rien.
+    """
     gabarit = _gabarit_des_disques()
-    # Avec le guillemet : sans lui on compterait aussi le sélecteur
-    # `[data-apercu-montage]` du script, et le test passerait avec un seul
-    # champ équipé.
-    assert gabarit.count('data-apercu-montage="') == 2, (
-        'les deux branches de préparation doivent montrer le chemin')
-    assert gabarit.count('sera monté sur') == 2
-    assert "'/mnt/orion-' + nom" in gabarit, (
-        "l'aperçu ne se met pas à jour pendant la frappe")
+    debut = gabarit.index('id="ajouter-un-disque"')
+    carte = gabarit[debut:gabarit.index('<!-- Allocations', debut)]
+    champ = '<input type="hidden" name="effacer" value="oui">'
+    assert carte.count(champ) == 1
+    # Le champ vit dans la branche « contient des données », donc entre le
+    # `{% if d.contient_des_donnees %}` du CORPS et son `{% else %}`. On
+    # part du dernier champ caché commun : le même `{% if %}` apparaît plus
+    # haut, à l'intérieur du `confirm()`, et le viser produirait un verdict
+    # qui ne porte sur rien.
+    corps = carte[carte.index('name="numero_de_serie"'):]
+    condition = corps.index('{% if d.contient_des_donnees %}')
+    assert condition < corps.index(champ) < corps.index('{% else %}',
+                                                        condition)
 
 
-def test_l_apercu_met_le_nom_en_minuscules():
-    """Le motif HTML du champ refuse les majuscules, et son refus est MUET.
-    L'aperçu les abaisse sous les yeux de l'utilisateur, pour que la règle
-    se voie avant de bloquer l'envoi."""
+def test_le_point_de_montage_est_imprime_et_non_saisi():
+    """Ce que le disque devient se LIT, au lieu de se taper.
+
+    « Nom du volume » refusait les majuscules en silence : un nom corrigé
+    en « Donnees » bloquait l'envoi sans rien dire, et faisait conclure que
+    le bouton ne marchait pas. Le serveur calcule désormais l'étiquette, et
+    la page imprime le chemin obtenu sous le bouton.
+    """
     gabarit = _gabarit_des_disques()
-    assert 'toLowerCase()' in gabarit
-    assert "replace(/[^a-z0-9-]/g, '')" in gabarit
+    debut = gabarit.index('id="ajouter-un-disque"')
+    carte = gabarit[debut:gabarit.index('<!-- Allocations', debut)]
+    assert '<input' not in carte.replace('<input type="hidden"', ''), (
+        'plus aucun champ à remplir dans la carte du disque')
+    assert carte.count('/mnt/orion-{{ etiquette_proposee }}') == 2, (
+        'les deux branches doivent montrer le chemin obtenu')
+
+
+def test_l_apercu_du_nom_a_ete_retire_avec_son_champ():
+    """Un script qui ne trouve plus sa cible ne lève rien et ne dit rien :
+    il reste, et on croit qu'il travaille encore. Celui-ci surveillait le
+    champ du nom, qui n'existe plus."""
+    gabarit = _gabarit_des_disques()
+    assert 'data-apercu-montage' not in gabarit
+    assert "'/mnt/orion-' + nom" not in gabarit

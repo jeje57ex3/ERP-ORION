@@ -250,8 +250,8 @@ def disk_dashboard(request):
     # allocations : agencement physique (partitions, espace non alloué), vide
     # hors Linux. breakdown : où vont réellement les données, mis en cache
     # côté service car il parcourt des dizaines de milliers de fichiers.
-    from .storage_service import (commandes_de_migration, emplacements,
-                                  volumes, volumes_pour_destination)
+    from .storage_service import (emplacements, volumes,
+                                  volumes_pour_destination)
 
     # Le placement par catégorie : quel réglage, quel chemin réel, quel
     # volume. Sans tailles, parce que `breakdown` les donne déjà et les met
@@ -274,24 +274,12 @@ def disk_dashboard(request):
         placement['destinations'] = [
             v for v in destinations if v['point_de_montage'] != actuel]
 
-    # Plan de migration, seulement si l'administrateur a choisi une cible.
-    # Rédigé, jamais exécuté : voir l'en-tête de storage_service.
-    plan = None
-    categorie = request.GET.get('categorie', '')
-    cible = request.GET.get('volume', '')
-    if categorie and cible:
-        connus = {v['point_de_montage'] for v in volumes_pour_destination()}
-        if cible not in connus:
-            # Un volume inventé dans l'URL ne doit pas produire des
-            # commandes qui créeraient un dossier sur le disque système.
-            messages.error(
-                request,
-                f'Volume inconnu : {cible}. Choisissez-en un dans la liste.')
-        else:
-            try:
-                plan = commandes_de_migration(categorie, cible)
-            except ValueError as exc:
-                messages.error(request, str(exc))
+    # LE PLAN DE COMMANDES SSH N'EST PLUS CALCULÉ ICI. Il rédigeait la
+    # suite de commandes à taper sur le serveur ; les vues plus bas les
+    # EXÉCUTENT depuis le 27/10. Proposer les deux revenait à offrir un
+    # terminal là où un bouton suffit — sur une machine qui n'a pas d'accès
+    # shell. `storage_service.commandes_de_migration` reste en place : ses
+    # tests la couvrent et elle documente la marche à suivre.
 
     return render(request, 'system_health/disk_dashboard.html', {
         'disks': get_disk_summary(),
@@ -304,9 +292,6 @@ def disk_dashboard(request):
         'placements': placements,
         'volumes': volumes(),
         'volumes_destination': destinations,
-        'plan': plan,
-        'categorie_choisie': categorie,
-        'volume_choisi': cible,
         **_contexte_de_stockage(),
     })
 
@@ -399,9 +384,13 @@ def _contexte_de_stockage():
         # moyen de s'en servir plus bas.
         'disques_a_preparer': [
             d for d in disques_physiques if d.get('utilisable')],
-        # Une etiquette toute prete : sur un ERP a un ou deux
-        # disques de donnees, la faire saisir n'ajoute qu'une
-        # case a remplir. Elle reste modifiable.
+        # L'etiquette, CALCULEE et plus saisie. Le champ « Nom du
+        # volume » refusait les majuscules en silence (motif HTML) : un
+        # nom corrige en « Donnees » bloquait l'envoi sans rien dire, et
+        # faisait conclure que le bouton ne marchait pas. Sur un ERP a un
+        # ou deux disques de donnees, ce champ n'ajoutait qu'une case a
+        # remplir. La page imprime desormais le chemin obtenu sous le
+        # bouton, au lieu de le faire taper.
         'etiquette_proposee': etiquette_proposee(inventaire),
         'erreur_assistant': erreur_assistant,
         'assistant_disponible': stockage_privilegie.est_disponible(),
@@ -552,21 +541,36 @@ def stockage_preparer_disque(request):
     etiquette = (request.POST.get('etiquette', '') or '').strip()
     numero_de_serie = request.POST.get('numero_de_serie', '')
 
-    # ── La friction est PROPORTIONNELLE AU RISQUE ───────────────────────
+    # ── PLUS RIEN À RECOPIER ─────────────────────────────────────────────
     #
-    # Recopier « /dev/sdb » à la main protège d'une erreur de disque. Mais
-    # l'exiger pour un disque VIERGE — aucune partition, aucun système de
-    # fichiers, rien à perdre — c'est demander un effort là où il n'y a
-    # aucun danger, et c'est ce qui faisait dire qu'il n'y avait « pas de
-    # bouton pour préparer un disque simplement ».
+    # Deux champs barraient la route : le NOM DU VOLUME, à saisir, et pour
+    # un disque contenant des données, SON NOM DE PÉRIPHÉRIQUE à recopier
+    # à l'identique. Le premier refusait les majuscules en silence (motif
+    # HTML), ce qui faisait croire que le bouton ne marchait pas ; le
+    # second demandait de retaper « /dev/sdb » au caractère près.
     #
-    # Un disque qui CONTIENT quelque chose, lui, garde la recopie : c'est
-    # là que l'erreur coûte, et seulement là.
+    # Le nom du volume est désormais CALCULÉ (`etiquette_proposee`), et
+    # l'intention d'effacer se déclare par le bouton lui-même. Il reste
+    # donc un seul geste : cliquer, puis confirmer dans la fenêtre du
+    # navigateur, qui nomme le disque, sa taille et ce qu'il contient.
     #
-    # C'EST LE SERVEUR QUI DÉCIDE, et non un champ caché du formulaire. Il
-    # redemande l'inventaire à l'assistant root : une page restée ouverte
-    # pendant qu'on branchait un autre disque proposerait sinon un
-    # raccourci sur un disque devenu plein.
+    # POURQUOI UN CHAMP D'INTENTION PLUTÔT QUE RIEN. Effacer un disque qui
+    # porte des données ne doit pas pouvoir arriver par un POST réémis, un
+    # formulaire d'une autre page ou un onglet resté ouvert sur un disque
+    # qui a changé. « effacer=oui » n'est pas une friction pour
+    # l'utilisateur — le bouton le porte — mais une requête qui ne l'a pas
+    # n'a pas été envoyée par ce bouton-là.
+    #
+    # C'EST LE SERVEUR QUI DÉCIDE si le disque contient des données, et non
+    # un champ caché du formulaire : il redemande l'inventaire à
+    # l'assistant root.
+    #
+    # `etiquette` est encore LU, alors que la page ne l'envoie plus : une
+    # page ouverte avant la mise à jour en poste encore un, et la refuser
+    # donnerait un bouton qui ne marche pas le jour de la bascule. Vide ou
+    # absente, elle est calculée plus bas. Le script root la valide de
+    # toute façon — ce code tourne sous le compte qu'il s'agit de contenir,
+    # donc rien de ce qu'il vérifierait ne protégerait quoi que ce soit.
     etat = _etat_du_disque(peripherique)
     if etat is None:
         messages.error(
@@ -576,13 +580,15 @@ def stockage_preparer_disque(request):
         return redirect('system_health:disk_dashboard')
 
     if etat.get('contient_des_donnees'):
-        if request.POST.get('confirmation') != peripherique:
+        if request.POST.get('effacer') != 'oui':
+            contenu = ', '.join(etat.get('systemes_de_fichiers') or [])
             messages.error(
                 request,
-                f'Ce disque contient déjà des données '
-                f'({", ".join(etat.get("systemes_de_fichiers") or [])}). '
-                f'Pour les effacer, recopiez son nom exact : '
-                f'{peripherique}.')
+                f'{peripherique} contient des données'
+                + (f' ({contenu})' if contenu else '')
+                + '. Rien n\'a été touché. Utilisez le bouton « Effacer, '
+                  'formater et monter » de ce disque : c\'est lui qui '
+                  'porte la demande d\'effacement.')
             return redirect('system_health:disk_dashboard')
 
     if not etiquette:
@@ -664,14 +670,21 @@ def stockage_demonter(request):
 
     point_de_montage = (request.POST.get('point_de_montage') or '').strip()
 
-    # 1. La recopie du point de montage. Démonter n'efface rien, mais fait
-    #    disparaître des données de la vue de tout le monde : la friction
-    #    reste proportionnée, une case à recopier et pas davantage.
-    if request.POST.get('confirmation') != point_de_montage:
+    # 1. L'INTENTION, portée par le bouton — plus une recopie à la main.
+    #
+    #    Démonter n'efface rien : la garde qui compte est la n° 2, qui
+    #    refuse si l'ERP range quoi que ce soit sur ce volume. Faire
+    #    recopier « /mnt/orion-donnees » au caractère près n'ajoutait aucune
+    #    sûreté à celle-là, et c'est le genre de friction qui fait renoncer.
+    #
+    #    Le champ reste exigé pour que la requête prouve VENIR DE CE
+    #    BOUTON : il porte le point de montage, donc un POST réémis sur un
+    #    autre volume, ou un formulaire d'une autre page, ne passe pas.
+    if (request.POST.get('confirmation') or '').strip() != point_de_montage:
         messages.error(
             request,
-            f'Pour démonter ce volume, recopiez son point de montage exact : '
-            f'{point_de_montage}.')
+            f'Démontage de {point_de_montage} non demandé par cette page. '
+            f'Rechargez l\'écran des disques et réessayez.')
         return redirect('system_health:disk_dashboard')
 
     # 2. Le volume ne doit porter aucune catégorie de l'ERP.
@@ -688,8 +701,8 @@ def stockage_demonter(request):
             request,
             f'Impossible de démonter {point_de_montage} : '
             f'{", ".join(portees)} y sont rangés. Déplacez-les d\'abord '
-            f'vers un autre volume depuis « Placement des fichiers », puis '
-            f'revenez ici.')
+            f'vers un autre volume avec le bouton « Mettre sur ce disque », '
+            f'puis revenez ici.')
         return redirect('system_health:disk_dashboard')
 
     # 3. L'assistant doit être là. Le script root refusera de toute façon

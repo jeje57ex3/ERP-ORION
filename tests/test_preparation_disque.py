@@ -11,10 +11,17 @@ rien à perdre.
 
 LA FRICTION EST DÉSORMAIS PROPORTIONNELLE AU RISQUE.
 
-* **Disque vierge** — un bouton, avec une confirmation du navigateur qui
-  nomme le disque et sa taille. Le nom de volume est pré-rempli.
-* **Disque qui contient quelque chose** — la recopie à la main est
-  conservée. C'est là que l'erreur coûte, et seulement là.
+* **Disque vierge** — « Formater et monter », avec une confirmation du
+  navigateur qui nomme le disque et sa taille.
+* **Disque qui contient quelque chose** — « Effacer, formater et monter »,
+  en rouge, et la fenêtre du navigateur énumère ce qui sera perdu.
+
+PLUS AUCUNE CASE À REMPLIR (30/12/2026). Les deux saisies ont disparu :
+le serveur CALCULE le nom du volume, et l'intention d'effacer est portée
+par le bouton lui-même (« effacer=oui »). Ce champ caché n'est pas une
+friction — l'utilisateur ne le voit pas — mais une requête qui ne le porte
+pas n'a pas été envoyée par ce bouton : un POST réémis, ou un onglet resté
+ouvert sur un disque qui a changé, ne peut donc pas effacer.
 
 ET C'EST LE SERVEUR QUI TRANCHE. Il redemande l'inventaire à l'assistant
 root plutôt que de croire le formulaire : une page restée ouverte pendant
@@ -69,7 +76,7 @@ def _operations():
 
 # ─── L'écran : un bouton pour un disque vierge ────────────────────────────
 
-def test_un_disque_vierge_propose_un_bouton_sans_recopie(
+def test_un_disque_vierge_propose_un_bouton_sans_rien_a_remplir(
         client, django_user_model, monkeypatch):
     _assistant_qui_repond(monkeypatch, _inventaire(False))
     _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
@@ -77,43 +84,68 @@ def test_un_disque_vierge_propose_un_bouton_sans_recopie(
 
     contenu = _page(client)
 
-    assert 'Préparer ce disque' in contenu
+    assert 'Formater et monter' in contenu
     assert 'vierge' in contenu
     assert 'name="confirmation"' not in contenu, (
         'recopier le nom du disque n-a aucun sens quand il n-y a rien a '
         'perdre : c-est ce qui faisait dire qu-il n-y avait pas de bouton')
+    assert 'name="etiquette"' not in contenu, (
+        'le nom du volume est calcule par le serveur, plus saisi')
+    # Rien a effacer, donc pas d-intention d-effacer : sinon le garde-fou
+    # du POST ne garderait plus rien.
+    assert 'name="effacer"' not in contenu
 
 
-def test_le_nom_du_volume_est_deja_rempli(client, django_user_model,
-                                           monkeypatch):
-    """Sur un ERP à un ou deux disques, le faire saisir n'apprend rien."""
+def test_le_nom_du_volume_est_calcule_et_affiche(client, django_user_model,
+                                                monkeypatch):
+    """Il était pré-rempli dans une case ; il est maintenant imprimé.
+
+    Pré-remplie, la case restait modifiable — et son motif HTML refusait
+    les majuscules en SILENCE : un nom corrigé en « Donnees » bloquait
+    l'envoi sans rien expliquer. Le chemin obtenu se lit désormais sous le
+    bouton, ce qui dit aussi ce que le nom devient : un dossier.
+    """
     _assistant_qui_repond(monkeypatch, _inventaire(False))
     _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
     _super_admin(client, django_user_model)
 
     contenu = _page(client)
 
-    assert 'value="donnees"' in contenu
+    assert '/mnt/orion-donnees' in contenu
+    assert 'value="donnees"' not in contenu, 'la case est revenue'
 
 
-def test_un_disque_qui_contient_des_donnees_garde_la_recopie(
+def test_un_disque_qui_contient_des_donnees_a_son_propre_bouton(
         client, django_user_model, monkeypatch):
-    """C'est là que l'erreur coûte, et la friction s'y justifie."""
+    """C'est là que l'erreur coûte — mais la friction n'est plus une case.
+
+    Elle est dans le bouton : rouge, nommé « Effacer », et sa confirmation
+    énumère les systèmes de fichiers qui seront perdus. Une case à recopier
+    n'ajoutait rien à cela, sinon le renoncement.
+    """
     _assistant_qui_repond(monkeypatch, _inventaire(True))
     _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
     _super_admin(client, django_user_model)
 
     contenu = _page(client)
 
-    assert 'name="confirmation"' in contenu
-    assert 'Effacer et préparer' in contenu
-    assert 'contient déjà des données' in contenu
+    assert 'Effacer, formater et monter' in contenu
+    assert 'name="effacer" value="oui"' in contenu
+    assert 'name="confirmation"' not in contenu
+    assert 'tout sera perdu' in contenu
 
 
 # ─── Le POST : le serveur décide ──────────────────────────────────────────
 
 def test_un_disque_vierge_se_prepare_en_un_clic(client, django_user_model,
                                                 monkeypatch, file_acceptee):
+    """La requête porte `etiquette`, que la page n'envoie PLUS.
+
+    C'est voulu : une page ouverte avant la mise à jour en poste encore
+    une, et la refuser donnerait un bouton mort le jour de la bascule. Ce
+    test garde donc ce chemin de compatibilité — le suivant garde celui
+    d'aujourd'hui, où rien n'est envoyé.
+    """
     _assistant_qui_repond(monkeypatch, _inventaire(False))
     _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
     _super_admin(client, django_user_model)
@@ -169,10 +201,9 @@ def test_un_disque_plein_refuse_le_raccourci(client, django_user_model,
         'un disque contenant des donnees a ete prepare sans confirmation')
 
 
-def test_un_disque_plein_se_prepare_avec_la_recopie(client,
-                                                    django_user_model,
-                                                    monkeypatch,
-                                                    file_acceptee):
+def test_un_disque_plein_se_prepare_avec_l_intention_d_effacer(
+        client, django_user_model, monkeypatch, file_acceptee):
+    """Le pendant du test précédent : avec « effacer=oui », ça passe."""
     _assistant_qui_repond(monkeypatch, _inventaire(True))
     _machine(monkeypatch, VOLUMES_UN_SEUL_DISQUE, VOLUMES_UN_SEUL_DISQUE[0])
     _super_admin(client, django_user_model)
@@ -180,11 +211,12 @@ def test_un_disque_plein_se_prepare_avec_la_recopie(client,
     client.post(reverse(URL_PREPARER), {
         'peripherique': '/dev/sdb',
         'numero_de_serie': 'QM00013',
-        'etiquette': 'donnees',
-        'confirmation': '/dev/sdb',
+        'effacer': 'oui',
     })
 
     assert _operations().count() == 1
+    assert _operations().first().volume_cible == 'donnees', (
+        'le nom du volume doit etre calcule, puisque rien ne l-envoie')
 
 
 def test_un_disque_absent_de_l_inventaire_est_refuse(client,

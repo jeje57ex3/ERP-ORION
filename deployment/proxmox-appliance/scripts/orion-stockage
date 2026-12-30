@@ -65,6 +65,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 PREFIXE_DE_MONTAGE = '/mnt/orion-'
 MOTIF_ETIQUETTE = re.compile(r'^[a-z0-9][a-z0-9-]{0,23}$')
@@ -90,6 +91,19 @@ def outil(nom):
             return chemin
     raise Refus(f'Outil introuvable sur ce système : {nom}. '
                 f'Installez le paquet correspondant.')
+
+
+def outil_facultatif(nom):
+    """Le chemin de l'outil, ou None s'il manque — sans lever.
+
+    `udevadm` est present sur toute machine sous systemd, mais la
+    preparation d'un disque ne doit pas echouer sur son absence : elle
+    perdrait alors sa seule attente utile au lieu de s'en passer.
+    """
+    try:
+        return outil(nom)
+    except Refus:
+        return None
 
 
 def executer(arguments, entree=None, delai=300):
@@ -314,8 +328,7 @@ def commande_preparer(demande):
               f'--change-name=1:orion-{etiquette}', peripherique])
     noter('Table GPT créée, une partition sur tout le disque.')
 
-    executer([outil('partprobe'), peripherique], delai=60)
-    partition = _partition_unique(peripherique)
+    partition = _creer_puis_attendre_la_partition(peripherique, noter)
     noter(f'Partition : {partition}.')
 
     # 3. ext4. « -m 1 » rend au volume les 5 % reserves par defaut a root,
@@ -352,12 +365,56 @@ def commande_preparer(demande):
     }
 
 
-def _partition_unique(peripherique):
-    """La partition que l'on vient de créer, lue et non devinée.
+#: Combien de temps attendre que le noeud de partition apparaisse.
+#: Vingt secondes : au-dela, ce n'est plus une lenteur d'udev mais un
+#: probleme qu'il faut dire.
+PATIENCE_PARTITION = 20
 
-    Devinée, elle serait « /dev/sdb1 » — mais c'est « /dev/nvme0n1p1 »
-    pour un NVMe. On interroge lsblk plutôt que de concaténer.
+
+def _creer_puis_attendre_la_partition(peripherique, noter):
+    """Fait relire la table au noyau, ATTEND udev, puis lit la partition.
+
+    LE DEFAUT CORRIGE — « erreur partition », signale le 30/12/2026.
+
+    L'ancienne sequence etait :
+
+        partprobe <disque>
+        partition = _partition_unique(<disque>)   # lecture immediate
+
+    `partprobe` demande au noyau de relire la table de partitions et rend
+    la main AUSSITOT. C'est ensuite udev, de facon asynchrone, qui cree
+    le noeud « /dev/sdb1 ». La lecture qui suivait tombait donc parfois
+    avant que la partition existe, et `_partition_unique` refusait avec
+    « porte 0 partition(s) apres creation ».
+
+    LE MOMENT EST LE PIRE POSSIBLE : wipefs et sgdisk sont deja passes.
+    Le disque est donc efface, sans systeme de fichiers, et la seule
+    issue etait de recommencer -- en esperant que la course tourne mieux.
+
+    DEUX CORRECTIONS, et la premiere ne suffit pas seule :
+
+      1. « udevadm settle » rend la main quand la file d'evenements udev
+         est vide, c'est-a-dire quand les noeuds existent ;
+      2. la lecture RETENTE pendant vingt secondes. Sur un disque lent,
+         un contrôleur USB ou une machine chargee, `settle` peut rendre
+         la main avant que le noyau ait fini sa relecture.
     """
+    executer([outil('partprobe'), peripherique], delai=60)
+
+    udevadm = outil_facultatif('udevadm')
+    if udevadm:
+        # Le délai interne de settle ET celui de `executer` : le premier
+        # fait rendre la main proprement, le second est un filet.
+        executer([udevadm, 'settle', '--timeout=60'], delai=90)
+        noter('Évènements udev traités.')
+    else:
+        noter('udevadm absent : attente de la partition sans settle.')
+
+    return _partition_unique(peripherique)
+
+
+def _partitions_de(peripherique):
+    """Les partitions que lsblk voit sous ce disque, à cet instant."""
     sortie = executer([outil('lsblk'), '--json', '--paths', '-o',
                        'NAME,TYPE', peripherique], delai=30)
     try:
@@ -365,14 +422,45 @@ def _partition_unique(peripherique):
     except ValueError as exc:
         raise Refus(f'Sortie de lsblk illisible : {exc}')
 
-    partitions = [n.get('name') for noeud in noeuds
-                  for n in _descendants(noeud)
-                  if n.get('type') == 'part']
-    if len(partitions) != 1:
+    return [n.get('name') for noeud in noeuds
+            for n in _descendants(noeud)
+            if n.get('type') == 'part']
+
+
+def _partition_unique(peripherique, patience=PATIENCE_PARTITION):
+    """La partition que l'on vient de créer : lue, attendue, jamais devinée.
+
+    Devinée, elle serait « /dev/sdb1 » — mais c'est « /dev/nvme0n1p1 »
+    pour un NVMe. On interroge lsblk plutôt que de concaténer.
+
+    ATTENDUE, parce qu'un noeud de partition n'apparait pas a l'instant
+    ou la table est ecrite : voir `_creer_puis_attendre_la_partition`.
+    """
+    limite = time.monotonic() + patience
+    vues = []
+    while True:
+        vues = _partitions_de(peripherique)
+        if len(vues) == 1:
+            return vues[0]
+        if time.monotonic() >= limite:
+            break
+        time.sleep(1)
+
+    # LE MESSAGE NOMME CE QU'ON A VU. « 0 partition(s) » ne disait pas si
+    # le disque etait vide ou si lsblk avait repondu autre chose, et il
+    # fallait un terminal pour le savoir -- ce que cette machine n'a pas.
+    if not vues:
         raise Refus(
-            f'{peripherique} porte {len(partitions)} partition(s) après '
-            f'création, une seule était attendue. Arrêt avant formatage.')
-    return partitions[0]
+            f'Aucune partition n\'est apparue sur {peripherique} après '
+            f'{patience} s d\'attente, alors que la table GPT vient d\'y '
+            f'être écrite. Le disque a été effacé mais pas formaté : '
+            f'relancez la préparation. Si cela se reproduit, le noyau ne '
+            f'relit pas la table de ce contrôleur — un redémarrage de la '
+            f'machine la lui fera lire.')
+    raise Refus(
+        f'{peripherique} porte {len(vues)} partitions après création '
+        f'({", ".join(str(v) for v in vues)}), une seule était attendue. '
+        f'Arrêt avant formatage, rien n\'a été formaté.')
 
 
 def _uuid_de(partition):
